@@ -1074,16 +1074,15 @@ class OffChainSignatureReviewTest {
         }
     }
 
-    /** #4035: the grant types of AsterDex are DANGERs under a namespace prefix too, as the agent approvals are. */
+    /** #4035: the namespace prefix changes no warning of an EIP-3009 authorization: the other-type CAUTION is as for the bare name, true for both. The token-registry CAUTION is left out: only the exact names have a layout read. */
     @Test
-    fun aNamespacedAsterDexGrantTypeOnChain56IsTheDangerOfItsKind() {
-        for (type in listOf("ApproveBuilder", "UpdateBuilder", "UserAssetMigrate")) {
-            val bare = dangersOf(reviewed(asterOther(type), BNB)).map { it.message }
-            val namespaced = reviewed(asterOther("Foo:$type"), BNB)
-
-            assertEquals(bare, dangersOf(namespaced).map { it.message }, type)
-            assertEquals(1, bare.size, type)
-            assertTrue(cautionsOf(namespaced).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
+    fun aNamespacedEip3009AuthorizationHasTheSameWarningsAsTheBareName() {
+        for (type in listOf("TransferWithAuthorization", "ReceiveWithAuthorization")) {
+            for ((name, domainChain, chain) in listOf(Triple("AsterSignTransaction", 56, BNB), Triple("AsterSignTransaction", 1666, BNB), Triple("HyperliquidSignTransaction", 42161, ARBITRUM))) {
+                val bare = reviewed(authorizationOn(type, name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                val namespaced = reviewed(authorizationOn("Foo:$type", name, domainChain), chain).warnings.filter { it.code != "evm.registry" }.map { it.code to it.level }.sortedBy { it.first }
+                assertEquals(bare, namespaced, "$type on $name $domainChain")
+            }
         }
     }
 
