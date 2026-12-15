@@ -11,6 +11,7 @@ import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxAttemptStore
+import app.lumio.data.tx.afterBroadcast
 import app.lumio.data.tx.recordBroadcast
 import app.lumio.evm.EvmOwnPending
 import app.lumio.evm.EvmReads
@@ -128,11 +129,13 @@ suspend fun broadcastSiteTransaction(
     sendId: String = UUID.randomUUID().toString(),
 ): String = EvmOwnPending.recordingBroadcast(
     record = {
-        val txid = EvmSend.txidOf(raw)
         val tx = transaction.tx
         val chain = transaction.chain
         val nonce = tx.nonce.toLong()
-        if (attempts.attempts(sendId).none { it.txid == txid }) {
+        // The attempt is history only: a failure to read or write it still records the nonce, so a later send with it warns.
+        afterBroadcast {
+            val txid = EvmSend.txidOf(raw)
+            if (attempts.attempts(sendId).any { it.txid == txid }) return@afterBroadcast
             val plain = tx.data == "0x"
             val maxFeePerGas = checkNotNull(tx.maxFeePerGas)
             val network: NetworkId = evmNetwork(chain)

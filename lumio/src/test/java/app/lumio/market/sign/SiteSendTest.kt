@@ -316,6 +316,16 @@ class SiteSendTest {
     }
 
     @Test
+    fun theNonceIsRecordedWhenTheAttemptStoreFails() = runBlocking<Unit> {
+        database.openHelper.writableDatabase.execSQL("DROP TABLE tx_attempt")
+
+        asked(Visit(this), request("eth_sendTransaction")).await().getOrThrow()
+
+        // A later send with this nonce warns, though the history lacks the attempt.
+        assertEquals(true, EvmSentNonces.holds(session, 1L, from, 7L))
+    }
+
+    @Test
     fun aContractCallIsStoredWithoutAnAmountOrRecipient() = runBlocking<Unit> {
         val visit = Visit(this)
         val data = "0xa9059cbb" + to.substring(2).lowercase().padStart(64, '0') + "1".padStart(64, '0')
