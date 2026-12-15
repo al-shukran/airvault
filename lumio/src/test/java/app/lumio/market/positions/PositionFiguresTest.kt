@@ -146,6 +146,21 @@ class PositionFiguresTest {
     }
 
     @Test
+    fun accountsWithTheSameNameAreToldApartByAddress() {
+        val first = PositionAccount("Main", "0x1020304050607080901020304050607080901020")
+        val second = PositionAccount("Main", "0x3040506070809010203040506070809010203040")
+        fun labels(vararg positions: Position) = PositionFigures.lines(positions.toList(), hidden = false, Fiat.USD).map { it.label }
+        assertEquals(
+            listOf("Health factor · Main · 0x1020…1020", "Health factor · Main · 0x3040…3040"),
+            labels(Position.HealthFactor(first, "V3 Core", BigDecimal("2")), Position.HealthFactor(second, "V3 Core", BigDecimal("2"))),
+        )
+        assertEquals(
+            listOf("Loan to value · V3 Core · Main · 0x1020…1020", "Loan to value · V3 Core · Main · 0x3040…3040"),
+            labels(Position.LoanToValue(first, "V3 Core", BigDecimal("50")), Position.LoanToValue(second, "V3 Core", BigDecimal("50"))),
+        )
+    }
+
+    @Test
     fun noFigureShowsForWhatWasNotRead() {
         assertEquals(AreaSummary.Unread, summary("Aave" to PositionState.Failed, "Sky" to PositionState.None))
         assertEquals(AreaSummary.Loading, summary("Aave" to has(supplied(1.0)), "Sky" to PositionState.Loading))
@@ -193,8 +208,8 @@ class PositionFiguresTest {
         fun labels(vararg positions: Position) = PositionFigures.lines(positions.toList(), hidden = false, Fiat.USD).map { it.label }
         assertEquals(listOf("Health factor"), labels(health(two, "V3 Core")))
         assertEquals(listOf("Health factor · V3 Core", "Health factor · V2"), labels(health(one, "V3 Core"), health(one, "V2")))
-        assertEquals(listOf("Health factor · Demo 0", "Health factor · Demo 1"), labels(health(one, "V3 Core"), health(two, "V3 Core")))
-        assertEquals(listOf("Health factor · V3 Core · Demo 0", "Health factor · V2 · Demo 1"), labels(health(one, "V3 Core"), health(two, "V2")))
+        assertEquals(listOf("Health factor · Demo 0 · 0x1020", "Health factor · Demo 1 · 0x3040"), labels(health(one, "V3 Core"), health(two, "V3 Core")))
+        assertEquals(listOf("Health factor · V3 Core · Demo 0 · 0x1020", "Health factor · V2 · Demo 1 · 0x3040"), labels(health(one, "V3 Core"), health(two, "V2")))
     }
 
     @Test

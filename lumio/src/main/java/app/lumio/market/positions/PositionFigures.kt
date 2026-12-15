@@ -3,6 +3,7 @@ package app.lumio.market.positions
 import app.lumio.data.config.Fiat
 import app.lumio.home.Masking
 import app.lumio.portfolio.PortfolioFormat
+import app.lumio.ui.kit.compactAddressText
 import java.math.BigDecimal
 import java.math.MathContext
 import java.math.RoundingMode
@@ -153,6 +154,7 @@ object PositionFigures {
         val health = positions.filterIsInstance<Position.HealthFactor>()
         val manyMarkets = health.distinctBy { it.market }.size > 1
         val manyAccounts = health.distinctBy { it.account }.size > 1
+        val loanAccounts = positions.filter { it is Position.HealthFactor || it is Position.LoanToValue }.distinctBy { it.account }.size > 1
         val rest = positions.mapNotNull {
             when (it) {
                 is Position.Tokens -> null
@@ -163,14 +165,17 @@ object PositionFigures {
                 }
                 // Both round towards the riskier figure.
                 is Position.HealthFactor -> PositionLine(
-                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, it.account.name.takeIf { manyAccounts }).joinToString(" · "),
+                    listOfNotNull("Health factor", it.market.takeIf { manyMarkets }, nameAndAddress(it.account).takeIf { manyAccounts }).joinToString(" · "),
                     healthFactor(it.value),
                 )
-                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${it.account.name}", loanToValue(it.percent))
+                is Position.LoanToValue -> PositionLine("Loan to value · ${it.market} · ${if (loanAccounts) nameAndAddress(it.account) else it.account.name}", loanToValue(it.percent))
             }
         }
         return tokens + rest
     }
+
+    /** An account's name and its address as a row writes it, so that accounts with the same name stay apart. */
+    private fun nameAndAddress(account: PositionAccount): String = "${account.name} · ${compactAddressText(account.address)}"
 
     /**
      * What Position Details lists, account by account: each token summed over what the account holds of it, then its health factor by market or its

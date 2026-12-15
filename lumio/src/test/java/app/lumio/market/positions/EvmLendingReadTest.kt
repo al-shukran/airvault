@@ -14,6 +14,7 @@ import app.lumio.market.positions.lending.CompoundReader
 import app.lumio.market.positions.lending.LendingReader
 import app.lumio.market.positions.lending.SkyReader
 import app.lumio.market.positions.lending.SparkReader
+import app.lumio.ui.kit.compactAddressText
 import java.math.BigDecimal
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.test.assertEquals
@@ -87,7 +88,11 @@ class EvmLendingReadTest {
         val labels = (aave.positions() + spark.positions()).let { PositionFigures.lines(it, hidden = false, Fiat.USD) }
             .map { it.label }.filter { it.startsWith("Health factor") }
         assertEquals(
-            listOf("Health factor · V3 Core · Demo 0", "Health factor · V4 Main · Demo 1", "Health factor · SparkLend · Demo 0"),
+            listOf(
+                "Health factor · V3 Core · Demo 0 · ${compactAddressText(aave.accounts[0].address)}",
+                "Health factor · V4 Main · Demo 1 · ${compactAddressText(aave.accounts[1].address)}",
+                "Health factor · SparkLend · Demo 0 · ${compactAddressText(spark.accounts[0].address)}",
+            ),
             labels,
         )
     }
