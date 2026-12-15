@@ -503,6 +503,15 @@ class PositionDetailTest {
         compose.onAllNodesWithText("Supplied", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
 
+    /** An app with no reader is not read, so Position Details says so, as the category row does. */
+    @Test
+    fun positionDetailsOfAnAppWithoutAReaderSaysItIsNotRead() {
+        showRoutes()
+        compose.runOnUiThread { nav.navigate(LumioRoute.position("Rocket Pool")) }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Rocket Pool").fetchSemanticsNodes().isNotEmpty() }
+        says("Positions not read")
+    }
+
     /** The names of apps with a space or a dot reach Position Details whole. */
     @Test
     fun theRouteOfPositionDetailsKeepsTheNameOfItsApp() {

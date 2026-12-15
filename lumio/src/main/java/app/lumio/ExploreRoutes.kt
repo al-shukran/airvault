@@ -392,7 +392,7 @@ internal fun PositionRoute(
     ) {
         PositionDetailScreen(
             app = listed,
-            state = positions.states[listed.name],
+            state = positions.of(listed.name),
             hidden = hidden,
             offline = positions.offline,
             reading = positions.reading,
