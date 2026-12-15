@@ -211,7 +211,8 @@ private fun openTransaction(scope: CoroutineScope, navController: NavHostControl
     val txId = item.tx.id
     val walletId = walletIdOf(wallets, account)
     scope.launch {
-        board?.readTransaction(walletId, account, txId)
+        // A lock that lands during the read ends it quietly, and the page is not pushed for a closed vault.
+        screenRead(EmptyCoroutineContext) { board?.readTransaction(walletId, account, txId) } ?: return@launch
         navController.navigate(LumioRoute.transaction(walletId, account, txId)) { launchSingleTop = true }
     }
 }
