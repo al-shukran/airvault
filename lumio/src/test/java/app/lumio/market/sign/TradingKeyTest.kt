@@ -279,6 +279,75 @@ class TradingKeyTest {
         assertTrue(MarketApps.ALL.map { it.domain }.containsAll(recordedDomains))
     }
 
+    private fun word(value: Int) = "%064x".format(value)
+
+    /** `bytes` as an ABI argument: its length, then its content padded to whole words. */
+    private fun abiBytes(hex: String) = word(hex.length / 2) + hex.padEnd((hex.length + 63) / 64 * 64, '0')
+
+    /** `execute(address,bytes)`-style wrapper (offset 0x40 after the address). The selector is arbitrary: the scan names no wrapper. */
+    private fun execute(inner: String) = "1cff79cd" + word(0x11) + word(0x40) + abiBytes(inner)
+
+    /** `execute(address,uint256,bytes)`: the smart account form, a value word before the offset. */
+    private fun executeValue(inner: String) = "b61d27f6" + word(0x11) + word(0) + word(0x60) + abiBytes(inner)
+
+    /** `executeBatch(bytes[])`: an array of bytes with a selector the decoder does not know. */
+    private fun executeBatch(vararg inner: String): String {
+        val items = inner.map { abiBytes(it) }
+        var at = 32 * inner.size
+        val offsets = items.map { word(at).also { _ -> at += it.length / 2 } }
+        return "34fcd5be" + word(0x20) + word(inner.size) + offsets.joinToString("") + items.joinToString("")
+    }
+
+    @Test
+    fun aGrantInsideAnUnrecognisedWrapperIsReadLikeATopLevelGrant() {
+        val wrappers = mapOf(
+            "execute(address,bytes) offset 0x20" to ("1cff79cd" + word(0x20) + abiBytes(addSubaccount)),
+            "execute(address,bytes)" to execute(addSubaccount),
+            "execute(address,uint256,bytes)" to executeValue(addSubaccount),
+            "executeBatch(bytes[])" to executeBatch(transfer, addSubaccount),
+            "wrapper in a wrapper" to execute(executeValue(addSubaccount)),
+            "wrapper inside a multicall" to batch(transfer, execute(addSubaccount)),
+            "multicall inside a wrapper" to execute(batch(transfer, addSubaccount)),
+        )
+        // A wrapper may carry a payment or other calls that the key-only warning does not mention, so it is refused, never warned.
+        wrappers.forEach { (name, hex) ->
+            assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(hex)), name)
+            assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", call(hex)), "$name unlisted")
+        }
+        assertEquals(refused("gains.trade", listed = true), decide("gains.trade", call(executeBatch(delegate))))
+        // A grant that is not exactly one call, or a length word that is not a plain number, is still a grant or no ABI length at all.
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(execute(addSubaccount + "00"))))
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(execute("3914f217"))))
+        val notALength = "1cff79cd" + "ff".repeat(28) + "00000024" + addSubaccount
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", call(notALength)))
+    }
+
+    @Test(timeout = 10_000)
+    fun aLargeCraftedCalldataIsReadInLinearTime() {
+        // Every 32-byte word is a length that reaches the end of the data, the worst case of a scan that copies each announced length.
+        val size = 4 * 1024 * 1024
+        val crafted = ByteArray(size)
+        for (at in 0 until size - 32 step 32) {
+            val length = size - at - 32
+            for (i in 0 until 4) crafted[at + 28 + i] = (length shr (8 * (3 - i))).toByte()
+        }
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", SignPayload.Transaction(crafted)))
+        // A grant at the end of the same data is still found.
+        val grant = bytes(addSubaccount)
+        val withGrant = crafted.copyOf(size - grant.size) + grant
+        withGrant.fill(0, size - grant.size - 32, size - grant.size)
+        for (i in 0 until 4) withGrant[size - grant.size - 4 + i] = (grant.size shr (8 * (3 - i))).toByte()
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", SignPayload.Transaction(withGrant)))
+    }
+
+    @Test
+    fun aWrapperWithTwoDifferentKeysNamesNoneAndAWrapperWithoutAGrantStaysNormal() {
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(executeBatch(addSubaccount, otherSubaccount))))
+        listOf(execute(transfer), executeValue(transfer), executeBatch(transfer, transfer), execute(batch(transfer)), execute("")).forEach {
+            assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", call(it)))
+        }
+    }
+
     @Test
     fun theSheetsSayTheExactTexts() {
         val sheet = TradingKeyWarning(HL_HOST, "Demo 0", AGENT)

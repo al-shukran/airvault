@@ -139,25 +139,57 @@ private fun message(text: String): TradingKeyReading {
 /**
  * The calldata of a transaction: one call, or a batch that [multicallOf] reads, as Lensly's review does, to any depth. GMX sends its approval in
  * such a batch, its router's `multicall(bytes[])`. A batch that grants two different keys names none, so it is refused. So is a batch that cannot
- * be read and holds the selector of a grant. A grant inside any other wrapper is not recognised.
+ * be read and holds the selector of a grant. A call of any other shape is searched by [wrapped], so a grant carried as an argument of an unknown
+ * wrapper (an `execute(address,bytes)`, a smart account, a Safe) is read as well.
  */
 private fun transaction(data: ByteArray): TradingKeyReading {
-    if (MulticallShape.of(data) == null) return call(data)
+    if (MulticallShape.of(data) == null) return call(data).takeIf { it is TradingKeyReading.Found } ?: wrapped(data)
     val batch = multicallOf(data)
         ?: return KEY_CALLS.firstOrNull { data.holds(it.first) }?.let { found(it.second, null) } ?: TradingKeyReading.None
-    val grants = batch.calls.map { transaction(it.calldata) }.filterIsInstance<TradingKeyReading.Found>().distinct()
+    return together(batch.calls.map { transaction(it.calldata) })
+}
+
+/** The one grant among [readings], or a grant with no key when they hold two different ones, or None when they hold none. */
+private fun together(readings: List<TradingKeyReading>): TradingKeyReading {
+    val grants = readings.filterIsInstance<TradingKeyReading.Found>().distinct()
     val first = grants.firstOrNull() ?: return TradingKeyReading.None
     return if (grants.size == 1) first else found(first.kind, null)
 }
 
+/**
+ * A grant call carried as a `bytes` argument of a call that is not a recognised batch, at any depth. An ABI `bytes` value is its length as a
+ * 32-byte word, then its content, so a grant is a length word of at least four followed by the selector of a grant, wherever it sits. That form
+ * is exactly what a wrapper such as `execute(address,bytes)` or Safe's `execTransaction` writes, and what an ordinary call has no reason to
+ * hold, so every hit is a request to grant the key. The wrapper may also carry a payment or other calls that the key-only warning would not
+ * mention, so the key is never named and the request is refused.
+ */
+private fun wrapped(data: ByteArray): TradingKeyReading = together(
+    // The selector is compared in place and nothing is copied, so the work is linear in the calldata, which a page controls.
+    (0..data.size - (WORD_BYTES + SELECTOR_BYTES)).mapNotNull { at ->
+        val kind = kindAt(data, at + WORD_BYTES) ?: return@mapNotNull null
+        val length = lengthWordAt(data, at) ?: return@mapNotNull null
+        if (length < SELECTOR_BYTES || length > data.size - at - WORD_BYTES) null else found(kind, null)
+    },
+)
+
+/** The value of the 32-byte word at [at] when it fits in an int, or null. */
+private fun lengthWordAt(data: ByteArray, at: Int): Int? {
+    if ((0 until WORD_BYTES - SELECTOR_BYTES).any { data[at + it] != 0.toByte() }) return null
+    return (WORD_BYTES - SELECTOR_BYTES until WORD_BYTES).fold(0) { sum, i -> (sum shl 8) or (data[at + i].toInt() and 0xff) }.takeIf { it >= 0 }
+}
+
 /** One call that names the key it grants in its only argument. */
 private fun call(data: ByteArray): TradingKeyReading {
-    val kind = KEY_CALLS.firstOrNull { data.size >= SELECTOR_BYTES && data.copyOf(SELECTOR_BYTES).contentEquals(it.first) }?.second
-        ?: return TradingKeyReading.None
+    val kind = kindAt(data, 0) ?: return TradingKeyReading.None
     val key = data.takeIf { it.size == CALL_BYTES && it.copyOfRange(SELECTOR_BYTES, ADDRESS_AT).all { byte -> byte == 0.toByte() } }
         ?.copyOfRange(ADDRESS_AT, CALL_BYTES)
     return found(kind, key?.let(::checksummed))
 }
+
+/** The kind of grant whose selector is at [at] in [data], or null. Compares in place and copies nothing. */
+private fun kindAt(data: ByteArray, at: Int): TradingKeyKind? =
+    if (at < 0 || at + SELECTOR_BYTES > data.size) null
+    else KEY_CALLS.firstOrNull { (selector, _) -> (0 until SELECTOR_BYTES).all { data[at + it] == selector[it] } }?.second
 
 private fun ByteArray.holds(part: ByteArray): Boolean = (0..size - part.size).any { copyOfRange(it, it + part.size).contentEquals(part) }
 
@@ -187,6 +219,7 @@ private val KEY_CALLS = listOf(
     byteArrayOf(0x39, 0x14, 0xf2.toByte(), 0x17) to TradingKeyKind.GMX_SUBACCOUNT,
 )
 private const val SELECTOR_BYTES = 4
+private const val WORD_BYTES = 32
 private const val ADDRESS_BYTES = 20
 private const val ADDRESS_AT = 16
 private const val CALL_BYTES = 36
