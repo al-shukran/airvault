@@ -135,12 +135,16 @@ internal class SolanaSiteSigning(
         sending?.let(::attempt)
     }
 
-    /** Back to the site. A send whose outcome is not known is answered as not confirmed. */
+    /** Back to the site, which gives the send up. One the network did not take is answered as that, any other as not confirmed. */
     fun leaveSend() {
-        sending?.answer?.completeExceptionally(
-            ProviderFailure(PageProvider.INTERNAL, "Lumio could not confirm that the transaction was sent. It may have reached Solana."),
-        )
+        val open = sending ?: return
+        val notTaken = (open.machine.state.value as? SubmitState.Failed)?.unknown == false
+        fail(open, if (notTaken) NOT_TAKEN else "Lumio could not confirm that the transaction was sent. It may have reached Solana.")
         sending = null
+    }
+
+    private fun fail(open: Sending, words: String) {
+        open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, words))
     }
 
     fun closeSent() {
@@ -149,6 +153,8 @@ internal class SolanaSiteSigning(
 
     private fun attempt(open: Sending) {
         scope.launch {
+            // The page was left before this ran: the site has its answer, so nothing more is sent.
+            if (sending !== open) return@launch
             open.machine.submit()
             when (val state = open.machine.state.value) {
                 is SubmitState.Sent -> {
@@ -156,10 +162,8 @@ internal class SolanaSiteSigning(
                     if (sending === open) sending = null
                     open.answer.complete(output("signature", SolanaTransaction.firstSignature(open.machine.signed)))
                 }
-                // The page says that the site was told, so it is told now. A send that may have left is answered when the person leaves.
-                is SubmitState.Failed -> if (!state.unknown) {
-                    open.answer.completeExceptionally(ProviderFailure(PageProvider.INTERNAL, "Solana did not take the transaction."))
-                }
+                // While Try Again is offered the send can still happen, so the site waits. With none, its page says that the site was told.
+                is SubmitState.Failed -> if (!state.unknown && !state.retryable) fail(open, NOT_TAKEN)
                 else -> Unit
             }
         }
@@ -185,4 +189,8 @@ internal class SolanaSiteSigning(
             putJsonArray("outputs") { addJsonObject { put(name, Base64.getEncoder().encodeToString(bytes)) } }
         },
     )
+
+    private companion object {
+        const val NOT_TAKEN = "Solana did not take the transaction."
+    }
 }

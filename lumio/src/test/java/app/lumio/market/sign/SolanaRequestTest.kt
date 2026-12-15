@@ -64,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
@@ -356,15 +357,17 @@ class SolanaRequestTest {
     }
 
     @Test
-    fun aSendTheNetworkDidNotTakeTellsTheSiteAtOnceAndTriesTheSameBytesAgain() = runBlocking {
+    fun aSendTheNetworkDidNotTakeThatTryAgainGetsAcceptedGivesTheSiteTheSignature() = runBlocking {
         network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
         val page = Page(this)
         val call = page.call(transactionOf(transfer), "signAndSendTransaction")
 
         signOnLensly()
-        call.join()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+        delay(50)
 
-        assertEquals(PageProvider.INTERNAL, errorCode())
+        // Try Again can still send these bytes, so the site is not answered.
+        assertTrue(sent.isEmpty())
         val failed = assertIs<SubmitState.Failed>(page.solana.sending!!.machine.state.value)
         assertFalse(failed.unknown)
         assertEquals(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE, failed.message)
@@ -372,11 +375,36 @@ class SolanaRequestTest {
 
         network = { Base58.encode(it.copyOfRange(1, 65)) }
         page.solana.tryAgain()
-        until { page.solana.sending == null }
+        call.join()
 
         assertContentEquals(broadcasts[0], broadcasts[1])
+        assertContentEquals(broadcasts[0].copyOfRange(1, 65), output("signature"))
         assertEquals(host, page.solana.sentFor)
+        assertNull(page.solana.sending)
         assertEquals(1, sent.size)
+    }
+
+    @Test
+    fun leavingASendTheNetworkDidNotTakeTellsTheSiteAndARetryNotYetStartedSendsNothing() = runBlocking {
+        network = { throw ProviderError.Fatal(JsonRpc.INSUFFICIENT_FUNDS_MESSAGE) }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+        delay(50)
+        assertTrue(sent.isEmpty())
+        val machine = page.solana.sending!!.machine
+
+        network = { Base58.encode(it.copyOfRange(1, 65)) }
+        page.solana.tryAgain()
+        page.solana.leaveSend()
+        call.join()
+        yield()
+
+        assertEquals(1, broadcasts.size)
+        assertTrue(machine.state.value is SubmitState.Failed)
+        assertEquals(PageProvider.INTERNAL, errorCode())
+        assertEquals("Solana did not take the transaction.", sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content)
     }
 
     @Test
