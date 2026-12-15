@@ -440,10 +440,9 @@ class LumioApp : Application(), VaultApplication {
 
     private fun databaseFile(): File = lumioDatabaseFile(VaultLayout.of(this))
 
-    /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
+    /** Reset Lumio: closes the database (a failing close skips no erase), then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
-        closeDatabase()
-        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings, websiteData::clear)
+        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings, ::closeDatabase, websiteData::clear)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */

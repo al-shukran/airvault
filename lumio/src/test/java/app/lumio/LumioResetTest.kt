@@ -19,6 +19,9 @@ import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.db.LumioDatabase
 import app.lumio.gate.LumioGate
+import app.lumio.market.ConnectionStore
+import app.lumio.market.RecentSites
+import app.lumio.market.provider.SiteOrigin
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -140,7 +143,6 @@ class LumioResetTest {
         File(layout.photoDir(0).apply { mkdirs() }, "photo.bin").writeBytes(byteArrayOf(9))
         assertTrue(databaseFile.isFile)
 
-        // The caller closes the database first, as LumioApp does.
         eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ }
 
         assertEquals(1, websiteDataClears, "the website data outlived the reset")
@@ -191,6 +193,63 @@ class LumioResetTest {
         assertFalse(File(tmp.root, "data").exists())
         assertFalse(receiveShares.exists(), "the shared receive code outlived the reset")
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty(), "the lock choices outlived the reset")
+    }
+
+    /** Opens the chain data database under the open session and records a Recent site and a site connection for wallet w1 (#3889). */
+    private suspend fun seedMarketplaceData(): LumioDatabase {
+        val database = LumioDatabase.open(context, lumioDatabaseFile(layout).apply { parentFile!!.mkdirs() })
+        val cache = LumioVault(gate.openSession()!!, database).cache
+        RecentSites.record(cache, "w1", "app.aave.com", 1L)
+        ConnectionStore(cache).connect("w1", SiteOrigin.of("https://app.aave.com")!!, "0x" + "ab".repeat(20))
+        assertEquals(1, RecentSites.read(cache, "w1").size)
+        assertEquals(1, ConnectionStore(cache).list("w1").size)
+        return database
+    }
+
+    @Test
+    fun aWrongPasswordEraseLeavesNoRecentSiteAndNoConnection() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        assertEquals(FailureCapResult.Saved, vault.setFailureLimits(PASSWORD.toCharArray(), null, WIPE_AFTER))
+        open()
+        val database = seedMarketplaceData()
+        closeDatabase = { database.close() }
+
+        repeat(WIPE_AFTER - 1) { assertEquals(UnlockResult.Rejected, wrongTry()) }
+        assertEquals(UnlockResult.Erased, wrongTry())
+
+        assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a file with Recent or connection data outlived the erase")
+    }
+
+    @Test
+    fun resetLeavesNoRecentSiteAndNoConnection() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        open()
+        val database = seedMarketplaceData()
+        database.close()
+
+        eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context)) { websiteDataClears++ }
+
+        assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a file with Recent or connection data outlived the reset")
+        assertEquals(1, websiteDataClears)
+    }
+
+    @Test
+    fun resetErasesEverythingWhenTheDatabaseCloseThrows() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
+        open()
+        seedMarketplaceData()
+        LockSettingsStore.open(context).save(LockSettings(AutoLock.IMMEDIATELY))
+        shareReceiveCode()
+
+        assertFailsWith<IllegalStateException> {
+            eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), { throw IllegalStateException("close failed") }) { websiteDataClears++ }
+        }
+
+        assertNull(gate.openSession(), "the vault stayed unlocked")
+        assertFalse(vault.exists())
+        assertFalse(receiveShares.exists())
+        assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty())
+        assertEquals(1, websiteDataClears)
     }
 
     /** A receive code shared from Lumio, as the Receive sheet leaves it in the app's cache. */

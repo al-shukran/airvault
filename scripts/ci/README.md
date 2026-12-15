@@ -129,9 +129,9 @@ Runs that never start a job:
 
 ## Manifest guard — `check-manifest.sh`
 
-Builds the merged debug manifests of `:app` and `:lumio` (offline), then checks them. `:app` (Lensly) must declare no
-`INTERNET` and no `ACCESS_NETWORK_STATE`. `:lumio` may request only the permissions on its allow-list. `android:allowBackup`
-must be `"false"` in both. The `manifest` step also checks the release manifest of `:app` for `INTERNET` and `ACCESS_NETWORK_STATE`, and the release runtime
+Builds the merged debug manifests of `:app` and `:lumio` and the merged release manifest of `:lumio` (offline), then checks them. `:app` (Lensly) must declare no
+`INTERNET` and no `ACCESS_NETWORK_STATE`. `:lumio` may request only the permissions on its allow-list, in debug and in release (#3889). `android:allowBackup`
+must be `"false"` in all three. `selftest-guards.sh` runs a copy against stub manifests. The `manifest` step also checks the release manifest of `:app` for `INTERNET` and `ACCESS_NETWORK_STATE`, and the release runtime
 classpath for OkHttp. Cleartext HTTP is checked in the sources by `check-cleartext-sources.sh`, which parses every XML file under any
 module's `src/` outside `src/debug/` (so quotes, spacing, case and `shared/` resources cannot hide `cleartextTrafficPermitted` or
 `usesCleartextTraffic` set to true). It runs in the `static` step, with no Gradle.
