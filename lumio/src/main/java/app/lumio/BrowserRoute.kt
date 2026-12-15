@@ -21,6 +21,7 @@ import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
+import app.lumio.chains.ChainHoldings
 import app.lumio.data.provider.SolanaBlockhashValid
 import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.sched.Priority
@@ -33,6 +34,7 @@ import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.chainIconOf
+import app.lumio.data.provider.Broadcast
 import app.lumio.ui.home.tokenIcon
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SiteConnectSheet
@@ -41,6 +43,7 @@ import app.lumio.ui.market.SiteRefusal
 import app.lumio.ui.market.SiteSendOverlay
 import app.lumio.ui.market.SiteSession
 import app.lumio.ui.market.SiteSignOverlay
+import app.lumio.ui.market.SolanaSignOverlay
 import app.lumio.ui.market.SiteSigner
 import app.lumio.ui.market.SiteTransactionRequests
 import app.lumio.ui.market.back
@@ -91,6 +94,11 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
                 app.nativeSchedulerFor(vault.session).run(SolanaBlockhashValid(SOLANA_MAINNET, Base58.encode(blockhash)), Priority.FOREGROUND)
             },
             networkName = networkName,
+            solanaWallet = {
+                withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }.active(selection) { it.id }
+            },
+            broadcastSolana = { raw -> app.nativeSchedulerFor(vault.session).run(Broadcast(SOLANA_MAINNET, raw), Priority.FOREGROUND) },
+            solanaTokens = { withContext(Dispatchers.IO) { ChainHoldings.solanaNames(app) } },
             signer = { family, address ->
                 val wallets = withContext(Dispatchers.IO) { PairedWallets.list(vault.session) }
                 wallets.active(selection) { it.id }?.siteSigner(family, address)
@@ -116,13 +124,17 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
         account = account,
         signed = site?.signing?.signedFor == visit.host,
         onDismissSigned = { site?.signing?.closeSigned() },
-        sentTo = site?.sends?.sent?.takeIf { it.host == visit.host }?.network,
-        onDismissSent = { site?.sends?.closeSent() },
+        sentTo = site?.sends?.sent?.takeIf { it.host == visit.host }?.network ?: "Solana".takeIf { site?.solana?.sentFor == visit.host },
+        onDismissSent = {
+            site?.sends?.closeSent()
+            site?.solana?.closeSent()
+        },
         sheet = {
             if (site != null) {
                 SiteConnectSheet(site, visit)
                 SiteNetworkSheet(site, visit, iconOf)
                 SiteSignOverlay(site.signing, visit, onLock)
+                SolanaSignOverlay(site.solana, visit, onLock)
                 SiteSendOverlay(site.sends, onLock)
                 transactions?.let { SiteRefusal(it, site, visit) }
             }

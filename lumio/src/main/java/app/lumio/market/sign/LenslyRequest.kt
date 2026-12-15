@@ -90,19 +90,21 @@ sealed interface LenslyRequest {
                 return read.recentBlockhash.takeUnless { advancesNonce }
             }
 
+        /** The request as Lensly reads it under [requestId]: the sheet runs Lensly's checks on it. */
+        internal fun request(requestId: ByteArray) = SolSignRequest(
+            requestId = requestId,
+            signData = message,
+            derivationPath = SolanaWallet.pathOf(accountIndex),
+            sourceFingerprint = fingerprint.toInt(),
+            address = key,
+            origin = ORIGIN,
+            signType = SolSignType.TRANSACTION,
+            cluster = SolCluster.MAINNET_BETA,
+        )
+
         override fun parts(requestId: ByteArray): List<String> {
             require(SolanaMessage.decode(message) is SolanaMessage.Result.Ok) { "Lumio could not read this transaction." }
-            val request = SolSignRequest(
-                requestId = requestId,
-                signData = message,
-                derivationPath = SolanaWallet.pathOf(accountIndex),
-                sourceFingerprint = fingerprint.toInt(),
-                address = key,
-                origin = ORIGIN,
-                signType = SolSignType.TRANSACTION,
-                cluster = SolCluster.MAINNET_BETA,
-            )
-            return partsOf(SolSignRequestEncoder.encode(request))
+            return partsOf(SolSignRequestEncoder.encode(request(requestId)))
         }
 
         override fun signature(requestId: ByteArray, reply: UR): ByteArray {
