@@ -5,8 +5,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.airvault.chains.solana.signer.SolanaTokenList
 import app.lensly.core.solana.SolanaTransaction
+import app.lumio.BuildConfig
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.rpc.JsonRpc
+import app.lumio.market.MarketApp
+import app.lumio.market.MarketChainFamily
+import app.lumio.market.MarketApps
 import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
@@ -15,7 +19,14 @@ import app.lumio.market.provider.SiteRequest
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
 import app.lumio.market.sign.SolanaReading
+import app.lumio.market.provider.solanaMessageOf
 import app.lumio.market.sign.message.SignRefusal
+import app.lumio.market.sign.tradingkey.SignPayload
+import app.lumio.market.sign.tradingkey.TradingKeyCheck
+import app.lumio.market.sign.tradingkey.TradingKeyDecision
+import app.lumio.market.sign.tradingkey.TradingKeyRefusal
+import app.lumio.market.sign.tradingkey.TradingKeyWarning
+import app.lumio.market.sign.tradingkey.solanaGrantAlone
 import app.lumio.market.sign.readSolanaTransaction
 import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallet
@@ -34,18 +45,19 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * A Solana transaction of a site: its refusal or its sheet, the hand-off to Lensly through [signing], and, when the site asked Lumio to send, the
- * send of the signed bytes by [broadcast]. [wallet] is the current wallet and [tokens] the bundled list the sheet names a mint from. Call everything
- * on one thread.
+ * send of the signed bytes by [broadcast]. [wallet] is the current wallet and [tokens] the bundled list the sheet names a mint from. A recorded
+ * trading-key grant is decided by [TradingKeyCheck] on the [apps] that are listed, before Lensly's check. Call everything on one thread.
  */
 internal class SolanaSiteSigning(
     private val signing: SiteSignFlow,
     private val scope: CoroutineScope,
     private val wallet: suspend () -> PairedWallet?,
     private val tokens: suspend () -> SolanaTokenList = { SolanaTokenList.EMPTY },
+    private val apps: List<MarketApp> = MarketApps.listed(BuildConfig.DEBUG),
     private val broadcast: suspend (ByteArray) -> String,
 ) {
-    /** A transaction that did not reach Lensly, while its sheet is open. */
-    class Refusal(val origin: SiteOrigin, val refusal: SignRefusal) {
+    /** A transaction that did not reach Lensly, while its sheet is open. [key] is set when it is a trading key that is refused, and its sheet is shown. */
+    class Refusal(val origin: SiteOrigin, val refusal: SignRefusal, val key: TradingKeyRefusal? = null) {
         internal val closed = CompletableDeferred<Unit>()
     }
 
@@ -67,8 +79,8 @@ internal class SolanaSiteSigning(
     /** Whether a refusal or the page of a send is open. */
     val busy: Boolean get() = refused != null || sending != null
 
-    /** A transaction that is ready for Lensly, for the account named [account]. */
-    class Read(val reading: SolanaReading.Ready, val account: String)
+    /** A transaction that is ready for Lensly, for the account named [account]. [keyWarning] is set when it grants a trading key, and its sheet is shown. */
+    class Read(val reading: SolanaReading.Ready, val account: String, val keyWarning: TradingKeyWarning? = null)
 
     /**
      * Reads the transaction of [request]. One that does not reach Lensly shows its refusal until it is closed, then throws. Cancelling the call, as
@@ -81,9 +93,18 @@ internal class SolanaSiteSigning(
         val index = accounts.indexOfFirst { it.address == request.account }
         if (open == null || index < 0) throw ProviderFailure(PageProvider.UNAUTHORIZED, "The connected account is not in this wallet.")
         val host = request.origin.shown
+        val message = solanaMessageOf(request.transaction)
+        val decision = message?.let { TradingKeyCheck.decide(request.origin, accounts[index].name, SignPayload.SolanaTransaction(it), apps) }
+        // The warning says nothing of a payment or of another call, so a grant that comes with one is refused like a site that is not allowed.
+        val notice = when (decision) {
+            is TradingKeyDecision.Refused -> decision.notice
+            is TradingKeyDecision.Warn -> TradingKeyRefusal(host, listed = true).takeIf { !solanaGrantAlone(checkNotNull(message)) }
+            else -> null
+        }
+        if (notice != null) refuse(Refusal(request.origin, SignRefusal(notice.body), notice))
         return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens())) {
             is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
-            is SolanaReading.Ready -> Read(reading, accounts[index].name)
+            is SolanaReading.Ready -> Read(reading, accounts[index].name, (decision as? TradingKeyDecision.Warn)?.sheet)
         }
     }
 
@@ -117,7 +138,14 @@ internal class SolanaSiteSigning(
                     signed = transaction
                     output("signedTransaction", transaction)
                 },
-                sheet = { show, refuse -> SolanaSignSheet(host, account, reading.sheet, show, refuse) },
+                sheet = { show, refuse ->
+                    val warning = read.keyWarning
+                    if (warning == null) {
+                        SolanaSignSheet(host, account, reading.sheet, show, refuse)
+                    } else {
+                        TradingKeySheet(warning, show, refuse, markOf(host, MarketChainFamily.SOLANA))
+                    }
+                },
             ),
         )
         val transaction = signed

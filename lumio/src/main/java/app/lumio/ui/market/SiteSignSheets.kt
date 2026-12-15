@@ -132,8 +132,8 @@ fun TradingKeySheet(
 
 /** "Trading Key Refused": the request did not reach Lensly. [onBack] closes the sheet, and the site gets an error. */
 @Composable
-fun TradingKeyRefusedSheet(refusal: TradingKeyRefusal, onBack: () -> Unit) {
-    RequestSheet(onClose = onBack) {
+fun TradingKeyRefusedSheet(refusal: TradingKeyRefusal, onBack: () -> Unit, visible: Boolean = true) {
+    RequestSheet(onClose = onBack, visible = visible) {
         val palette = LocalClearAirPalette.current
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {

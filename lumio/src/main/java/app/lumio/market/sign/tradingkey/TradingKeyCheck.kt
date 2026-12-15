@@ -22,7 +22,7 @@ sealed interface TradingKeyDecision {
 }
 
 /** What the "Allow Trading Without Lensly?" sheet shows. [key] is the whole address or public key; the sheet groups it. */
-data class TradingKeyWarning(val host: String, val accountName: String, val key: String) {
+data class TradingKeyWarning(val host: String, val accountName: String, val key: String, val onSolana: Boolean = false) {
     val title: String get() = "Allow Trading Without Lensly?"
     val requestedBy: String get() = "Requested by $host"
     val warning: String
@@ -30,7 +30,11 @@ data class TradingKeyWarning(val host: String, val accountName: String, val key:
     val accountLabel: String get() = "Account"
     val keyLabel: String get() = "Trading key"
     val notes: List<String>
-        get() = listOf("Lumio has not checked what else this key can do.", "Check the key address on Lensly before you sign.")
+        get() = listOf(
+            "Lumio has not checked what else this key can do.",
+            // Lensly shows a Solana grant as raw instruction data, so it names no key to check there.
+            if (onSolana) "Lensly shows this request as raw data and does not name the key." else "Check the key address on Lensly before you sign.",
+        )
 }
 
 /** What the "Trading Key Refused" sheet shows. [listed] says whether the site is in Lumio's list. */
@@ -65,7 +69,7 @@ object TradingKeyCheck {
         val app = ListedOrigins.appOf(origin.value, apps)
         val key = found.key
         return if (app != null && app.tradingKeyAllowed && app.domain == found.kind.domain && key != null && !found.canWithdraw) {
-            TradingKeyDecision.Warn(TradingKeyWarning(origin.shown, accountName, key))
+            TradingKeyDecision.Warn(TradingKeyWarning(origin.shown, accountName, key, onSolana = payload is SignPayload.SolanaTransaction))
         } else {
             TradingKeyDecision.Refused(TradingKeyRefusal(origin.shown, listed = app != null))
         }

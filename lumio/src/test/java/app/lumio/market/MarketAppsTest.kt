@@ -97,7 +97,8 @@ class MarketAppsTest {
     @Test
     fun theFlagsAreSetForExactlyTheAppsOfTheResultsTable() {
         assertEquals(passedTwoPhoneTest, MarketApps.ALL.filter { it.passedPhoneTest }.map { it.name }.toSet())
-        assertTrue(MarketApps.ALL.none { it.tradingKeyAllowed })
+        // Only a key that can only trade is allowed (#3876): GMX and Drift. Phoenix stays off, its position authority can swap collateral away.
+        assertEquals(listOf("GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
     }
 
     @Test

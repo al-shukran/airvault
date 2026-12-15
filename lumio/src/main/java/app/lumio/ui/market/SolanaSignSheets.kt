@@ -62,7 +62,12 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
         if (visit.opened > 0) solana.closeRefusal()
     }
     if (refused != null && host != null) {
-        RefusedSheet(visit.leaving == null, host, refused.refusal.reason, refused.refusal.note, onBack = solana::closeRefusal)
+        val key = refused.key
+        if (key != null) {
+            TradingKeyRefusedSheet(key, onBack = solana::closeRefusal, visible = visit.leaving == null)
+        } else {
+            RefusedSheet(visit.leaving == null, host, refused.refusal.reason, refused.refusal.note, onBack = solana::closeRefusal)
+        }
     }
     val sending = solana.sending ?: return
     val state by sending.machine.state.collectAsState()
