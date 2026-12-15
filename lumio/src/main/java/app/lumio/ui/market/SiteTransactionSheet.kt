@@ -76,39 +76,13 @@ internal fun SiteTransactionSheet(
         is TransactionDetails.Call -> "Check the contract and the amount on Lensly before you sign."
         is TransactionDetails.Unread -> "Check the contract on Lensly before you sign."
     }
-    // The reader's warning of an unknown call says what this sheet's first warning says, so it is shown once.
-    val warnings = listOfNotNull(transaction.warning, ownPending, transaction.feeWarning) +
-        transaction.lenslyWarnings.filterNot { it == unread?.unknownCallWarning }
-    val value = EvmFormat.amount(transaction.tx.value, transaction.chain.decimals, transaction.chain.symbol)
     SignSheet(onClose = onRefuse) {
         val large = LocalDensity.current.fontScale >= LARGE_TEXT
         Body {
             RequestHead(title = "Sign a Request from $host?", host = host)
-            Warnings(warnings)
+            Warnings(transactionWarnings(transaction, ownPending))
             Fact("Account", account)
-            Fact("Network", transaction.chain.name)
-            when (details) {
-                is TransactionDetails.Send -> {
-                    Fact("Amount", value, mono = true)
-                    Address("To", details.to)
-                }
-                is TransactionDetails.Call -> {
-                    Fact("Call", details.function, mono = true)
-                    details.token?.let { TokenFact(it, tokenIcon) }
-                    Sections(details.sections)
-                    if (transaction.tx.value.signum() != 0) Fact("Sends", value, mono = true)
-                    Address("Contract", details.contract)
-                }
-                is TransactionDetails.Unread -> {
-                    Fact("Sends", value, mono = true)
-                    Address("Contract", details.contract)
-                    Block("Data · ${details.data.size} bytes", "0x" + details.data.toHex())
-                }
-            }
-            Fact("Network Fee", EvmFormat.amount(transaction.maxFeeWei, transaction.chain.decimals, transaction.chain.symbol), mono = true)
-            transaction.feeNote?.let { Line(it) }
-            if (unread == null) Line(FROM_THE_BYTES)
-            if (unread?.unknownCallWarning != null) Line(UNKNOWN_REFUSED_BY_SETTING)
+            TransactionRows(transaction, tokenIcon)
             if (large) Line(footnote)
             Spacer(Modifier.height(4.dp))
         }
@@ -117,6 +91,46 @@ internal fun SiteTransactionSheet(
             ClearAirTextAction(text = "Refuse", onClick = onRefuse)
         }
     }
+}
+
+/** The warnings of [transaction], in order. The reader's warning of an unknown call says what the first warning says, so it is shown once. */
+internal fun transactionWarnings(transaction: SiteTransaction, ownPending: String?): List<String> {
+    val unknown = (transaction.details as? TransactionDetails.Unread)?.unknownCallWarning
+    return listOfNotNull(transaction.warning, ownPending, transaction.feeWarning) + transaction.lenslyWarnings.filterNot { it == unknown }
+}
+
+/**
+ * What the bytes of [transaction] give: its network, what it does, its fee and the lines on them. The sheet of a transaction and its
+ * trading-key warning both show it.
+ */
+@Composable
+internal fun ColumnScope.TransactionRows(transaction: SiteTransaction, tokenIcon: AssetIconSpec?) {
+    val details = transaction.details
+    val unread = details as? TransactionDetails.Unread
+    val value = EvmFormat.amount(transaction.tx.value, transaction.chain.decimals, transaction.chain.symbol)
+    Fact("Network", transaction.chain.name)
+    when (details) {
+        is TransactionDetails.Send -> {
+            Fact("Amount", value, mono = true)
+            Address("To", details.to)
+        }
+        is TransactionDetails.Call -> {
+            Fact("Call", details.function, mono = true)
+            details.token?.let { TokenFact(it, tokenIcon) }
+            Sections(details.sections)
+            if (transaction.tx.value.signum() != 0) Fact("Sends", value, mono = true)
+            Address("Contract", details.contract)
+        }
+        is TransactionDetails.Unread -> {
+            Fact("Sends", value, mono = true)
+            Address("Contract", details.contract)
+            Block("Data · ${details.data.size} bytes", "0x" + details.data.toHex())
+        }
+    }
+    Fact("Network Fee", EvmFormat.amount(transaction.maxFeeWei, transaction.chain.decimals, transaction.chain.symbol), mono = true)
+    transaction.feeNote?.let { Line(it) }
+    if (unread == null) Line(FROM_THE_BYTES)
+    if (unread?.unknownCallWarning != null) Line(UNKNOWN_REFUSED_BY_SETTING)
 }
 
 /**

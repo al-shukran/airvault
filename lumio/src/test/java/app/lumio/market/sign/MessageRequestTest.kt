@@ -221,6 +221,34 @@ class MessageRequestTest {
     }
 
     @Test
+    fun anOffChainMessageRefusedForItsSignersSaysSo() {
+        val refusal = SignRefusal(
+            "jup.ag asked you to sign a message that does not name this account first and only once in its list of signers. " +
+                "Lumio passes Lensly only a message that does, so it did not pass this one.",
+            "A sign-in that needs this message cannot finish.",
+        )
+        val refused = listOf(
+            offchain("for another account", publicKeys[0]),
+            offchain("second signer", publicKeys[0], publicKeys[1]),
+            offchain("named twice", publicKeys[1], publicKeys[1]),
+        )
+        for (message in refused) {
+            assertEquals(SignReading.Refused(refusal), readSolana(message))
+        }
+    }
+
+    @Test
+    fun anOffChainMessageThatCannotBeReadIsNotCalledPlain() {
+        val unreadable = SignRefusal(
+            "Lumio could not read what jup.ag asked you to sign, so it did not pass it to Lensly.",
+            "Nothing was signed.",
+        )
+        for (message in listOf(offchain("x".repeat(1300), publicKeys[1]), offchain("hidden \u202E text", publicKeys[1]))) {
+            assertEquals(SignReading.Refused(unreadable), readSolana(message))
+        }
+    }
+
+    @Test
     fun aPlainSolanaMessageNeverReachesLensly() {
         // A transaction of one signer and no instruction: a site must not have it signed as a message.
         val transaction = byteArrayOf(1, 0, 0, 1) + publicKeys[1] + ByteArray(32) + byteArrayOf(0)
@@ -228,10 +256,6 @@ class MessageRequestTest {
             "Sign in to Jupiter".toByteArray(),
             ByteArray(0),
             transaction,
-            offchain("for another account", publicKeys[0]),
-            offchain("second signer", publicKeys[0], publicKeys[1]),
-            offchain("x".repeat(1300), publicKeys[1]),
-            offchain("hidden \u202E text", publicKeys[1]),
         )
         for (message in refused) {
             assertEquals(SignReading.Refused(plainMessage), readSolana(message))

@@ -14,8 +14,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.InnerCall
+import app.airvault.chains.evm.signer.MulticallShape
 import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
+import app.airvault.chains.evm.signer.encodeMulticall
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.UrScanner
@@ -35,6 +38,8 @@ import app.lumio.evm.rpcInUse
 import app.lumio.evm.testReads
 import app.lumio.market.BrowserVisit
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MarketApp
+import app.lumio.market.MarketApps
 import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.PageProvider
@@ -144,15 +149,85 @@ class SiteTransactionSheetTest {
         database = LumioDatabase.open(RuntimeEnvironment.getApplication(), File(tmp.root, "tx.db"))
         session = VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { it.toByte() })
         registry = lenslyRegistry(RuntimeEnvironment.getApplication().assets)
-        requests = SiteTransactionRequests(
-            session = session,
-            reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString())))),
-            attempts = TxAttemptStore(database.attempts(), TxKeys.from(session)),
-            chainOf = { ethereum.takeIf { chain -> chain.chainId == it } },
-            signerOf = { SiteSigner("Demo 0", 3, 9L, "wallet").takeIf { _ -> it == from } },
-            registry = { registry },
-            tokenIconOf = { _, _, symbol -> AssetIconSpec.Letter(symbol.take(1)) },
+        requests = transactionRequests(MarketApps.listed(debug = true))
+    }
+
+    private fun transactionRequests(apps: List<MarketApp>) = SiteTransactionRequests(
+        session = session,
+        reads = testReads(EvmSettings(rpc = mapOf(1L to rpcInUse(server.url("/").toString())))),
+        attempts = TxAttemptStore(database.attempts(), TxKeys.from(session)),
+        chainOf = { ethereum.takeIf { chain -> chain.chainId == it } },
+        signerOf = { SiteSigner("Demo 0", 3, 9L, "wallet").takeIf { _ -> it == from } },
+        registry = { registry },
+        tokenIconOf = { _, _, symbol -> AssetIconSpec.Letter(symbol.take(1)) },
+        apps = apps,
+    )
+
+    // A trading key (#3876): setTradingDelegate(address) of gTrade, and addSubaccount(address) of GMX.
+    private val agent = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
+    private val delegate = "0x604755cf" + word(agent)
+    private val subaccount = "0x3914f217" + word(agent)
+
+    private fun batch(call: String): String {
+        val inner = InnerCall(null, null, null, Numeric.hexStringToByteArray(call), null, null)
+        return Numeric.toHexString(encodeMulticall(MulticallShape.BYTES_ARRAY, null, listOf(inner))!!)
+    }
+
+    /** A request that grants a key on gains.trade, read with the trading key allowed on every listed site. */
+    private fun allowedGrant(data: String, value: String = "0x0"): SiteSignJob {
+        requests = transactionRequests(MarketApps.listed(debug = true).map { it.copy(tradingKeyAllowed = true) })
+        val site = assertNotNull(SiteOrigin.of("https://gains.trade"))
+        return jobOf(SiteRequest.SignTransaction(site, 1L, from, params("""[{"to":"$to","data":"$data","value":"$value"}]""")))
+    }
+
+    @Test
+    fun aTransactionThatGrantsAKeyIsRefusedForLensly() {
+        for (method in listOf("sign", "send")) {
+            for (data in listOf(delegate, subaccount, batch(subaccount))) {
+                val json = params("""[{"to":"$to","data":"$data"}]""")
+                val request =
+                    if (method == "sign") SiteRequest.SignTransaction(origin, 1L, from, json) else SiteRequest.SendTransaction(origin, 1L, from, json)
+
+                val job = jobOf(request)
+
+                assertNull(job.request, "$method $data")
+                assertEquals(0, server.requestCount, "a grant is refused before the network is read")
+                sheetOf(job)
+                assertShows("Trading Key Refused", "From app.aave.com", "Lumio does not allow that request from this site")
+                assertHides("Show to Lensly")
+            }
+        }
+    }
+
+    @Test
+    fun aListedSiteThatMayHaveAKeyGetsTheWarningOfALoneGrant() {
+        EvmSentNonces.add(session, "wallet", 1L, from, 7L)
+
+        val job = allowedGrant(delegate)
+
+        assertNotNull(job.request)
+        sheetOf(job)
+        assertShows(
+            "Allow Trading Without Lensly?", "Requested by gains.trade",
+            "After you sign, whoever holds this key can trade for your account without asking Lensly. Those trades can lose your funds.",
+            "Demo 0", "Trading key", "Lumio has not checked what else this key can do.", "Show to Lensly", "Refuse",
         )
+        // The transaction's own warnings and rows stay on the sheet.
+        assertShows(
+            "Lumio cannot read this request", "This send uses nonce 7", "Ethereum", "Contract", "Data · 36 bytes", delegate, "Network Fee",
+            "Lensly refuses a call it cannot read if its Unknown Contract Calls setting is Refuse.",
+        )
+        assertHides("Lensly does not read this call")
+    }
+
+    @Test
+    fun aGrantThatSendsAValueOrSitsInABatchIsRefusedAlsoWhereAKeyIsAllowed() {
+        for (job in listOf(allowedGrant(delegate, "0x1"), allowedGrant(batch(delegate)))) {
+            assertNull(job.request)
+            assertEquals(0, server.requestCount)
+            sheetOf(job)
+            assertShows("Trading Key Refused")
+        }
     }
 
     @After
@@ -470,6 +545,19 @@ class SiteTransactionSheetTest {
 
     @Test
     fun leavingTheScreenDropsTheRefusal() = assertDropsTheRefusal { overlays = false }
+
+    @Test
+    fun aKeyGrantOfThePageShowsTheRefusalAndRejects() {
+        browse()
+        send("eth_sendTransaction", """[{"from":"$from","to":"$to","data":"$delegate"}]""")
+        await { shows("Trading Key Refused") }
+        assertHides("Show to Lensly")
+        compose.runOnIdle { assertEquals(emptyList<String>(), site.signing.open?.parts) }
+
+        compose.onNodeWithText("Back to the Site").performClick()
+
+        await { sent.any { "4001" in it } && !shows("Trading Key Refused") }
+    }
 
     @Test
     fun aTransactionOfThePageOpensItsSheetAndRefuseRejectsIt() {

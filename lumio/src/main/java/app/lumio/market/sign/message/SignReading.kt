@@ -42,6 +42,12 @@ data class SignRefusal(val reason: String, val note: String = NOTHING_SIGNED) {
                 "so Lumio did not pass it to Lensly.",
             "A sign-in that needs this message cannot finish.",
         )
+
+        fun solanaSigners(host: String) = SignRefusal(
+            "$host asked you to sign a message that does not name this account first and only once in its list of signers. " +
+                "Lumio passes Lensly only a message that does, so it did not pass this one.",
+            "A sign-in that needs this message cannot finish.",
+        )
     }
 }
 
