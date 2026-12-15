@@ -7,7 +7,7 @@ Repeatable playbook for a project-run offensive assessment of AirVault. Paste th
 AirVault has two Android apps in one repository:
 
 - **Lensly** (`app.lensly`, module `:app`) is the offline vault and signer. It holds the BIP39 mnemonic and signs. It requests no INTERNET permission.
-- **Lumio** (`app.lumio`, module `:lumio`) is the online companion. It is watch-only, builds requests, and broadcasts. It never holds a wallet key. A listed trading site that the owner allows may keep a limited trading key in Lumio's browser, which can trade for the account without Lensly (6.11).
+- **Lumio** (`app.lumio`, module `:lumio`) is the online companion. Its wallet accounts are watch-only: it builds requests and broadcasts, and it never holds a wallet key. A listed trading site that the owner allows may keep a limited trading key in Lumio's browser, which can trade for the account without Lensly and can lose funds (6.11).
 
 The question this run answers first: **can an attacker who holds the phone get the mnemonic?** Rank every finding by how much it moves that answer, and by its effect on funds.
 
@@ -98,9 +98,9 @@ Assumptions the team does not control. Test each one on every device model in sc
 | S6 | Shoulder surfing, screen capture, app switcher | Watches the screen or the thumbnail | Read the mnemonic or a password |
 | S7 | Clipboard | Reads or writes the clipboard | Read copied secrets; inject an address into a field |
 | S8 | Accessibility service | Reads the window tree and sends input | Read or type secrets |
-| S9 | Hostile site in Lumio's browser | Runs page script and calls the wallet provider that Lumio injects | Get a request signed that the owner did not understand; get a trading key; read addresses; leave the browser |
 | S9 | Malicious keyboard (IME) | Receives every committed character | Read passwords, passphrases, or mnemonic words |
 | S10 | Other installed apps | Normal permissions, intents, shared storage | Reach exported components; inject intents; read shared files |
+| S11 | Hostile site in Lumio's browser | Runs page script and calls the wallet provider that Lumio injects | Get a request signed that the owner did not understand; get a trading key; read addresses; leave the browser |
 
 ## 4. Orchestration Model
 
@@ -541,7 +541,7 @@ Evidence: the exact trigger, the observed erase or lockout, and whether an attac
 Goal: assume Lumio is fully hostile. It runs attacker code, shows any UI, sends any QR code, and reads all watch-only data. Determine what that gains the attacker.
 
 - [ ] Lumio holds no wallet key material (its own vault key seals watch-only data). Verify by code inspection and by a memory scan of the Lumio process. If no clean device is available, record the Lumio memory scan as a Gap; code inspection does not cover it.
-- [ ] Lumio's in-app browser and the wallet provider it injects are attack surface (S9). Check what a page can reach through the provider (accounts, sign and send requests, origin, chain switching), that every request reaches Lensly or the trading-key refusal, and that no site outside the list gets a trading key. A listed site's trading key is not wallet key material: record where Lumio keeps it, who can read it, and what it can trade.
+- [ ] Lumio's in-app browser and the wallet provider it injects are attack surface (S11). Check what a page can reach through the provider (accounts, sign and send requests, origin, chain switching), that every request that Lumio accepts reaches Lensly, and that Lumio itself refuses the rest (a trading key asked by a site outside the list, an unreadable request, an unsupported type). A listed site's trading key is not wallet key material: record where Lumio keeps it, who can read it, and what it can trade.
 - [ ] A listing is not a safety check; confirm no text says it is. Opening Explore sends every account address to Hyperliquid and Lighter: confirm that this is the only address disclosure to app servers, and that the texts say so.
 - [ ] Record what the watch-only data reveals (xpubs, addresses, balances, history, address book, pairings, provider API keys). This is privacy, not funds.
 - [ ] Confirm Lensly never decodes a pairing import; then check that every request type Lensly accepts from Lumio is reviewed on Lensly before signing (6.5). Lumio cannot make Lensly sign again for a request the owner did not review.
