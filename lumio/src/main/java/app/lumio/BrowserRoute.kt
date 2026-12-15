@@ -146,6 +146,7 @@ internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () 
 private fun siteTransactions(app: LumioApp, vault: LumioVault, selection: NetworkSelection) = SiteTransactionRequests(
     session = vault.session,
     reads = app.evmReadsFor(vault.session),
+    attempts = vault.attempts,
     chainOf = { chainId ->
         val settings = EvmSettingsStore.read(vault.session)
         EvmCatalog.chains(app.registry, settings).firstOrNull { it.chainId == chainId && chainId in settings.enabled }
@@ -153,7 +154,7 @@ private fun siteTransactions(app: LumioApp, vault: LumioVault, selection: Networ
     signerOf = { address ->
         val wallet = PairedWallets.list(vault.session).active(selection) { it.id }
         wallet?.evmAccounts?.firstOrNull { it.address.equals(address, ignoreCase = true) }?.let {
-            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint)
+            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint, wallet.id)
         }
     },
     registry = { lenslyRegistry(app.assets) },
