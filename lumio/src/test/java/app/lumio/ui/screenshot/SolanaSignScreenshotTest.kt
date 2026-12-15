@@ -152,7 +152,7 @@ private fun ComposeContentTestRule.refusedFrame(name: String, large: Boolean = f
     frame(name, large) { Browser { RefusedSheet(true, HOST, LOOKUP_REFUSAL.reason, LOOKUP_REFUSAL.note, onBack = {}) } }
 
 private fun ComposeContentTestRule.sendingFrame(name: String, large: Boolean = false) =
-    frame(name, large) { SiteSendingPage("Solana", onLock = {}) }
+    frame(name, large) { SiteSendingPage("Solana", onClose = {}, onLock = {}) }
 
 private fun ComposeContentTestRule.failedFrame(name: String, unknown: Boolean, large: Boolean = false) =
     frame(name, large) {

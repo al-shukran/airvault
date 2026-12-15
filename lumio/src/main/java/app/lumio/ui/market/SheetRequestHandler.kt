@@ -69,12 +69,12 @@ internal class SheetRequestHandler(
             return checkNotNull(sends).send(signingJob.origin.shown, send)
         }
         if (request is SiteRequest.SwitchNetwork || request is SiteRequest.UnknownNetwork) {
-            if (answer != null || signing.open != null || reading != null || sends?.sending != null) throw PageProvider.alreadyOpen()
+            if (answer != null || signing.open != null || reading != null || sends?.busy == true) throw PageProvider.alreadyOpen()
             return networks.handle(request)
         }
         if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
-        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.busy == true) {
             throw PageProvider.alreadyOpen()
         }
         val waiting = CompletableDeferred<SiteAnswer>()
@@ -95,7 +95,7 @@ internal class SheetRequestHandler(
         val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
         // A page dropped before the read gets none: a read can put a refusal on screen.
         if (signing.drops != dropsBefore) return null
-        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.busy == true) {
             throw PageProvider.alreadyOpen()
         }
         val value = try {

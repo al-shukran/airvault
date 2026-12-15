@@ -313,6 +313,65 @@ class SiteSendTest {
     }
 
     @Test
+    fun closingTheSendingPageAnswersTheSiteNotConfirmedAndTheSendGoesOn() = runBlocking<Unit> {
+        val gate = CountDownLatch(1)
+        held = gate
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { broadcasts.size == 1 && visit.sends.sending != null }
+
+        visit.sends.close()
+
+        assertNull(visit.sends.sending)
+        assertEquals("Lumio could not confirm that the transaction was sent. It may have reached Ethereum.", messageOf(answer.await()))
+        gate.countDown()
+        until { visit.sends.sent != null }
+        assertEquals(1, broadcasts.size)
+    }
+
+    @Test
+    fun closingTheSendingPageOfAFailedSendAnswersAsLeavingDoes() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+
+        visit.sends.close()
+
+        assertNull(visit.sends.sending)
+        assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
+    }
+
+    @Test
+    fun aSecondSendWaitsWhileTheBytesOfAClosedSendAreOnTheirWay() = runBlocking<Unit> {
+        val gate = CountDownLatch(1)
+        held = gate
+        val visit = Visit(this)
+        val first = asked(visit, request("eth_sendTransaction"))
+        until { broadcasts.size == 1 && visit.sends.sending != null }
+        visit.sends.close()
+        assertEquals(true, visit.sends.busy)
+
+        val second = runCatching { visit.handler.handle(request("eth_sendTransaction")) }
+
+        assertEquals(PageProvider.alreadyOpen().message, messageOf(second))
+        // Whoever calls the send itself is turned away too, and cannot overwrite the line of the first.
+        val direct = runCatching { visit.sends.send("evil.example", SiteBroadcast("Ethereum") { error("Nothing is sent.") }) }
+        assertEquals(PageProvider.alreadyOpen().message, messageOf(direct))
+        assertEquals(1, broadcasts.size)
+        gate.countDown()
+        until { visit.sends.sent != null }
+        assertEquals("app.aave.com", visit.sends.sent!!.host)
+        assertEquals(false, visit.sends.busy)
+        first.await()
+    }
+
+    @Test
+    fun closeDoesNothingWhenNoSendIsOpen() = runBlocking<Unit> {
+        Visit(this).sends.close()
+    }
+
+    @Test
     fun tryAgainSendsTheSameBytesWithNoNewSignature() = runBlocking<Unit> {
         network = Network.SILENT
         val visit = Visit(this)
