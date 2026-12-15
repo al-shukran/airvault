@@ -221,8 +221,13 @@ class ApprovalRequestTest {
     fun onlyAnExactApproveToSignIsRead() {
         assertNull(read(transaction(Erc20.transfer(spender, BigInteger.TEN))), "a transfer")
         assertNull(read(transaction(Erc20.approve(spender, BigInteger.TEN) + "00")), "extra bytes")
-        val send = transaction(Erc20.approve(spender, BigInteger.TEN)) { SiteRequest.SendTransaction(origin, 1L, from, it) }
-        assertNull(read(send), "Lumio sends nothing yet")
+    }
+
+    @Test
+    fun anApproveThatTheSiteAsksLumioToSendIsReadAsAnApproval() {
+        val send = transaction(Erc20.approve(spender, max)) { SiteRequest.SendTransaction(origin, 1L, from, it) }
+        val draft = assertNotNull(read(send), "an approve that the site asks Lumio to send")
+        assertNotNull(draft.choice.transaction, "the transaction that the send signs")
     }
 
     @Test
