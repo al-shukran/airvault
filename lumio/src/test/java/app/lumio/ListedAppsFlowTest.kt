@@ -2,6 +2,10 @@ package app.lumio
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -64,6 +68,7 @@ import app.lumio.market.provider.PageChannel
 import app.lumio.market.provider.PageMessage
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.market.sign.SignPage
+import app.lumio.market.sign.transaction.SiteTransactions
 import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.market.siteSigner
 import app.lumio.market.siteWallet
@@ -88,6 +93,7 @@ import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.URDecoder
 import fr.acinq.bitcoin.Base58
 import java.io.File
+import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
@@ -100,6 +106,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
@@ -125,7 +132,13 @@ import org.web3j.abi.datatypes.Function
 import org.web3j.abi.datatypes.generated.Uint256
 import org.web3j.crypto.ECKeyPair
 import org.web3j.crypto.Hash
+import org.web3j.crypto.RawTransaction
 import org.web3j.crypto.Sign
+import org.web3j.crypto.SignedRawTransaction
+import org.web3j.crypto.StructuredDataEncoder
+import org.web3j.crypto.TransactionDecoder
+import org.web3j.crypto.TransactionEncoder
+import org.web3j.crypto.transaction.type.Transaction1559
 import org.web3j.utils.Numeric
 
 /**
@@ -135,6 +148,10 @@ import org.web3j.utils.Numeric
  * Simulated: the page (its messages are written here from the public EIP-712 types and contract calls, none recorded from a live site, and a
  * Solana program is a stand-in), the network (a local server), and Lensly (its own parser, review and, on Solana, signer, in this process; no
  * QR code is scanned). No live site, no chain and no second phone is involved. The results are in the comment on #3886.
+ *
+ * Each sheet that goes on to Lensly is checked for its warnings (these and no other), and what comes back is checked against what the page asked
+ * for: the fields of the broadcast transaction, a signature over the page's own document, or the page's Solana bytes with only this account's
+ * signature added. The figures of positions are checked in `app.lumio.market.positions`, not here.
  */
 @RunWith(CborRobolectricRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -168,6 +185,8 @@ class ListedAppsFlowTest {
     private lateinit var transactions: SiteTransactionRequests
     private val sent = CopyOnWriteArrayList<String>()
     private var calls = 0
+    private var chain = 1L
+    private var lenslySignData = ByteArray(0)
 
     @Before
     fun open() {
@@ -192,45 +211,44 @@ class ListedAppsFlowTest {
 
     @Test
     fun uniswap() = swapOnEthereum("Uniswap", "app.uniswap.org", UNISWAP_ROUTER, PERMIT2) {
-        approvalSheet(typedParams(permitSingle(PERMIT2, UNISWAP_ROUTER)))
+        approvalSheet(typedParams(permitSingle(PERMIT2, UNISWAP_ROUTER)), UNISWAP_ROUTER)
     }
 
     @Test
     fun pancakeSwap() = swapOnEthereum("PancakeSwap", "pancake.xyz", PANCAKE_ROUTER, PANCAKE_PERMIT2) {
         // PancakeSwap's Permit2 is its own deployment, which Lumio's approval sheet does not know: the typed data sheet shows it.
-        signature(sign("eth_signTypedData_v4", typedParams(permitSingle(PANCAKE_PERMIT2, PANCAKE_ROUTER))))
+        typedSheet(typedParams(permitSingle(PANCAKE_PERMIT2, PANCAKE_ROUTER)))
     }
 
     @Test
     fun oneInch() = swapOnEthereum("1inch", "1inch.com", ONEINCH_ROUTER, ONEINCH_ROUTER) {
-        signature(sign("eth_signTypedData_v4", typedParams(oneInchOrder())))
+        typedSheet(typedParams(oneInchOrder()))
     }
 
     @Test
     fun cowSwap() = appTest("CoW Swap", "swap.cow.fi", reader = false) {
         connectEthereum()
-        signedHash(sign("eth_sendTransaction", approve(USDC, COW_RELAYER), expect = APPROVAL_NOTE))
-        signature(sign("eth_signTypedData_v4", typedParams(cowOrder())))
+        approval(approve(USDC, COW_RELAYER), COW_RELAYER)
+        typedSheet(typedParams(cowOrder()))
         refusals()
     }
 
     @Test
     fun jupiter() = appTest("Jupiter", "jup.ag", reader = false) {
         connectSolana()
-        solanaSigned(signSolana(jupiterSwap(), "signTransaction"), version0 = true)
-        val sentSignature = signSolana(jupiterSwap(), "signAndSendTransaction")
+        val warnings = listOf(SOL_UNREAD, SOL_UNNAMED_TOKEN, SOL_LOOKUP)
+        solanaSigned(signSolana(jupiterSwap(), "signTransaction", warnings, JUPITER), jupiterSwap())
+        val sentSignature = signSolana(jupiterSwap(), "signAndSendTransaction", warnings, JUPITER)
         assertEquals(1, solanaBroadcasts.size)
-        assertEquals(
-            Base58.encode(solanaBroadcasts.single().copyOfRange(1, 65)),
-            Base58.encode(output(sentSignature, "signature")),
-        )
+        assertSigned(jupiterSwap(), solanaBroadcasts.single())
+        assertContentEquals(solanaBroadcasts.single().copyOfRange(1, 65), output(sentSignature, "signature"))
         solanaRefusals()
     }
 
     @Test
     fun raydium() = appTest("Raydium", "raydium.io", reader = false) {
         connectSolana()
-        solanaSigned(signSolana(raydiumSwap(), "signTransaction"), version0 = false)
+        solanaSigned(signSolana(raydiumSwap(), "signTransaction", listOf(SOL_UNREAD), "0.002 SOL", TOKEN_PROGRAM), raydiumSwap())
         solanaRefusals()
     }
 
@@ -253,54 +271,53 @@ class ListedAppsFlowTest {
     fun gmx() = appTest("GMX", "app.gmx.io", reader = true) {
         connectEthereum()
         switchTo(ARBITRUM)
-        signedHash(sign("eth_sendTransaction", approve(ARBITRUM_USDC, GMX_ROUTER, ARBITRUM), expect = APPROVAL_NOTE))
-        signedHash(sign("eth_sendTransaction", transaction(GMX_EXCHANGE_ROUTER, gmxOrder(), value = "0x38d7ea4c68000")))
+        approval(approve(ARBITRUM_USDC, GMX_ROUTER, ARBITRUM), GMX_ROUTER)
+        call(transaction(GMX_EXCHANGE_ROUTER, gmxOrder(), value = "0x38d7ea4c68000"))
         // One-click trading: the only listed perp key Lumio allows, under the trading key warning.
         compose.runOnIdle {}
-        val id = sign("eth_signTypedData_v4", typedParams(gmxSubaccount()), expect = "Allow Trading Without Lensly?")
-        signature(id)
+        sign("eth_signTypedData_v4", typedParams(gmxSubaccount()), listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", AGENT)
         refusals(ARBITRUM)
     }
 
     @Test
     fun aave() = appTest("Aave", "app.aave.com", reader = true) {
         connectEthereum()
-        signedHash(sign("eth_sendTransaction", approve(USDC, AAVE_POOL), expect = APPROVAL_NOTE))
-        approvalSheet(typedParams(permit2612("USD Coin", "2", USDC, AAVE_POOL)))
-        signedHash(sign("eth_sendTransaction", transaction(AAVE_POOL, call("supply(address,uint256,address,uint16)", USDC, "100", from, "0"))))
+        approval(approve(USDC, AAVE_POOL), AAVE_POOL)
+        approvalSheet(typedParams(permit2612("USD Coin", "2", USDC, AAVE_POOL)), AAVE_POOL)
+        call(transaction(AAVE_POOL, data("supply(address,uint256,address,uint16)", USDC, "100", from, "0")))
         refusals()
     }
 
     @Test
     fun compound() = appTest("Compound", "app.compound.xyz", reader = true) {
         connectEthereum()
-        signedHash(sign("eth_sendTransaction", approve(USDC, COMET_USDC), expect = APPROVAL_NOTE))
-        signedHash(sign("eth_sendTransaction", transaction(COMET_USDC, call("supply(address,uint256)", USDC, "100"))))
+        approval(approve(USDC, COMET_USDC), COMET_USDC)
+        call(transaction(COMET_USDC, data("supply(address,uint256)", USDC, "100")))
         refusals()
     }
 
     @Test
     fun sky() = appTest("Sky", "app.sky.money", reader = true) {
         connectEthereum()
-        signedHash(sign("eth_sendTransaction", approve(USDS, SUSDS), expect = APPROVAL_NOTE))
-        signedHash(sign("eth_sendTransaction", transaction(SUSDS, call("deposit(uint256,address)", "100", from))))
+        approval(approve(USDS, SUSDS), SUSDS, UNREGISTERED)
+        call(transaction(SUSDS, data("deposit(uint256,address)", "100", from)))
         refusals()
     }
 
     @Test
     fun lido() = appTest("Lido", "stake.lido.fi", reader = true) {
         connectEthereum()
-        signedHash(sign("eth_sendTransaction", transaction(STETH, call("submit(address)", "0x" + "0".repeat(40)), value = "0x16345785d8a0000")))
+        call(transaction(STETH, data("submit(address)", "0x" + "0".repeat(40)), value = "0x16345785d8a0000"))
         // A withdrawal starts with a permit of stETH to the withdrawal queue.
-        approvalSheet(typedParams(permit2612("Liquid staked Ether 2.0", "2", STETH, LIDO_QUEUE)))
-        signedHash(sign("eth_sendTransaction", transaction(LIDO_QUEUE, call("claimWithdrawals(uint256[],uint256[])", "64", "96", "0", "0"))))
+        approvalSheet(typedParams(permit2612("Liquid staked Ether 2.0", "2", STETH, LIDO_QUEUE)), LIDO_QUEUE, UNREGISTERED)
+        call(transaction(LIDO_QUEUE, data("claimWithdrawals(uint256[],uint256[])", "64", "96", "0", "0")))
         refusals()
     }
 
     @Test
     fun kamino() = appTest("Kamino", "kamino.com", reader = true) {
         connectSolana()
-        solanaSigned(signSolana(kaminoDeposit(), "signTransaction"), version0 = true)
+        solanaSigned(signSolana(kaminoDeposit(), "signTransaction", listOf(SOL_UNREAD, SOL_LOOKUP), Base58.encode(stand(11))), kaminoDeposit())
         solanaRefusals()
     }
 
@@ -308,7 +325,7 @@ class ListedAppsFlowTest {
     fun jito() = appTest("Jito", "www.jito.network", reader = true) {
         connectSolana()
         // The stake pool deposit is signed first by a one-time key of the site: that signature must stay.
-        solanaSigned(signSolana(jitoDeposit(), "signTransaction"), version0 = false, siteSignature = JITO_SITE_SIGNATURE)
+        solanaSigned(signSolana(jitoDeposit(), "signTransaction", listOf(SOL_UNREAD), "0.001 SOL", Base58.encode(stand(20))), jitoDeposit())
         solanaRefusals()
     }
 
@@ -319,7 +336,9 @@ class ListedAppsFlowTest {
         val entry = MarketApps.ALL.single { it.name == name }
         assertEquals(domain, entry.domain)
         assertEquals(entry, ListedOrigins.appOf("https://$domain"))
-        assertEquals(entry, ListedOrigins.appOf("https://www.${domain.removePrefix("www.")}"))
+        val bare = domain.removePrefix("www.")
+        assertEquals(entry, ListedOrigins.appOf("https://$bare"))
+        assertEquals(entry, ListedOrigins.appOf("https://www.$bare"))
         val visit = BrowserVisit("https://$domain/") { ListedOrigins.appOf("https://$it") != null }
         assertTrue(!visit.started("https://$domain/trade"), "A page of the site is held.")
         val hasReader = positionReaders(app, vault.session, marketplaceOn = true).any { it.app == name }
@@ -332,9 +351,9 @@ class ListedAppsFlowTest {
     private fun swapOnEthereum(name: String, domainName: String, router: String, permitSpender: String, typed: () -> Unit) =
         appTest(name, domainName, reader = false) {
             connectEthereum()
-            signedHash(sign("eth_sendTransaction", approve(USDC, permitSpender), expect = APPROVAL_NOTE))
+            approval(approve(USDC, permitSpender), permitSpender)
             typed()
-            signedHash(sign("eth_sendTransaction", transaction(router, call("swap(address,address,uint256,uint256,address)", USDC, WETH, "100", "1", from))))
+            call(transaction(router, data("swap(address,address,uint256,uint256,address)", USDC, WETH, "100", "1", from)))
             refusals()
         }
 
@@ -447,6 +466,7 @@ class ListedAppsFlowTest {
         compose.onNodeWithText("Switch to Arbitrum One").performClick()
         resultOf(id)
         assertEquals("\"0x${chain.toString(16)}\"", resultOf(send("eth_chainId", "[]")).toString())
+        this.chain = chain
     }
 
     private fun connectSolana() {
@@ -457,14 +477,48 @@ class ListedAppsFlowTest {
         assertEquals(solanaAddress, account.getValue("address").jsonPrimitive.content)
     }
 
-    /** Sends an Ethereum signing request, checks that its sheet opens with [expect] on it, and lets Lensly sign it. */
-    private fun sign(method: String, params: String, expect: String? = null): String {
+    /** An approval transaction: the approval sheet shows the amount and [spender]. */
+    private fun approval(params: String, spender: String, vararg more: String) =
+        sign("eth_sendTransaction", params, listOf(SPEND, *more), APPROVAL_TITLE, "100 USDC", spender, APPROVAL_NOTE)
+
+    /** A permit: the approval sheet shows it, not the typed data sheet. */
+    private fun approvalSheet(params: String, spender: String, vararg more: String) =
+        sign("eth_signTypedData_v4", params, listOf(SPEND, *more), APPROVAL_TITLE, "100 USDC", spender, APPROVAL_NOTE)
+
+    /** A call that no reader of Lensly's registry reads: its sheet shows the contract, the amount sent and the whole data. */
+    private fun call(params: String) {
+        val tx = transactionOf(params)
+        val sends = BigDecimal(Numeric.decodeQuantity(tx.getValue("value"))).movePointLeft(18).stripTrailingZeros().toPlainString()
+        sign("eth_sendTransaction", params, listOf(SiteTransactions.UNREAD_WARNING), requestTitle(), "$sends ETH", tx.getValue("to"), tx.getValue("data"), "0.00045 ETH")
+    }
+
+    /** A typed data request: its sheet shows every value of the message. */
+    private fun typedSheet(params: String) {
+        val message = Json.parseToJsonElement(documentOf(params)).jsonObject.getValue("message")
+        sign("eth_signTypedData_v4", params, listOf(TYPED_WARNING), requestTitle(), *leaves(message).toTypedArray())
+    }
+
+    private fun leaves(element: JsonElement): List<String> =
+        if (element is JsonObject) element.values.flatMap(::leaves) else listOf(element.jsonPrimitive.content)
+
+    private fun requestTitle() = "Sign a Request from $domain?"
+
+    private fun transactionOf(params: String) =
+        Json.parseToJsonElement(params).jsonArray.single().jsonObject.mapValues { it.value.jsonPrimitive.content }
+
+    private fun documentOf(params: String) = Json.parseToJsonElement(params).jsonArray[1].jsonPrimitive.content
+
+    /**
+     * Sends an Ethereum signing request, checks its sheet's [title], its [warnings] (these and no other) and that [shown] stand on it, lets
+     * Lensly sign it, and checks that what was signed and given to the site is what the page asked for.
+     */
+    private fun sign(method: String, params: String, warnings: List<String>, title: String, vararg shown: String) {
         val id = send(method, params)
         await { site.signing.open != null || transactions.refused != null || replyOf(id) != null }
         assertNull(transactions.refused?.reason)
         assertNull(replyOf(id), "Answered before Lensly: ${replyOf(id)}")
         compose.waitForIdle()
-        if (expect != null) assertTrue(shows(expect), expect)
+        assertSheet(title, warnings, *shown)
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.waitUntil(5_000) { site.signing.page == SignPage.SHOW }
         val open = site.signing.open!!
@@ -475,7 +529,53 @@ class ListedAppsFlowTest {
             assertNull(site.signing.notice)
         }
         answered(id)
-        return id
+        if (method == "eth_sendTransaction") signedTransaction(id, transactionOf(params)) else signedDocument(id, documentOf(params))
+    }
+
+    /** The sheet on screen. A warning is every text that follows a "!" mark. An address is compared without its groups and capitals. */
+    private fun assertSheet(title: String, warnings: List<String>, vararg shown: String) {
+        val nodes = compose.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+        fun textOf(index: Int, siblings: List<SemanticsNode>) =
+            siblings.getOrNull(index)?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
+        val texts = nodes.mapNotNull { textOf(0, listOf(it)) }
+        val headings = nodes.filter { SemanticsProperties.Heading in it.config }.mapNotNull { textOf(0, listOf(it)) }
+        val found = nodes.filter { textOf(0, listOf(it)) == "!" }.mapNotNull { mark ->
+            val siblings = mark.parent!!.children
+            textOf(siblings.indexOfFirst { it.id == mark.id } + 1, siblings)
+        }.filterNot { it in headings }
+        assertEquals(title, headings.firstOrNull())
+        assertEquals(warnings, found, title)
+        fun plain(text: String) = text.replace(" ", "").lowercase()
+        val plainTexts = texts.map(::plain)
+        for (value in shown) assertTrue(plain(value) in plainTexts, "$value is not on the sheet: $texts")
+    }
+
+    /** The broadcast transaction is the page's own, signed by the account, and it is the one Lensly was asked to sign. */
+    private fun signedTransaction(id: String, asked: Map<String, String>) {
+        val raw = broadcasts.last()
+        assertEquals(Numeric.toHexString(Hash.sha3(Numeric.hexStringToByteArray(raw))), resultOf(id).jsonPrimitive.content)
+        val signed = assertIs<SignedRawTransaction>(TransactionDecoder.decode(raw))
+        val tx = assertIs<Transaction1559>(signed.transaction)
+        assertEquals(chain, tx.chainId)
+        assertEquals(asked.getValue("to").lowercase(), tx.to.lowercase())
+        assertEquals(Numeric.decodeQuantity(asked["value"] ?: "0x0"), tx.value)
+        assertEquals(asked.getValue("data").lowercase(), Numeric.prependHexPrefix(tx.data).lowercase())
+        assertEquals(BigInteger.valueOf(NONCE + broadcasts.size - 1L), tx.nonce)
+        assertEquals(BigInteger.valueOf(150_000), tx.gasLimit)
+        assertEquals(BigInteger.valueOf(3_000_000_000), tx.maxFeePerGas)
+        assertEquals(BigInteger.valueOf(1_000_000_000), tx.maxPriorityFeePerGas)
+        val unsigned = RawTransaction.createTransaction(chain, tx.nonce, tx.gasLimit, tx.to, tx.value, tx.data, tx.maxPriorityFeePerGas, tx.maxFeePerGas)
+        assertContentEquals(lenslySignData, TransactionEncoder.encode(unsigned))
+        assertEquals(from.lowercase(), signed.from.lowercase())
+    }
+
+    /** The signature given to the site recovers to the account over the page's own document. */
+    private fun signedDocument(id: String, document: String) {
+        val signature = Numeric.hexStringToByteArray(resultOf(id).jsonPrimitive.content)
+        assertEquals(65, signature.size)
+        val data = Sign.SignatureData(signature[64], signature.copyOfRange(0, 32), signature.copyOfRange(32, 64))
+        val signer = Sign.signedMessageHashToKey(StructuredDataEncoder(document).hashStructuredData(), data)
+        assertEquals(from.lowercase(), "0x" + org.web3j.crypto.Keys.getAddress(signer))
     }
 
     /** Lensly's side of an Ethereum request: its parser and its review must take it, then the account's key signs. */
@@ -486,6 +586,7 @@ class ListedAppsFlowTest {
             .review(EvmRequestBody.decode(outcome.request.body), from)
         assertIs<EvmReviewResult.Ok>(review, "Lensly refuses: $review")
         val request = assertIs<EthSignRequest.Result.Ok>(EthSignRequest.decode(ur)).request
+        lenslySignData = request.signData
         val signature = when (request.dataType) {
             DataType.TYPED_DATA -> {
                 val typed = assertIs<TypedDataParser.Result.Ok>(TypedDataParser.parse(request.signData)).data
@@ -504,20 +605,6 @@ class ListedAppsFlowTest {
         for (part in parts) if (scanner.result() == null) scanner.receive(part)
         return assertNotNull(scanner.result())
     }
-
-    /** The answer of a transaction the site asked Lumio to send: the hash of the signed bytes that were broadcast. */
-    private fun signedHash(id: String) {
-        val hash = resultOf(id).jsonPrimitive.content
-        assertEquals(Numeric.toHexString(Hash.sha3(Numeric.hexStringToByteArray(broadcasts.last()))), hash)
-    }
-
-    private fun signature(id: String) {
-        val signature = resultOf(id).jsonPrimitive.content
-        assertEquals(132, signature.length, signature)
-    }
-
-    /** A permit: the approval sheet shows it, not the typed data sheet. */
-    private fun approvalSheet(params: String) = signature(sign("eth_signTypedData_v4", params, expect = APPROVAL_NOTE))
 
     /** A person can refuse, and a raw hash never reaches Lensly. */
     private fun refusals(chain: Long = 1L) {
@@ -548,15 +635,16 @@ class ListedAppsFlowTest {
 
     // Solana.
 
-    private fun signSolana(transaction: ByteArray, method: String): String {
+    private fun signSolana(transaction: ByteArray, method: String, warnings: List<String>, vararg shown: String): String {
         val input = """{"account":"$solanaAddress","transaction":"${Base64.getEncoder().encodeToString(transaction)}"}"""
         val id = send(method, """{"inputs":[$input]}""")
         await { site.signing.open != null || site.solana.refused != null || replyOf(id) != null }
         assertNull(site.solana.refused?.refusal?.reason)
         compose.waitForIdle()
+        assertSheet(requestTitle(), warnings, *shown)
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.waitUntil(5_000) { site.signing.page == SignPage.SHOW }
-        val reply = lenslySolana(site.signing.open!!.parts)
+        val reply = lenslySolana(site.signing.open!!.parts, messageOf(transaction))
         compose.runOnUiThread {
             site.signing.scan()
             runBlocking { site.signing.reply(reply) }
@@ -569,17 +657,17 @@ class ListedAppsFlowTest {
     private fun output(id: String, name: String): ByteArray =
         Base64.getDecoder().decode(resultOf(id).jsonObject.getValue("outputs").jsonArray.single().jsonObject.getValue(name).jsonPrimitive.content)
 
-    /** The site gets its own bytes back with the account's signature in slot 0, and the site's own signature, if any, unchanged. */
-    private fun solanaSigned(id: String, version0: Boolean, siteSignature: ByteArray? = null) {
-        val signed = output(id, "signedTransaction")
-        val signatures = signed[0].toInt()
-        val message = signed.copyOfRange(1 + 64 * signatures, signed.size)
-        assertEquals(version0, message[0] == 0x80.toByte())
-        assertTrue(Ed25519Signer.verify(solanaKey, message, signed.copyOfRange(1, 65)))
-        siteSignature?.let { assertContentEquals(it, signed.copyOfRange(65, 129)) }
+    /** The site gets its own bytes back with the account's signature in slot 0: every other byte, a site's signature too, is unchanged. */
+    private fun solanaSigned(id: String, transaction: ByteArray) = assertSigned(transaction, output(id, "signedTransaction"))
+
+    private fun assertSigned(transaction: ByteArray, signed: ByteArray) {
+        assertTrue(Ed25519Signer.verify(solanaKey, messageOf(transaction), signed.copyOfRange(1, 65)))
+        assertContentEquals(transaction, signed.copyOf().also { it.fill(0, 1, 65) })
     }
 
-    private fun lenslySolana(parts: List<String>): UR {
+    private fun messageOf(transaction: ByteArray) = transaction.copyOfRange(1 + 64 * transaction[0].toInt(), transaction.size)
+
+    private fun lenslySolana(parts: List<String>, message: ByteArray): UR {
         val decoder = URDecoder()
         parts.forEach { decoder.receivePart(it) }
         val body = assertNotNull(decoder.result).ur.cborBytes
@@ -587,6 +675,7 @@ class ListedAppsFlowTest {
         // Lensly's default Unknown Contract Calls setting is "Warn"; a phone set to "Refuse" refuses these programs.
         val signer = SolanaSigner(UnknownCallPolicy.WARN)
         val response = signer.sign(signer.decode(request), approvalOf(request), Keys())
+        assertContentEquals(message, assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(request.body)).request.signData)
         return UR(SolSignResponse.UR_TYPE, response.cbor)
     }
 
@@ -617,9 +706,11 @@ class ListedAppsFlowTest {
         val devnet = """{"account":"$solanaAddress","transaction":"$encoded","chain":"solana:devnet"}"""
         assertEquals(4200, errorCode(send("signTransaction", """{"inputs":[$devnet]}""")))
 
-        val version1 = byteArrayOf(1) + ByteArray(64) + byteArrayOf(0x81.toByte()) + ByteArray(40)
+        // A version 0 transaction that Lumio takes, with only its version byte changed to 1.
+        val version1 = jupiterSwap().also { it[65] = 0x81.toByte() }
         val unread = send("signTransaction", """{"inputs":[{"account":"$solanaAddress","transaction":"${Base64.getEncoder().encodeToString(version1)}"}]}""")
         await { site.solana.refused != null }
+        assertEquals("Lumio could not read what $domain asked you to sign, so it did not pass it to Lensly.", site.solana.refused!!.refusal.reason)
         compose.runOnIdle { site.solana.closeRefusal() }
         assertEquals(-32602, errorCode(unread))
 
@@ -729,7 +820,7 @@ class ListedAppsFlowTest {
         """[{"from":"$from","to":"$token","chainId":"0x${chain.toString(16)}","data":"${Erc20.approve(spender, BigInteger.valueOf(100_000_000))}"}]"""
 
     /** A call of [signature] whose arguments are each one word: an address, or a number. */
-    private fun call(signature: String, vararg words: String): String {
+    private fun data(signature: String, vararg words: String): String {
         val selector = Hash.sha3String(signature).substring(0, 10)
         return selector + words.joinToString("") {
             val hex = if (it.startsWith("0x")) it.removePrefix("0x") else BigInteger(it).toString(16)
@@ -739,7 +830,7 @@ class ListedAppsFlowTest {
 
     /** GMX's router batch: send the execution fee and the collateral, then create the order. */
     private fun gmxOrder(): String {
-        fun inner(signature: String, vararg words: String) = DynamicBytes(Numeric.hexStringToByteArray(call(signature, *words)))
+        fun inner(signature: String, vararg words: String) = DynamicBytes(Numeric.hexStringToByteArray(data(signature, *words)))
         val calls = listOf(
             inner("sendWnt(address,uint256)", GMX_EXCHANGE_ROUTER, "1000000000000000"),
             inner("sendTokens(address,address,uint256)", ARBITRUM_USDC, GMX_EXCHANGE_ROUTER, "100"),
@@ -830,7 +921,7 @@ class ListedAppsFlowTest {
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_estimateGas" -> "\"0x186a0\""
                 "eth_chainId" -> "\"0x${chain.toString(16)}\""
-                "eth_getTransactionCount" -> "\"0x7\""
+                "eth_getTransactionCount" -> "\"0x${(NONCE + broadcasts.size).toString(16)}\""
                 "eth_sendRawTransaction" -> {
                     val raw = Regex("\"params\":\\[\"(0x[0-9a-f]+)\"").find(body)!!.groupValues[1]
                     broadcasts += raw
@@ -845,6 +936,16 @@ class ListedAppsFlowTest {
     private companion object {
         /** The footer note of the approval sheet, for a transaction and a permit alike. */
         const val APPROVAL_NOTE = "Check the spender and the amount on Lensly before you approve."
+        const val APPROVAL_TITLE = "Let a Contract Spend Your USDC?"
+        const val SPEND = "This spender can move up to 100 USDC, now and later."
+        const val UNREGISTERED = "This contract is not in Lensly's token registry, so Lensly cannot check its name or decimals."
+        const val TYPED_WARNING = "Lumio cannot check what this signature allows. It can be used later, with no further request to you."
+        const val TRADING_KEY_WARNING =
+            "After you sign, whoever holds this key can trade for your account without asking Lensly. Those trades can lose your funds."
+        const val SOL_UNREAD = "Neither Lumio nor Lensly can confirm the amounts. This request can move funds from this account."
+        const val SOL_UNNAMED_TOKEN = "Lumio cannot name this token. Check its mint address on Lensly."
+        const val SOL_LOOKUP = "Some accounts come from address lookup tables. Lensly cannot check those addresses offline."
+        const val NONCE = 7
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
         const val ARBITRUM = 42161L
