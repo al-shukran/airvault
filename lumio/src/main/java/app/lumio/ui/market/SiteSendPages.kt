@@ -99,10 +99,11 @@ internal fun SiteSendFailedPage(
             textAlign = TextAlign.Center,
         )
         Centred(
-            if (unknown) {
-                "The transaction may have reached $network. Check the account's activity before you try again."
-            } else {
-                "$network did not take the transaction, and $host was told that it failed."
+            when {
+                unknown -> "The transaction may have reached $network. Check the account's activity before you try again."
+                // The site is not answered while these bytes can still be sent.
+                onTryAgain != null -> "$network did not take the transaction."
+                else -> "$network did not take the transaction, and $host was told that it failed."
             },
         )
         if (unknown) {

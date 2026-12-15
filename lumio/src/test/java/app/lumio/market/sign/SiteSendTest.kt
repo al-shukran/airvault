@@ -41,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -214,10 +215,11 @@ class SiteSendTest {
     fun aRefusedSendSaysTheNetworkDidNotTakeItAndRecordsNothing() = runBlocking<Unit> {
         network = Network.REFUSES
         val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
 
-        val answer = asked(visit, request("eth_sendTransaction")).await()
+        until { visit.failed() != null }
 
-        assertEquals("Ethereum did not take the transaction.", messageOf(answer))
+        assertFalse(answer.isCompleted)
         val failed = visit.failed()!!
         assertFalse(failed.unknown)
         assertTrue(failed.retryable)
@@ -227,6 +229,39 @@ class SiteSendTest {
         assertEquals(false, EvmSentNonces.holds(session, 1L, from, 7L))
         visit.sends.leave()
         assertNull(visit.sends.sending)
+        assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
+    }
+
+    @Test
+    fun aRefusedSendThatTryAgainGetsAcceptedAnswersTheSiteWithTheHash() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+        assertFalse(answer.isCompleted)
+
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+
+        assertEquals(hashOf(broadcasts.first()), hashIn(answer.await()))
+        assertEquals(1, broadcasts.toSet().size)
+    }
+
+    @Test
+    fun leavingBeforeTryAgainRunsSendsNothing() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+        val machine = visit.sends.sending!!.machine
+
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+        visit.sends.leave()
+        yield()
+
+        assertTrue(machine.state.value is SubmitState.Failed)
+        assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
     }
 
     @Test
