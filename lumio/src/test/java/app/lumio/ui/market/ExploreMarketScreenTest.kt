@@ -26,6 +26,7 @@ import app.lumio.LumioRoute
 import app.lumio.NetworkSelection
 import app.lumio.rememberExploreReads
 import java.io.File
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.rules.TemporaryFolder
@@ -379,15 +380,18 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText("How the Air Gap Works").fetchSemanticsNode()
     }
 
-    /** The app locks before the Explore reads run, so they reach a closed session. A lock ends them quietly: nothing fails. */
+    /**
+     * The app locks before the Explore reads run, so they reach a closed session. The session closes before the first composition, as in
+     * LockedScreenReadsTest, so every read finds it closed whatever thread gets there first. A lock ends them quietly: nothing fails.
+     */
     @Test
     fun aLockBeforeTheExploreReadsEndsThemQuietly() {
         openVault()
         val selection = NetworkSelection()
-        compose.mainClock.autoAdvance = false
+        // A lock cancels the vault's own work and then closes the session. The reads of the screen are not part of that work.
+        checkNotNull(app.lumioVault()).scans.cancel()
+        checkNotNull(app.vaultGate.openSession()).close()
         compose.setContent { ClearAirTheme { rememberExploreReads(app.vaultGate, selection, listVersion = 0) } }
-        app.vaultGate.lock()
-        compose.mainClock.autoAdvance = true
 
         try {
             compose.waitUntil(timeoutMillis = 3_000) { false }
