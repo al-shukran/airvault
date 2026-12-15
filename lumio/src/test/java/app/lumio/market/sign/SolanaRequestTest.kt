@@ -520,6 +520,13 @@ class SolanaRequestTest {
         data = byteArrayOf(12) + ByteArray(8) { (2_500_000L ushr (8 * it)).toByte() } + byteArrayOf(6),
     )
 
+    @Test
+    fun theTransactionRequestNamesTheSiteHostNotLumio() {
+        val reading = assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(transfer), listOf(key), 0, 1L))
+        val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(requestOf(reading.request.parts(ByteArray(16))))).request
+        assertEquals(host, request.origin)
+    }
+
     private fun sheetOf(message: ByteArray, tokens: SolanaTokenList = SolanaTokenList.EMPTY): SolanaSheet =
         assertIs<SolanaReading.Ready>(readSolanaTransaction(host, transactionOf(message), listOf(key), 0, 1L, tokens)).sheet
 

@@ -123,9 +123,9 @@ class SiteSignFlowTest {
         sheet = if (sheet) { { _, _ -> } } else null,
     )
 
-    private fun solana(bytes: ByteArray = message) = LenslyRequest.Solana(0, publicKey, 1L, bytes)
+    private fun solana(bytes: ByteArray = message) = LenslyRequest.Solana(0, publicKey, 1L, bytes, origin.shown)
 
-    private fun ethereum() = LenslyRequest.Ethereum(evmAddress, 0, 1L, 1L, transaction)
+    private fun ethereum() = LenslyRequest.Ethereum(evmAddress, 0, 1L, 1L, transaction, origin.shown)
 
     private fun scanned(frame: String): UR {
         val scanner = UrScanner()
@@ -317,7 +317,7 @@ class SiteSignFlowTest {
     @Test
     fun theEthereumRequestNamesTheBytesTheChainAndTheAccount() {
         val id = ByteArray(16) { 7 }
-        val parts = LenslyRequest.Ethereum(evmAddress, 3, 0x89ABCDEFL, 1L, transaction).parts(id)
+        val parts = LenslyRequest.Ethereum(evmAddress, 3, 0x89ABCDEFL, 1L, transaction, origin.shown).parts(id)
 
         val scanner = UrScanner()
         for (part in parts) if (scanner.result() == null) scanner.receive(part)
@@ -331,7 +331,7 @@ class SiteSignFlowTest {
         assertEquals(EvmWallet.pathOf(3), request.derivationPath)
         assertEquals(0x89ABCDEF.toInt(), request.sourceFingerprint)
         assertContentEquals(Numeric.hexStringToByteArray(evmAddress), request.address)
-        assertEquals("Lumio", request.origin)
+        assertEquals(origin.shown, request.origin)
     }
 
     /** The view can leave a document after the read of its request ended and before the sheet of that request opens. */
@@ -447,7 +447,7 @@ class SiteSignFlowTest {
         for (size in listOf(NORMAL_TRANSACTION_BYTES, LARGEST_TRANSACTION_BYTES)) {
             val bytes = timingMessage(publicKey, size)
             val scanner = UrScanner()
-            val frames = LenslyRequest.Solana(0, publicKey, 1L, bytes).parts(ByteArray(16))
+            val frames = LenslyRequest.Solana(0, publicKey, 1L, bytes, origin.shown).parts(ByteArray(16))
             for (frame in frames) if (scanner.result() == null) scanner.receive(frame)
             val request = (SolSignRequest.decode(assertNotNull(scanner.result())) as SolSignRequest.Result.Ok).request
 

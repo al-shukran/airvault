@@ -82,13 +82,13 @@ class ApprovalRequestTest {
         ApprovalReader(
             reads = reads,
             registry = registry,
-            prepare = { signer, account, call ->
+            prepare = { signer, account, host, call ->
                 val gwei = BigInteger.TEN.pow(9)
                 val tx = UnsignedTx(
                     TxType.EIP1559, BigInteger.valueOf(signer.chain.chainId), BigInteger.valueOf(7), call.to, call.value,
                     Numeric.toHexString(call.data), BigInteger.valueOf(70_000), null, gwei, gwei,
                 )
-                SiteTransactions.read(registry, signer.chain, account, 0, 1L, tx, 7L, balance)
+                SiteTransactions.read(registry, signer.chain, account, host, 0, 1L, tx, 7L, balance)
             },
             ownPendingWarning = ownPendingWarning,
         )
@@ -141,6 +141,11 @@ class ApprovalRequestTest {
         val raw = (signed.result as JsonPrimitive).content
         assertTrue(raw.startsWith("0x02"), raw)
         assertTrue(raw.contains(Erc20.approve(spender, hundred).removePrefix("0x")), raw)
+    }
+
+    @Test
+    fun theApprovalRequestNamesTheSiteHostNotLumio() {
+        assertEquals("app.aave.com", sent(approve(max).request.parts(ByteArray(16))).origin)
     }
 
     @Test

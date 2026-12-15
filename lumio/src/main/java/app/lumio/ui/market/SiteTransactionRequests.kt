@@ -119,7 +119,7 @@ internal class SiteTransactionRequests(
         val sendId = UUID.randomUUID().toString()
         return SiteSignJob(
             origin = request.origin,
-            request = LenslyRequest.Ethereum(request.account, signer.index, signer.fingerprint, request.chainId, transaction.payload),
+            request = LenslyRequest.Ethereum(request.account, signer.index, signer.fingerprint, request.chainId, transaction.payload, request.origin.shown),
             answer = { signature ->
                 val bytes = transaction.signedTransaction(signature)
                 raw = bytes
@@ -162,7 +162,7 @@ internal class SiteTransactionRequests(
     private suspend fun prepare(request: SiteRequest.Signing, call: SiteTransactionParams.Call): Prepared {
         val chain = requireNotNull(chainOf(request.chainId)) { "Lumio does not have this network, or it is switched off." }
         val signer = signerOf(request.account) ?: throw ProviderFailure(PageProvider.UNAUTHORIZED, "Connect to Lumio first.")
-        return Prepared(signer, SiteTransactions.prepare(reads, registry(), chain, request.account, signer.index, signer.fingerprint, call))
+        return Prepared(signer, SiteTransactions.prepare(reads, registry(), chain, request.account, request.origin.shown, signer.index, signer.fingerprint, call))
     }
 
     /** A record that cannot be read is not a clear nonce. */

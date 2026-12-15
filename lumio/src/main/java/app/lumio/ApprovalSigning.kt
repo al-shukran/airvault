@@ -34,8 +34,8 @@ internal fun approvalJobs(app: LumioApp, vault: LumioVault, selection: NetworkSe
             val reader = ApprovalReader(
                 reads = reads,
                 registry = registry,
-                prepare = { signer, from, call ->
-                    SiteTransactions.prepare(reads, registry, signer.chain, from, signer.accountIndex, signer.fingerprint, call)
+                prepare = { signer, from, host, call ->
+                    SiteTransactions.prepare(reads, registry, signer.chain, from, host, signer.accountIndex, signer.fingerprint, call)
                 },
                 ownPendingWarning = { it.ownPendingWarning(vault.session) },
             )
