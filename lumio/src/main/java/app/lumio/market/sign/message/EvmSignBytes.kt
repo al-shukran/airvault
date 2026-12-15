@@ -30,7 +30,7 @@ class EvmSignBytes internal constructor(
     private val fingerprint: Long,
     private val chainId: Long?,
     private val dataType: DataType,
-    private val signData: ByteArray,
+    internal val signData: ByteArray,
     private val digest: ByteArray,
 ) : SignBytes {
     override fun parts(requestId: ByteArray): List<String> =

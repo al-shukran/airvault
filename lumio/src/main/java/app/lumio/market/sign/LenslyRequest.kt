@@ -11,6 +11,7 @@ import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.core.islands.Islands
 import app.airvault.core.islands.PairedSignature
 import app.airvault.core.islands.Verdict
+import app.lumio.market.sign.message.SignBytes
 import app.lensly.app.export.partsOf
 import app.lensly.core.evm.TxSigner
 import app.lensly.core.ur.EthSignRequestEncoder
@@ -34,6 +35,13 @@ sealed interface LenslyRequest {
      * IllegalArgumentException, with the words to show, for every other reply.
      */
     fun signature(requestId: ByteArray, reply: UR): ByteArray
+
+    /** A message or typed data that a reader of the message package took from the site's bytes. */
+    class Read(private val bytes: SignBytes) : LenslyRequest {
+        override fun parts(requestId: ByteArray): List<String> = bytes.parts(requestId)
+
+        override fun signature(requestId: ByteArray, reply: UR): ByteArray = bytes.signature(requestId, reply)
+    }
 
     /** An EIP-1559 [transaction] without its signature, for the account at [accountIndex] with the address [from]. */
     class Ethereum(

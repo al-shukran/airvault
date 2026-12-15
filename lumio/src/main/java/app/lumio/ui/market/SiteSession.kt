@@ -12,6 +12,7 @@ import app.lumio.market.ConnectionStore
 import app.lumio.market.FIRST_CHAIN_ID
 import app.lumio.market.ListedOrigins
 import app.lumio.market.MarketChainFamily
+import app.lumio.market.SiteSigner
 import app.lumio.market.provider.EvmProvider
 import app.lumio.market.provider.EvmSiteReads
 import app.lumio.market.provider.PageChannel
@@ -48,12 +49,16 @@ internal class SiteSession(
     private val scope: CoroutineScope,
     blockhashValid: suspend (ByteArray) -> Boolean,
     private val networkName: suspend (Long) -> String? = { null },
+    signer: suspend (MarketChainFamily, String) -> SiteSigner? = { _, _ -> null },
     signingJob: suspend (SiteRequest.Signing) -> SiteSignJob? = { null },
 ) {
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
-    val requests = SheetRequestHandler(signing, signingJob)
+    private val messages = MessageSignJobs(signer, networkName)
+
+    /** [signingJob] is asked first. It and the message reader take different request types, so neither answers for the other. */
+    val requests = SheetRequestHandler(signing) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 
@@ -90,17 +95,14 @@ internal class SiteSession(
     /** Passes one message of the page to the provider of its family. A message of no https origin is dropped, as each provider would drop it. */
     fun receive(message: PageMessage, channel: PageChannel) {
         val origin = SiteOrigin.of(message.sourceOrigin) ?: return
-        scope.launch {
+        scope.launch(Arrival(signing.drops)) {
             providerOf(origin).onMessage(message, channel)
             readConnected()
         }
     }
 
     /** The view holds another document: the signing request of the last one is dropped. */
-    fun documentLeft() {
-        requests.drop()
-        signing.cancel()
-    }
+    fun documentLeft() = requests.drop()
 
     /** The web view shows another page. */
     fun pageShown() {
