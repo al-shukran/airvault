@@ -78,9 +78,7 @@ class KaminoReader(
         val states = (reserveKeys + marketKeys).chunked(MAX_SOLANA_ACCOUNTS).flatMap { load(SolanaAccountsRead(SOLANA_MAINNET, it)) }
             .map { it ?: throw KaminoLayoutException() }
         val reserves = reserveKeys.zip(states).associate { (key, state) -> key to KaminoLayout.reserve(state.owner, state.data) }
-        val marketNames = marketKeys.zip(states.drop(reserveKeys.size)).associate { (key, state) ->
-            key to KaminoLayout.marketName(state.owner, state.data)
-        }
+        val markets = marketKeys.zip(states.drop(reserveKeys.size)).associate { (key, state) -> key to KaminoLayout.market(state.owner, state.data) }
         val quotes = quotesOf(reserves.values.map { assetOf(it.mint) }.toSet())
         // Two loans of one account in one market are numbered, so that their figures can be told apart.
         val loans = HashMap<Pair<PositionAccount, String>, Int>()
@@ -119,7 +117,10 @@ class KaminoReader(
                 // The rate only grows. A reserve behind the obligation would shrink the debt.
                 if (borrow.rate.signum() == 0 || reserve.rate < borrow.rate) throw KaminoLayoutException()
                 val base = BigDecimal(borrow.amountSf * reserve.rate).divide(BigDecimal(borrow.rate.shiftLeft(SF_BITS)), SCALE, RoundingMode.UP)
-                val factor = if (one.obligation.elevationGroup in reserve.elevationGroups) HUNDRED else reserve.borrowFactorPct.max(HUNDRED)
+                // klend gives the factor of 100 only to the debt reserve its market names for the group, and that reserve must list the group.
+                val elevated = one.obligation.elevationGroup in reserve.elevationGroups &&
+                    markets.getValue(one.obligation.market).debtReserves[one.obligation.elevationGroup] == borrow.reserve
+                val factor = if (elevated) HUNDRED else reserve.borrowFactorPct.max(HUNDRED)
                 owed += value(reserve, base) * BigDecimal(factor)
                 val (amount, usd) = figure(reserve, base, quotes)
                 Position.Borrowed(one.account, symbolOf(reserve), amount, usd)
@@ -127,7 +128,7 @@ class KaminoReader(
             val loan = if (borrows.isEmpty() || !priced || supplied.signum() == 0) {
                 null
             } else {
-                val market = marketNames.getValue(one.obligation.market).ifEmpty { one.obligation.market.take(4) }
+                val market = markets.getValue(one.obligation.market).name.ifEmpty { one.obligation.market.take(4) }
                 val number = loans.merge(one.account to market, 1, Int::plus)!!
                 // The factor is in percent, so the quotient is too.
                 val percent = owed.divide(supplied, SCALE, RoundingMode.UP)

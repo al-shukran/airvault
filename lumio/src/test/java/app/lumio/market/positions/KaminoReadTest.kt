@@ -10,6 +10,7 @@ import app.lumio.data.provider.solana.SOLANA_MAINNET
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.market.positions.lending.KaminoLayout
 import app.lumio.market.positions.lending.KaminoReader
+import fr.acinq.bitcoin.Base58
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.RoundingMode
@@ -230,7 +231,59 @@ class KaminoReadTest {
         serve(obligation { it.put(2285, 1) }, doubled)
         assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
         serve(obligation { it.put(2285, 1) }, bytes(1) { it.put(5008, 200).put(5480, 1) })
+        assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
+        serve(obligation { it.put(2285, 1) }, groupOne(debt = BORROW_RESERVE))
         assertEquals("LTV Sentora xStocks Market 71.31", figures(positions(read())).last())
+    }
+
+    /** klend also needs the market to name the borrowed reserve as the group's debt reserve. */
+    @Test
+    fun theElevationFactorNeedsTheMarketsDebtReserveToBeTheBorrowedReserve() {
+        listOf(
+            groupOne(debt = SUPPLY_RESERVE),
+            groupOne(debt = null),
+            groupOne(debt = BORROW_RESERVE, id = 2),
+        ).forEach {
+            serve(obligation { data -> data.put(2285, 1) }, it)
+            assertEquals("LTV Sentora xStocks Market 142.63", figures(positions(read())).last())
+        }
+    }
+
+    /** The borrow reserve lists group 1 and has a borrow factor of 200; the market's group 1 has [debt] as debt reserve, or none. */
+    private fun groupOne(debt: String?, id: Int = 1): JsonObject {
+        val result = accounts.getValue("result").jsonObject
+        val value = result.getValue("value").jsonArray.mapIndexed { i, it ->
+            when (i) {
+                1 -> patched(it.jsonObject) { data -> data.put(5008, 200).put(5480, 1) }
+                2 -> patched(it.jsonObject) { data ->
+                    val key = debt?.let { d -> Base58.decode(d).map { b -> b.toInt() and 0xff } } ?: List(32) { 0 }
+                    data.put(128 + 72 + 2, id).put(128 + 72 + 8, *key.toIntArray())
+                }
+                else -> it
+            }
+        }
+        return accounts.with("result", result.with("value", JsonArray(value)))
+    }
+
+    /**
+     * The market's groups are read from the offsets the layout names. The market is Kamino's main market (7u3HeHxYDLhnCoErrtycNokbQYbWGzLs6JSDqGAv5PfF),
+     * recorded from Solana mainnet at slot 481959355 on 2026-12-16 (resources/positions/kamino-market-main.json). Each debt reserve below was read at
+     * slot 481959504 to 481959512 and lists its groups at bytes 5480 and on: USDC (D6q6...) 1, 3, 6, 8; SOL (d4A2..., the reserve of the test above) 2, 4,
+     * 7; USDT (H3t6...) 1, 3; PYUSD (2gc9...) 4, 5, 8. Each group's debt reserve below lists that group.
+     */
+    @Test
+    fun aRealMarketNamesItsDebtReservePerElevationGroup() {
+        val data = Base64.getDecoder().decode(json("kamino-market-main.json").getValue("data").jsonPrimitive.content)
+        val usdc = "D6q6wuQSrifJKZYpR1M8R4YawnLDtDsMmWM1NbBmgJ59"
+        val sol = "d4A2prbA2whesmvHaL88BH6Ewn5N4bTSU2Ze8P6Bc4Q"
+        val usdt = "H3t6qZ1JkguCNTi9uzVKqQ7dvt2cum4XiXWom6Gn5e5S"
+        val pyusd = "2gc9Dm1eB6UgVYFBUN9bWks6Kes9PbWSaPaa9DqyvEiN"
+        assertEquals(
+            mapOf(1 to usdc, 2 to sol, 3 to usdt, 4 to pyusd, 5 to pyusd, 6 to usdc, 7 to sol, 8 to pyusd),
+            KaminoLayout.market(KaminoLayout.PROGRAM, data).debtReserves,
+        )
+        // A group entry whose id is not its number names no debt reserve.
+        assertEquals(setOf(1, 2, 3, 4, 5, 6, 7), KaminoLayout.market(KaminoLayout.PROGRAM, data.put(128 + 8 * 72 + 2, 0)).debtReserves.keys)
     }
 
     @Test
