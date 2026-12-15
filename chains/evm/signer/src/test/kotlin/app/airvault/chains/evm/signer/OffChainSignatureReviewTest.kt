@@ -635,9 +635,31 @@ class OffChainSignatureReviewTest {
         val review = reviewed(l1Agent("a", DUMMY_CONNECTION_ID).replace("Agent", "Other"), 1337L)
 
         assertTrue(rowsOf(review).none { it.label == HYPERLIQUID_L1_LABEL || it.label == HASHED_LABEL })
-        assertTrue(cautionTexts(review).isEmpty(), "an unlabelled signature on the request's chain has no CAUTION")
+        assertEquals(listOf(unknownTypeCaution("Hyperliquid")), otherTypeCautions(review).map { it.message })
         assertNoStoppingWarning(review)
     }
+
+    /** #4045: a primary type outside the product's list warns on the Hyperliquid L1 domain (1337) and the AsterDex master domain (1666). */
+    @Test
+    fun anUnknownTypeOnTheHyperliquidL1AndAsterDexMasterDomainsIsACautionWithATick() {
+        for (type in listOf("Other", "UserAssetMigrate", "Ns:Other")) {
+            val hyperliquid = asterOther(type, 1337).replace("AsterSignTransaction", "Exchange")
+            val aster = asterOther(type, 1666)
+            for ((json, label) in listOf(hyperliquid to "Hyperliquid", aster to "AsterDex")) {
+                val review = reviewed(json, 1L)
+
+                val cautions = otherTypeCautions(review)
+                assertEquals(listOf(unknownTypeCaution(label)), cautions.map { it.message }, "$label $type")
+                assertNotNull(cautions.single().acknowledge)
+                assertNoStoppingWarning(review)
+            }
+        }
+    }
+
+    private fun otherTypeCautions(review: Review) = cautionsOf(review).filter { it.code == "evm.typed.other-type" }
+
+    private fun unknownTypeCaution(label: String) =
+        "Lensly does not know this kind of $label message, so it cannot tell what it does. Check who asked for the signature before you sign."
 
     @Test
     fun hyperCoreSpotSendToHypeSystemAddressIsLabelledMoveToHyperEvm() {
@@ -1098,9 +1120,9 @@ class OffChainSignatureReviewTest {
             assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
             assertNoStoppingWarning(review)
         }
-        // A namespaced name that is not a grant stays an unknown type, and chain 1666 stays unwarned.
+        // A namespaced name that is not a grant stays an unknown type, and on chain 1666 (no grant types) every such name is one (#4045).
         assertTrue(cautionsOf(reviewed(asterOther("Ns:DelBuilder"), BNB)).any { it.code == "evm.typed.other-type" })
-        assertTrue(cautionsOf(reviewed(asterOther("Ns:UserAssetMigrate", 1666), BNB)).none { it.code == "evm.typed.other-type" })
+        assertTrue(cautionsOf(reviewed(asterOther("Ns:UserAssetMigrate", 1666), BNB)).any { it.code == "evm.typed.other-type" })
     }
 
     /** #4034 class: the warnings with their codes, levels and ticks, to compare a namespaced message with its bare twin. */
@@ -1166,14 +1188,14 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
-    fun anotherAsterDexTypeOnChain56IsACautionWithATickAndAnAsterDexTypeOnChain1666IsNotWarned() {
+    fun anotherAsterDexTypeOnChain56AndOnChain1666IsACaution() {
         for (type in listOf("DelAgent", "DelBuilder", "Surprise")) {
             val review = reviewed(asterOther(type), BNB)
 
             assertTrue(dangersOf(review).isEmpty(), type)
             assertTrue(cautionsOf(review).any { it.code == "evm.typed.other-type" }, "no CAUTION for $type")
         }
-        assertTrue(cautionsOf(reviewed(asterOther("UserAssetMigrate", 1666), BNB)).none { it.code == "evm.typed.other-type" })
+        assertTrue(cautionsOf(reviewed(asterOther("UserAssetMigrate", 1666), BNB)).any { it.code == "evm.typed.other-type" })
     }
 
     @Test
