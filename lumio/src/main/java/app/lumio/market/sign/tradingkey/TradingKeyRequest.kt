@@ -190,8 +190,42 @@ private fun solanaGrant(message: SolanaMessage, instruction: SolanaMessage.Compi
             val next = accounts?.get(PHOENIX_NEW_AUTHORITY_AT)?.let(message.accountKeys::getOrNull)
             if (wallet != null && next != null && wallet.contentEquals(next)) TradingKeyReading.None else found(TradingKeyKind.PHOENIX_DELEGATE, next?.let(Base58::encode))
         }
-        else -> TradingKeyReading.None
+        else -> SOLANA_PERMISSIONS.firstOrNull { (program == null || program == it.program) && data.startsWith(it.tag) && !it.removes(data) }
+            ?.let { found(it.kind, null) } ?: TradingKeyReading.None
     }
+}
+
+/**
+ * Another Drift or Phoenix instruction that gives power to a key or a trader account. The warning names a key and says it can trade, which is not
+ * confirmed for these, so none is named and each is refused. [removes] is true when the data only takes power away, which is no grant.
+ */
+private class SolanaPermission(val program: String, val tag: ByteArray, val kind: TradingKeyKind, val removes: (ByteArray) -> Boolean)
+
+/**
+ * Drift's signed-message websocket delegates: github.com/drift-labs/protocol-v2, programs/drift/src/instructions/user.rs and sdk/src/idl/drift.json;
+ * an empty list adds none, and `add = false` removes one. Phoenix: github.com/Ellipsis-Labs/rise-public, ts/src/core/permissionInstructions.ts
+ * (both SetPermission forms start with the u64 permission bits, and none set revokes), rust/ix/src/onboard_trader_delegated.rs (a list of
+ * capability and on/off pairs), and test-fixtures/sdk-instruction-fixtures.json for the tags.
+ */
+private val SOLANA_PERMISSIONS: List<SolanaPermission> by lazy {
+    val noBits = { data: ByteArray -> data.size >= PERMISSION_BITS_END && (TAG_BYTES until PERMISSION_BITS_END).all { data[it] == 0.toByte() } }
+    listOf(
+        SolanaPermission(DRIFT_PROGRAM, hexBytes("288460dbb8c15008"), TradingKeyKind.UNKNOWN_AGENT) { data ->
+            data.size == VEC_AT && (TAG_BYTES until VEC_AT).all { data[it] == 0.toByte() }
+        },
+        SolanaPermission(DRIFT_PROGRAM, hexBytes("fccafcdbb31b548a"), TradingKeyKind.UNKNOWN_AGENT) { data ->
+            data.size == DRIFT_STATUS_BYTES && data.last() == 0.toByte()
+        },
+        // set_permission is what a wallet signs for Phoenix's TWAP executor; set_permission_delegated is the same data from a delegated manager.
+        SolanaPermission(PHOENIX_PROGRAM, hexBytes("467e29c2f5bd8008"), TradingKeyKind.PHOENIX_DELEGATE, noBits),
+        SolanaPermission(PHOENIX_PROGRAM, hexBytes("23193944ff1aa1e5"), TradingKeyKind.PHOENIX_DELEGATE, noBits),
+        SolanaPermission(PHOENIX_PROGRAM, hexBytes("cfaa111535235897"), TradingKeyKind.PHOENIX_DELEGATE) { data ->
+            val pairs = (data.size - VEC_AT) / 2
+            data.size >= VEC_AT && data.size == VEC_AT + 2 * pairs &&
+                data.copyOfRange(TAG_BYTES, VEC_AT).contentEquals(byteArrayOf(pairs.toByte(), 0, 0, 0)) &&
+                (0 until pairs).all { data[VEC_AT + 2 * it + 1] == 0.toByte() }
+        },
+    )
 }
 
 /**
@@ -295,6 +329,10 @@ private const val DRIFT_DELEGATE_BYTES = 42
 private const val PHOENIX_ACCOUNTS = 6
 private const val PHOENIX_WALLET_AT = 3
 private const val PHOENIX_NEW_AUTHORITY_AT = 5
+private const val TAG_BYTES = 8
+private const val VEC_AT = 12
+private const val PERMISSION_BITS_END = 16
+private const val DRIFT_STATUS_BYTES = 41
 
 private fun hexBytes(hex: String): ByteArray = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 private const val SELECTOR_BYTES = 4

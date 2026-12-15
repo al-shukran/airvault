@@ -772,6 +772,32 @@ class SolanaRequestTest {
     }
 
     @Test
+    fun aPermissionGrantOnItsOwnSiteNeverReachesLensly() = runBlocking {
+        val drift = message(
+            keys = listOf(key, ByteArray(32) { 7 }, driftProgram),
+            accounts = listOf(1, 0),
+            data = bytesOf("fccafcdbb31b548a") + ByteArray(32) { 7 } + byteArrayOf(1),
+        )
+        val phoenix = message(
+            keys = listOf(key, ByteArray(32) { 7 }, Base58.decode("EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih")),
+            accounts = listOf(1, 0),
+            data = bytesOf("467e29c2f5bd8008") + byteArrayOf(0, 32) + ByteArray(8),
+        )
+        listOf("app.drift.trade" to drift, "www.phoenix.trade" to phoenix).forEach { (site, grant) ->
+            val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+            val call = async { runCatching { solana.read(driftRequest(site, grant)) } }
+            until { solana.refused != null }
+
+            assertEquals(TradingKeyRefusal(site, listed = true), solana.refused!!.key, site)
+            assertNull(flow.open)
+            solana.closeRefusal()
+            assertTrue(call.await().exceptionOrNull() is ProviderFailure)
+        }
+    }
+
+    private fun bytesOf(hex: String) = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test
     fun aDriftGrantLoadedFromALookupTableNeverReachesLensly() = runBlocking {
         val lookup = byteArrayOf(0x80.toByte(), 1, 0, 1, 2) + key + ByteArray(32) { 7 } + blockhash + byteArrayOf(1, 2, 2, 1, 0, 42) + driftGrant.copyOfRange(driftGrant.size - 42, driftGrant.size) +
             byteArrayOf(1) + ByteArray(32) { 5 } + byteArrayOf(0, 1, 0)
