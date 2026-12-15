@@ -30,6 +30,8 @@ import com.sparrowwallet.hummingbird.URDecoder
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -82,6 +84,10 @@ class SiteSendTest {
     @Volatile
     private var network = Network.ACCEPTS
 
+    /** When set, the endpoint answers a broadcast only once this is counted down. */
+    @Volatile
+    private var held: CountDownLatch? = null
+
     /** The signed bytes of every broadcast the endpoint read. */
     private val broadcasts = CopyOnWriteArrayList<String>()
 
@@ -114,6 +120,7 @@ class SiteSendTest {
                 if (method != "eth_sendRawTransaction") return result(answers[method] ?: return MockResponse.Builder().code(400).build())
                 val raw = Regex("\"params\":\\[\"(0x[0-9a-f]+)\"").find(body)!!.groupValues[1]
                 broadcasts += raw
+                held?.await(10, TimeUnit.SECONDS)
                 return when (network) {
                     Network.ACCEPTS -> result("\"${hashOf(raw)}\"")
                     Network.REFUSES -> MockResponse.Builder()
@@ -262,6 +269,27 @@ class SiteSendTest {
 
         assertTrue(machine.state.value is SubmitState.Failed)
         assertEquals("Ethereum did not take the transaction.", messageOf(answer.await()))
+    }
+
+    /** The page of the failed send can still take a tap as the retry starts: the bytes are on their way, so the send is not given up. */
+    @Test
+    fun leavingWhileARetryIsOnItsWayDoesNotAnswerTheSite() = runBlocking<Unit> {
+        network = Network.REFUSES
+        val visit = Visit(this)
+        val answer = asked(visit, request("eth_sendTransaction"))
+        until { visit.failed() != null }
+
+        val gate = CountDownLatch(1)
+        held = gate
+        network = Network.ACCEPTS
+        visit.sends.tryAgain()
+        until { broadcasts.size == 2 }
+        visit.sends.leave()
+
+        assertNotNull(visit.sends.sending)
+        assertFalse(answer.isCompleted)
+        gate.countDown()
+        assertEquals(hashOf(broadcasts.first()), hashIn(answer.await()))
     }
 
     @Test
