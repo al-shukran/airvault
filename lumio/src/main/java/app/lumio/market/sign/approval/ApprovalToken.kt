@@ -36,17 +36,20 @@ sealed interface ApprovalToken {
         }
 
         /**
-         * The token of an approve(address,uint256) call that names [number], or null when the contract holds NFTs. ERC-721 has the same call, with
+         * The token of an approve(address,uint256) call that names [number], or null when the contract holds NFTs or is not shown to be a token (no decimals(), and no ERC-165 or ownerOf answer that rules out an NFT is no token either). ERC-721 has the same call, with
          * a token ID where a token has an amount, so such a call is no spending approval and its number is never edited.
          */
         suspend fun ofApprove(reads: ContractReads, chain: EvmChain, contract: String, number: BigInteger): ApprovalToken? {
             val token = ofPermit(reads, chain, contract)
-            if (token != BaseUnits) return token
+            // A contract with decimals() above 0 is a token. One with 0 decimals may be an NFT that has a decimals() too, so it is asked as well.
+            if (token is Named && token.decimals > 0) return token
             val answers = ContractAnswers(reads)
             val erc721 = reply(answers, chain, contract, IS_ERC721)?.let { it.length > EMPTY_REPLY && it.drop(EMPTY_REPLY).any { c -> c != '0' } }
             if (erc721 == true) return null
             val owner = reply(answers, chain, contract, OWNER_OF + Abi.hex(Abi.word(number)).removePrefix("0x"))
-            return if (owner != null && owner.length > EMPTY_REPLY) null else token
+            if (owner != null && owner.length > EMPTY_REPLY) return null
+            // Warn unless shown clean: with no decimals() and no answer that shows an NFT or a token, nothing says the number is an amount.
+            return token.takeIf { it is Named }
         }
 
         /** The reply of a read, or null when the contract reverts on it. */
