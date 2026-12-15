@@ -14,7 +14,7 @@ object SolanaProviderScript {
 
           var CHAINS = Object.freeze(['solana:mainnet']);
           var VERSIONS = Object.freeze(['legacy', 0]);
-          var SIGNING = Object.freeze(['solana:signTransaction', 'solana:signAndSendTransaction']);
+          var SIGNING = Object.freeze(['solana:signTransaction', 'solana:signAndSendTransaction', 'solana:signMessage']);
           var accounts = Object.freeze([]);
           var listeners = [];
 
@@ -45,16 +45,6 @@ object SolanaProviderScript {
             });
           }
 
-          function encode(bytes) {
-            var text = '';
-            bytes.forEach(function (byte) { text += String.fromCharCode(byte); });
-            return btoa(text);
-          }
-
-          function decode(text) {
-            return Uint8Array.from(atob(text), function (c) { return c.charCodeAt(0); });
-          }
-
           function sign(method, field) {
             return function () {
               var inputs;
@@ -73,6 +63,30 @@ object SolanaProviderScript {
                 });
               });
             };
+          }
+
+          function encode(bytes) {
+            var text = '';
+            for (var i = 0; i < bytes.length; i++) text += String.fromCharCode(bytes[i]);
+            return btoa(text);
+          }
+
+          function decode(text) {
+            return Uint8Array.from(atob(text), function (c) { return c.charCodeAt(0); });
+          }
+
+          // One message a call: each signature is its own scan.
+          function signMessage(input) {
+            if (arguments.length !== 1) return Promise.reject(failure(4200, 'Lumio does not support this method.'));
+            return Promise.resolve().then(function () {
+              return request('signMessage', { account: input.account.address, message: encode(input.message) });
+            }).then(function (result) {
+              return [Object.freeze({
+                signedMessage: decode(result.signedMessage),
+                signature: decode(result.signature),
+                signatureType: 'ed25519'
+              })];
+            });
           }
 
           var wallet = Object.freeze({
@@ -110,6 +124,10 @@ object SolanaProviderScript {
                 version: '1.0.0',
                 supportedTransactionVersions: VERSIONS,
                 signAndSendTransaction: sign('signAndSendTransaction', 'signature')
+              }),
+              'solana:signMessage': Object.freeze({
+                version: '1.1.0',
+                signMessage: signMessage
               })
             })
           });

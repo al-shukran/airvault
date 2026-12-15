@@ -59,7 +59,10 @@ data class MessageSheet(
     val label: String,
     val message: String,
     override val notes: List<String>,
-) : SignSheet
+) : SignSheet {
+    /** True when [message] is the hex of bytes that are not printable text. */
+    val isHex: Boolean get() = label != "Message"
+}
 
 /**
  * The Sign Typed Data sheet. [network] is the connected network's name, or "Any Chain" when the domain names no chain. [signingFor] is the domain's

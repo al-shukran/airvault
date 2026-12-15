@@ -11,16 +11,20 @@ import app.lumio.pair.PairedAccount
 import app.lumio.pair.PairedWallet
 import fr.acinq.bitcoin.Base58
 import java.io.File
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -47,6 +51,7 @@ class SolanaProviderTest {
         solana = listOf(key, ByteArray(32) { (it + 40).toByte() }),
     )
     private val first = Base58.encode(key)
+    private val second = Base58.encode(paired.solana[1])
     private val site = "https://jup.ag"
     private val origin = SiteOrigin.of(site)!!
 
@@ -195,10 +200,40 @@ class SolanaProviderTest {
     fun aSigningMethodLumioDoesNotServeIsUnsupported() = runBlocking<Unit> {
         send("connect")
 
-        for (method in listOf("signMessage", "signIn", "signAllTransactions")) {
+        for (method in listOf("signIn", "signAllTransactions")) {
             send(method)
             assertEquals(PageProvider.UNSUPPORTED, error())
         }
+        assertEquals(1, asked.size)
+    }
+
+    @Test
+    fun aMessageOfTheConnectedAccountIsAskedAboutWithItsBytes() = runBlocking<Unit> {
+        send("connect")
+        val signed = buildJsonObject { put("signature", "c2ln") }
+        answer = { SiteAnswer.Signed(signed) }
+
+        send("signMessage", """{"account":"$first","message":"aGk="}""")
+
+        val request = assertIs<SiteRequest.SolanaMessage>(asked.last())
+        assertEquals(first, request.account)
+        assertContentEquals("hi".toByteArray(), request.message)
+        assertEquals(signed, sent.last()["result"])
+    }
+
+    @Test
+    fun aMessageForAnotherAccountOrWithoutBytesIsNotAsked() = runBlocking<Unit> {
+        send("signMessage", """{"account":"$first","message":"aGk="}""")
+        assertEquals(PageProvider.UNAUTHORIZED, error())
+        send("connect")
+
+        send("signMessage", """{"account":"$second","message":"aGk="}""")
+        assertEquals(PageProvider.UNAUTHORIZED, error())
+        send("signMessage", """{"account":"$first","message":"not base64!"}""")
+        assertEquals(PageProvider.INVALID_PARAMS, error())
+        send("signMessage")
+        assertEquals(PageProvider.UNAUTHORIZED, error())
+
         assertEquals(1, asked.size)
     }
 }

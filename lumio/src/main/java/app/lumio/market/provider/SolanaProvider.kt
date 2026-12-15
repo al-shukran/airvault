@@ -15,7 +15,8 @@ import kotlinx.serialization.json.putJsonArray
 
 /**
  * The Solana provider of one browser page, behind the Wallet Standard wallet of [SolanaProviderScript]. [PageProvider] holds the rules of which
- * page is served and which account it sees. It connects, and signs one transaction at a time; every other method answers "unsupported".
+ * page is served and which account it sees. It connects, signs off-chain messages and signs one transaction at a time; every other method answers
+ * "unsupported".
  */
 class SolanaProvider(
     connections: ConnectionStore,
@@ -42,6 +43,7 @@ class SolanaProvider(
     override suspend fun answer(origin: SiteOrigin, method: String, params: JsonElement?, channel: PageChannel): JsonElement {
         if (method == "signTransaction") return sign(origin, params, send = false)
         if (method == "signAndSendTransaction") return sign(origin, params, send = true)
+        if (method == "signMessage") return signMessage(origin, params as? JsonObject)
         if (method != "connect") throw unsupported()
         // A silent connect only reads the permission: it never opens the sheet.
         val silent = (params as? JsonObject)?.get("silent") == JsonPrimitive(true)
@@ -72,11 +74,26 @@ class SolanaProvider(
         } catch (e: IllegalArgumentException) {
             throw invalid()
         }
-        return when (val answer = handler.handle(SiteRequest.SignSolanaTransaction(origin, account.address, transaction, send))) {
-            is SiteAnswer.Signed -> answer.result
-            SiteAnswer.Rejected -> throw rejected()
-            else -> throw unsupported()
-        }
+        return answerOf(handler.handle(SiteRequest.SignSolanaTransaction(origin, account.address, transaction, send)))
+    }
+
+    /** `solana:signMessage` for the connected account: `message` is its bytes in base64. */
+    private suspend fun signMessage(origin: SiteOrigin, params: JsonObject?): JsonElement {
+        val account = connectedAccount(origin) ?: throw ProviderFailure(UNAUTHORIZED, "Connect to Lumio first.")
+        fun text(name: String) = (params?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content
+        if (text("account") != account.address) throw ProviderFailure(UNAUTHORIZED, "The request names an account that is not connected.")
+        val message = try {
+            text("message")?.let(Base64.getDecoder()::decode)
+        } catch (e: IllegalArgumentException) {
+            null
+        } ?: throw ProviderFailure(INVALID_PARAMS, "Invalid params.")
+        return answerOf(handler.handle(SiteRequest.SolanaMessage(origin, account.address, message)))
+    }
+
+    private fun answerOf(answer: SiteAnswer): JsonElement = when (answer) {
+        is SiteAnswer.Signed -> answer.result
+        SiteAnswer.Rejected -> throw rejected()
+        else -> throw unsupported()
     }
 
     private fun invalid() = ProviderFailure(INVALID_PARAMS, "Invalid request.")

@@ -49,7 +49,17 @@ async function main() {
       codes.push(await refused.then(() => 'signed', (error) => method + ' ' + error.code));
     }
     codes.push(await wallet.features['solana:signTransaction'].signTransaction({}).then(() => 'signed', (error) => 'no account ' + error.code));
+    const signMessage = wallet.features['solana:signMessage'].signMessage;
+    const account = { address: 'abc' };
+    const messaged = signMessage({ account, message: new Uint8Array([0, 104, 255]) });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const asked = posted[posted.length - 1];
+    reply({ result: { signedMessage: 'AGj/', signature: 'AQI=' } });
+    const [output] = await messaged;
+    const before = posted.length;
+    const two = await signMessage({ account, message: new Uint8Array(1) }, { account, message: new Uint8Array(1) }).catch((error) => error.code);
     Object.assign(seen, {
+      signMessage: [asked.method, asked.params.account, asked.params.message, Array.from(output.signedMessage), Array.from(output.signature), two, posted.length - before],
       late: late === wallet,
       connect: call.method + ' ' + call.params.silent,
       account: connected.accounts[0].address + ' ' + Array.from(connected.accounts[0].publicKey).join(','),

@@ -141,24 +141,10 @@ internal fun SiteRefusal(requests: SiteTransactionRequests, session: SiteSession
     RefusedSheet(refused?.host == visit.host && visit.leaving == null, shown.host, shown.reason, shown.note, onBack = requests::close)
 }
 
-/** Why a request of [host] does not reach Lensly. Every way out of it is "Back to {host}". */
 @Composable
-internal fun RefusedSheet(visible: Boolean, host: String, reason: String, note: String?, onBack: () -> Unit) {
-    SignSheet(onClose = onBack, visible = visible) {
-        val palette = LocalClearAirPalette.current
-        Body {
-            RequestHead(title = "Request Refused", line = "From $host")
-            Text(text = reason.breakableHost(), style = ClearAirType.body, color = palette.ink, modifier = Modifier.saysWhole(reason))
-            note?.let { Line(it) }
-        }
-        Footer(note = null) { ClearAirPrimaryButton(text = "Back to $host", onClick = onBack, wraps = true) }
-    }
-}
-
-@Composable
-private fun SignSheet(onClose: () -> Unit, visible: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+private fun SignSheet(onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val top = if (LocalDensity.current.fontScale >= LARGE_TEXT) SHEET_TOP_LARGE_TEXT else SHEET_TOP
-    ClearAirSheet(visible = visible, onClose = onClose, top = top) { Column(content = content) }
+    ClearAirSheet(visible = true, onClose = onClose, top = top) { Column(content = content) }
 }
 
 /** The part of a sheet that scrolls, above its pinned buttons. */
@@ -183,21 +169,18 @@ private fun Footer(note: String?, buttons: @Composable ColumnScope.() -> Unit) {
     }
 }
 
-/** The mark and title of a sheet. A request's question carries the app's logo, or the site's first letter; a refusal carries "!". */
+/** The mark and title of a sheet: the app's logo, or the site's first letter, or "!" for a site that is not listed. */
 @Composable
-private fun RequestHead(title: String, host: String? = null, line: String? = null) {
+private fun RequestHead(title: String, host: String) {
     val palette = LocalClearAirPalette.current
-    val app = host?.let { ListedOrigins.appOf("https://$it") }
-    val mark = host?.let { markOf(it) }
+    val app = ListedOrigins.appOf("https://$host")
+    val mark = markOf(host)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
         ClearAirDisc {
             if (mark != null) mark() else Text(text = if (app != null) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink)
         }
         Spacer(Modifier.width(12.dp))
-        Column {
-            Text(text = title.breakableHost(), style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(title))
-            line?.let { Text(text = it.breakableHost(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.saysWhole(it)) }
-        }
+        Text(text = title.breakableHost(), style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(title))
     }
 }
 
