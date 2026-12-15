@@ -4,6 +4,7 @@ import android.view.View
 import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,9 +13,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
+import app.lensly.app.vaultGate
 import app.lumio.market.BrowserVisit
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmSettingsStore
@@ -30,6 +33,7 @@ import app.lumio.market.provider.SiteNetwork
 import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.market.siteSigner
 import app.lumio.market.siteWallet
+import app.lumio.network.NetworkMode
 import app.lumio.market.solanaSiteWallet
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.home.AssetIconSpec
@@ -42,6 +46,7 @@ import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteRefusal
 import app.lumio.ui.market.SiteSendOverlay
 import app.lumio.ui.market.SiteSession
+import app.lumio.ui.market.SitesOnMainOnly
 import app.lumio.ui.market.SiteSignOverlay
 import app.lumio.ui.market.SolanaSignOverlay
 import app.lumio.ui.market.SiteSigner
@@ -64,11 +69,30 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 internal fun BrowserRoute(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean = websiteDataReady()) {
-    val app = LocalContext.current.applicationContext as LumioApp
     if (hostOf(url) == null) {
         LaunchedEffect(Unit) { onClose() }
         return
     }
+    // The side in memory is the default (main) again when the screen is made anew, as after a turn of the phone, so the owner's stored side is read
+    // before a web view can be made. With no open vault there is no stored side and no provider.
+    val session = LocalContext.current.vaultGate().openSession()
+    if (!rememberSideRead(session, selection) && session != null) {
+        Box(Modifier.fillMaxSize())
+        return
+    }
+    // The providers answer on mainnet only. On the Testnet side no web view is made, and a site that is open when the side changes is dropped with its
+    // provider, its signing jobs and its coroutine scope.
+    if (selection.mode != NetworkMode.MAINNET) {
+        BackHandler(onBack = onClose)
+        SitesOnMainOnly(onBack = onClose)
+        return
+    }
+    MainnetBrowser(url, selection, onClose, onLock, ready)
+}
+
+@Composable
+private fun MainnetBrowser(url: String, selection: NetworkSelection, onClose: () -> Unit, onLock: () -> Unit, ready: Boolean) {
+    val app = LocalContext.current.applicationContext as LumioApp
     val visit = remember(url) { BrowserVisit(url) { appAt(it) != null } }
     var web by remember { mutableStateOf<WebView?>(null) }
     val scope = rememberCoroutineScope()
