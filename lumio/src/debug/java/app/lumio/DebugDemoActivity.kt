@@ -3,6 +3,7 @@ package app.lumio
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import app.lensly.DebugLaunch
@@ -23,7 +24,9 @@ import app.lensly.DebugLaunch
 class DebugDemoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (launchedFromUid != Process.SHELL_UID) {
+        // Activity.getLaunchedFromUid is public from API 34 only. Below that it is a hidden method that can be blocked, so the caller cannot be
+        // checked and the launch is refused.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || launchedFromUid != Process.SHELL_UID) {
             // Any other caller finishes here, before the demo data mode or the seed sees the intent.
             finish()
             return
