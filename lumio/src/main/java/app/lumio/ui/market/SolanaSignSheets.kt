@@ -1,20 +1,16 @@
 package app.lumio.ui.market
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,15 +34,11 @@ import app.lumio.market.sign.SolanaLine
 import app.lumio.market.sign.SolanaSheet
 import app.lumio.send.SubmitState
 import app.lumio.ui.kit.ClearAirDisc
-import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.kit.saysWhole
-import app.lumio.ui.send.SendHeading
-import app.lumio.ui.send.SendPage
-import app.lumio.ui.send.TransferMark
 
 private val SHEET_TOP = 64.dp
 private val SHEET_TOP_LARGE_TEXT = 40.dp
@@ -74,7 +66,7 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
     }
     val sending = solana.sending ?: return
     val state by sending.machine.state.collectAsState()
-    Surface(modifier = Modifier.fillMaxSize(), color = LocalClearAirPalette.current.background) {
+    Cover {
         when (val now = state) {
             is SubmitState.Failed -> SiteSendFailedPage(
                 host = sending.host,
@@ -131,92 +123,6 @@ internal fun SolanaSignSheet(host: String, account: String, sheet: SolanaSheet, 
             }
         }
     }
-}
-
-/** The signed transaction is on its way to [network]. */
-@Composable
-internal fun SiteSendingPage(network: String, onLock: () -> Unit) {
-    // Back does nothing while the outcome is not known.
-    BackHandler {}
-    SendPage(title = "", backLabel = "Close", offline = null, close = true, onBack = {}, onLock = onLock) {
-        TransferMark(arrived = false, size = 66.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs).align(Alignment.CenterHorizontally))
-        SendHeading(text = "Sending to $network", top = 18.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
-    }
-}
-
-/**
- * The send that [network] did not take, or, when [unknown], one that it may have taken. [onTryAgain] sends the same signed bytes and is null when
- * they can never be accepted. [words] say what the node answered, and are empty when it gave no answer.
- */
-@Composable
-internal fun SiteSendFailedPage(
-    host: String,
-    network: String,
-    unknown: Boolean,
-    words: String,
-    onTryAgain: (() -> Unit)?,
-    onDone: () -> Unit,
-    onLock: () -> Unit,
-) {
-    val palette = LocalClearAirPalette.current
-    BackHandler(onBack = onDone)
-    val back = "Back to $host"
-    SendPage(
-        title = "",
-        backLabel = "Close",
-        offline = null,
-        close = true,
-        onBack = onDone,
-        onLock = onLock,
-        bottomAction = {
-            if (onTryAgain != null) {
-                ClearAirPrimaryButton(text = "Try Again", onClick = onTryAgain)
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ClearAirTextAction(text = back, onClick = onDone) }
-            } else {
-                ClearAirPrimaryButton(text = back, onClick = onDone, wraps = true)
-            }
-        },
-    ) {
-        TransferMark(arrived = false, glyph = ClearAirGlyph.ALERT, size = 66.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs).align(Alignment.CenterHorizontally))
-        SendHeading(
-            text = if (unknown) "We Couldn't Confirm It Was Sent" else "Nothing Left Your Account",
-            top = 18.dp,
-            bottom = 0.dp,
-            modifier = Modifier.fillMaxWidth(),
-            textAlign = TextAlign.Center,
-        )
-        Centred(
-            if (unknown) {
-                "The transaction may have reached $network. Check the account's activity before you try again."
-            } else {
-                "$network did not take the transaction, and $host was told that it failed."
-            },
-        )
-        if (unknown) {
-            if (onTryAgain != null) Centred("Try Again sends the same signed transaction. Lensly does not need to sign it again.", strong = true)
-        } else if (words.isNotEmpty()) {
-            Text(
-                text = "What the network said",
-                style = ClearAirType.caption,
-                color = palette.ink2,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            )
-            Text(text = words, style = ClearAirType.body, color = palette.ink, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.Centred(text: String, strong: Boolean = false) {
-    val palette = LocalClearAirPalette.current
-    Text(
-        text = text,
-        style = ClearAirType.body,
-        color = if (strong) palette.ink else palette.ink2,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-    )
 }
 
 @Composable

@@ -80,7 +80,7 @@ private const val OFFLINE = "M3 3l18 18M8.5 8.7C6.7 9.3 5.1 10.3 4 11.5M2 8.6a15
 /**
  * The frame of the in-app browser: the bar with the site's host, the strip of a site that is not in Lumio's list, the site's own page in [web], and
  * the Leave sheet. There is no tab bar. [account] is null while the site is not connected. [signed] says that the site was given a signature, until
- * [onDismissSigned]. [sent] says that the network accepted a transaction the site asked Lumio to send, until [onDismissSent].
+ * [onDismissSigned]. [sentTo] names the network that accepted a transaction the site asked Lumio to send, until [onDismissSent].
  */
 @Composable
 internal fun BrowserScreen(
@@ -94,7 +94,7 @@ internal fun BrowserScreen(
     account: String? = null,
     signed: Boolean = false,
     onDismissSigned: () -> Unit = {},
-    sent: Boolean = false,
+    sentTo: String? = null,
     onDismissSent: () -> Unit = {},
     sheet: @Composable () -> Unit = {},
     web: @Composable (Modifier) -> Unit,
@@ -106,7 +106,7 @@ internal fun BrowserScreen(
             if (visit.unlisted) UnlistedStrip()
             // The line states no result of a signature, which only the site knows.
             if (signed) DoneStrip("Signature Given to ${visit.host}", "Check the result on the site.", onDismissSigned)
-            if (sent) DoneStrip("Sent to Solana", "The network accepted it. It can still fail to confirm.", onDismissSent)
+            sentTo?.let { DoneStrip("Sent to $it", "The network accepted it. It can still fail to confirm.", onDismissSent) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 web(Modifier.fillMaxSize())
                 if (visit.failed != null) DidNotLoad(visit.host, onTryAgain = { visit.retry()?.let(onOpenLink) }, onClose = onClose)

@@ -7,6 +7,7 @@ import app.lumio.market.provider.PageProvider
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteRequestHandler
+import app.lumio.market.sign.SiteSend
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
 import kotlin.coroutines.AbstractCoroutineContextElement
@@ -33,6 +34,7 @@ internal class Arrival(val drops: Int) : AbstractCoroutineContextElement(Key) {
  */
 internal class SheetRequestHandler(
     private val signing: SiteSignFlow = SiteSignFlow { false },
+    private val sends: SiteSend? = null,
     private val solana: SolanaSiteSigning? = null,
     private val job: suspend (SiteRequest) -> SiteSignJob? = { null },
 ) : SiteRequestHandler {
@@ -52,19 +54,29 @@ internal class SheetRequestHandler(
         if (request is SiteRequest.SignSolanaTransaction) {
             val solana = solana ?: return SiteAnswer.Unsupported
             val read = readUnlessDropped { solana.read(request) } ?: return SiteAnswer.Rejected
+            closeSent()
             return solana.handOff(request, read.value)
         }
         if (request is SiteRequest.Signing || request is SiteRequest.SolanaMessage) {
             val read = readUnlessDropped { job(request) } ?: return SiteAnswer.Rejected
-            return signing.handOff(read.value ?: return SiteAnswer.Unsupported)
+            val signingJob = read.value ?: return SiteAnswer.Unsupported
+            closeSent()
+            val signed = signing.handOff(signingJob)
+            val send = signingJob.send
+            if (send == null || signed !is SiteAnswer.Signed) return signed
+            // The site asked Lumio to send, so what became of the send is said, not that the site has a signature.
+            signing.closeSigned()
+            return checkNotNull(sends).send(signingJob.origin.shown, send)
         }
         if (request is SiteRequest.SwitchNetwork || request is SiteRequest.UnknownNetwork) {
-            if (answer != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+            if (answer != null || signing.open != null || reading != null || sends?.sending != null) throw PageProvider.alreadyOpen()
             return networks.handle(request)
         }
         if (request !is SiteRequest.Connect) return SiteAnswer.Unsupported
         // One request at a time: a second one never takes the first one's place, and its page is told that one is open.
-        if (answer != null || networks.pending != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+            throw PageProvider.alreadyOpen()
+        }
         val waiting = CompletableDeferred<SiteAnswer>()
         answer = waiting
         pending = request
@@ -83,7 +95,9 @@ internal class SheetRequestHandler(
         val dropsBefore = currentCoroutineContext()[Arrival]?.drops ?: signing.drops
         // A page dropped before the read gets none: a read can put a refusal on screen.
         if (signing.drops != dropsBefore) return null
-        if (answer != null || networks.pending != null || signing.open != null || reading != null) throw PageProvider.alreadyOpen()
+        if (answer != null || networks.pending != null || signing.open != null || reading != null || sends?.sending != null) {
+            throw PageProvider.alreadyOpen()
+        }
         val value = try {
             // Undispatched: a read that does not wait opens its hand-off at once.
             coroutineScope { async(start = CoroutineStart.UNDISPATCHED) { read() }.also { reading = it }.await() }
@@ -96,6 +110,12 @@ internal class SheetRequestHandler(
         }
         // Also when the read had already ended as the drop ran.
         return if (signing.drops == dropsBefore) Read(value) else null
+    }
+
+    /** Closes the line of an earlier send, so the bar never speaks of two. */
+    private fun closeSent() {
+        sends?.closeSent()
+        solana?.closeSent()
     }
 
     /** Drops the signing request that is open or being read, as another document in the view does. */

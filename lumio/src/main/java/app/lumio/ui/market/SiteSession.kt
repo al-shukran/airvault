@@ -25,6 +25,7 @@ import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SolanaProvider
 import app.lumio.market.provider.SiteWallet
+import app.lumio.market.sign.SiteSend
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.market.sign.SiteSignJob
 import app.lumio.pair.PairedWallet
@@ -60,13 +61,16 @@ internal class SiteSession(
     /** The hand-off of this visit's signing requests to Lensly. */
     val signing = SiteSignFlow(blockhashValid)
 
+    /** The sends of this visit's signed transactions. */
+    val sends = SiteSend(scope)
+
     /** This visit's Solana transactions. */
     val solana = SolanaSiteSigning(signing, scope, solanaWallet, solanaTokens, broadcastSolana)
 
     private val messages = MessageSignJobs(signer, networkName)
 
     /** [signingJob] is asked first. It and the message reader take different request types, so neither answers for the other. */
-    val requests = SheetRequestHandler(signing, solana) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
+    val requests = SheetRequestHandler(signing, sends, solana) { request -> (request as? SiteRequest.Signing)?.let { signingJob(it) } ?: messages.job(request) }
 
     private val wallets = mutableStateMapOf<MarketChainFamily, SiteWallet>()
 

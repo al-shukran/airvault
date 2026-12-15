@@ -131,7 +131,7 @@ private fun ComposeContentTestRule.frame(name: String, large: Boolean, content: 
     )
 
 @Composable
-private fun Browser(sent: Boolean = false, sheet: @Composable () -> Unit = {}) {
+private fun Browser(sentTo: String? = null, sheet: @Composable () -> Unit = {}) {
     BrowserScreen(
         visit = BrowserVisit("https://$HOST/") { it == HOST },
         network = "Solana",
@@ -140,7 +140,7 @@ private fun Browser(sent: Boolean = false, sheet: @Composable () -> Unit = {}) {
         onLock = {},
         onOpenLink = {},
         account = "Demo 0",
-        sent = sent,
+        sentTo = sentTo,
         sheet = sheet,
     ) { Box(it) }
 }
@@ -167,4 +167,4 @@ private fun ComposeContentTestRule.failedFrame(name: String, unknown: Boolean, l
         )
     }
 
-private fun ComposeContentTestRule.sentFrame(name: String, large: Boolean = false) = frame(name, large) { Browser(sent = true) }
+private fun ComposeContentTestRule.sentFrame(name: String, large: Boolean = false) = frame(name, large) { Browser(sentTo = "Solana") }

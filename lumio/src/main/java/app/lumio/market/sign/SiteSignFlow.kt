@@ -23,6 +23,8 @@ class SiteSignJob(
     val request: LenslyRequest?,
     /** What the site gets for the verified signature. */
     val answer: (signature: ByteArray) -> SiteAnswer,
+    /** The send of the signed transaction, when the site asked Lumio to send it: its result answers the site instead of [answer]'s. */
+    val send: SiteBroadcast? = null,
     /** The sheet that shows the request, with its two answers. Null for a request that has none, such as the timing request. */
     val sheet: (@Composable (show: () -> Unit, refuse: () -> Unit) -> Unit)? = null,
 )
@@ -38,7 +40,9 @@ enum class SignPage { SHEET, SHOW, SCAN }
  * names a blockhash, is still in time by [blockhashValid].
  */
 class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
-    class Open(val job: SiteSignJob, val requestId: ByteArray, val parts: List<String>) {
+    class Open(val job: SiteSignJob, val requestId: ByteArray, parts: List<String>) {
+        var parts: List<String> = parts
+            internal set
         internal val signature = CompletableDeferred<ByteArray?>()
     }
 
@@ -95,7 +99,11 @@ class SiteSignFlow(private val blockhashValid: suspend (ByteArray) -> Boolean) {
 
     /** "Show to Lensly" on the sheet. */
     fun show() {
-        if (page == SignPage.SHEET && open?.job?.request != null) page = SignPage.SHOW
+        val request = open?.takeIf { page == SignPage.SHEET } ?: return
+        val lensly = request.job.request ?: return
+        // The sheet can change what is signed, as an edited amount does.
+        request.parts = lensly.parts(request.requestId)
+        page = SignPage.SHOW
     }
 
     /** "Next: Scan Lensly's Reply". */
