@@ -113,9 +113,9 @@ class SettingsEraseWarningTest {
         val shownBeforeEachTry = mutableListOf<String?>()
         repeat(FailureDelay.DEFAULT_WIPE_AFTER) { made ->
             if (erased > 0) return@repeat
-            // The page reads the tries left after each check: wait until the vault's count would show, or give up and record what shows.
+            // The page reads the tries left after each check, a frame after the check ends: wait until it shows the count the vault holds now.
             val left = runBlocking { gate.triesBeforeErase() }
-            awaitUntil { left == null || warningShown() != null }
+            awaitUntil { warningShown() == warningFor(left) }
             shownBeforeEachTry += warningShown()
             clock.advance(ONE_DAY_MS)
             tryOnce()
@@ -129,6 +129,13 @@ class SettingsEraseWarningTest {
         assertEquals("2 tries left before Lumio is erased", shownBeforeEachTry[shownBeforeEachTry.size - 2])
         assertEquals("3 tries left before Lumio is erased", shownBeforeEachTry[shownBeforeEachTry.size - 3])
         assertTrue(shownBeforeEachTry.dropLast(FailureDelay.WARN_TRIES_LEFT).all { it == null }, "no warning before the last tries: $shownBeforeEachTry")
+    }
+
+    /** The tries-left line the page shows for [left] tries, or null when no warning is due. */
+    private fun warningFor(left: Int?): String? = when (left) {
+        null -> null
+        1 -> "1 try left before Lumio is erased"
+        else -> "$left tries left before Lumio is erased"
     }
 
     /** The tries-left line the page shows, or null. */
