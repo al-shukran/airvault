@@ -309,14 +309,17 @@ class TradingKeyTest {
             "wrapper inside a multicall" to batch(transfer, execute(addSubaccount)),
             "multicall inside a wrapper" to execute(batch(transfer, addSubaccount)),
         )
+        // A wrapper may carry a payment or other calls that the key-only warning does not mention, so it is refused, never warned.
         wrappers.forEach { (name, hex) ->
-            assertEquals(TradingKeyDecision.Warn(TradingKeyWarning("app.gmx.io", "Demo 0", AGENT)), decide("app.gmx.io", call(hex)), name)
+            assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(hex)), name)
             assertEquals(refused("beefy.finance", listed = false), decide("beefy.finance", call(hex)), "$name unlisted")
         }
-        assertEquals(
-            TradingKeyDecision.Warn(TradingKeyWarning("gains.trade", "Demo 0", AGENT)),
-            decide("gains.trade", call(executeBatch(delegate))),
-        )
+        assertEquals(refused("gains.trade", listed = true), decide("gains.trade", call(executeBatch(delegate))))
+        // A grant that is not exactly one call, or a length word that is not a plain number, is still a grant or no ABI length at all.
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(execute(addSubaccount + "00"))))
+        assertEquals(refused("app.gmx.io", listed = true), decide("app.gmx.io", call(execute("3914f217"))))
+        val notALength = "1cff79cd" + "ff".repeat(28) + "00000024" + addSubaccount
+        assertEquals(TradingKeyDecision.NotTradingKey, decide("app.gmx.io", call(notALength)))
     }
 
     @Test

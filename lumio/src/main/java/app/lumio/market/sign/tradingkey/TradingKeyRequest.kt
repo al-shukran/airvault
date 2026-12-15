@@ -160,14 +160,15 @@ private fun together(readings: List<TradingKeyReading>): TradingKeyReading {
  * A grant call carried as a `bytes` argument of a call that is not a recognised batch, at any depth. An ABI `bytes` value is its length as a
  * 32-byte word, then its content, so a grant is a length word of at least four followed by the selector of a grant, wherever it sits. That form
  * is exactly what a wrapper such as `execute(address,bytes)` or Safe's `execTransaction` writes, and what an ordinary call has no reason to
- * hold, so every hit is a request to grant the key. The key is read only when the content is exactly a grant call.
+ * hold, so every hit is a request to grant the key. The wrapper may also carry a payment or other calls that the key-only warning would not
+ * mention, so the key is never named and the request is refused.
  */
 private fun wrapped(data: ByteArray): TradingKeyReading = together(
     (0..data.size - (WORD_BYTES + SELECTOR_BYTES)).mapNotNull { at ->
         val length = lengthWordAt(data, at) ?: return@mapNotNull null
         if (length < SELECTOR_BYTES || length > data.size - at - WORD_BYTES) return@mapNotNull null
         val content = data.copyOfRange(at + WORD_BYTES, at + WORD_BYTES + length)
-        call(content).takeIf { it is TradingKeyReading.Found }
+        (call(content) as? TradingKeyReading.Found)?.copy(key = null)
     },
 )
 
