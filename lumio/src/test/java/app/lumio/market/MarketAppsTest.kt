@@ -88,14 +88,21 @@ class MarketAppsTest {
         assertEquals(listOf("Magic Eden"), MarketApps.ALL.filter { it.logo == null }.map { it.name })
     }
 
+    /**
+     * The apps that passed the two-phone test (#3886, #3887), by name. Empty until that test is done; an app joins this list in the same pull request that
+     * sets its passedPhoneTest flag, so the flags and the results table cannot drift apart.
+     */
+    private val passedTwoPhoneTest: Set<String> = emptySet()
+
     @Test
-    fun noEntryIsMarkedAsPassedOrAllowedATradingKey() {
-        assertTrue(MarketApps.ALL.none { it.passedPhoneTest || it.tradingKeyAllowed })
+    fun theFlagsAreSetForExactlyTheAppsOfTheResultsTable() {
+        assertEquals(passedTwoPhoneTest, MarketApps.ALL.filter { it.passedPhoneTest }.map { it.name }.toSet())
+        assertTrue(MarketApps.ALL.none { it.tradingKeyAllowed })
     }
 
     @Test
-    fun aReleaseBuildListsNoAppAndADebugBuildListsEveryCandidate() {
-        assertEquals(emptyList(), MarketApps.listed(debug = false))
+    fun aReleaseBuildListsTheAppsOfTheResultsTableAndADebugBuildListsEveryCandidate() {
+        assertEquals(MarketApps.ALL.filter { it.name in passedTwoPhoneTest }, MarketApps.listed(debug = false))
         assertEquals(MarketApps.ALL, MarketApps.listed(debug = true))
     }
 }

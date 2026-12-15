@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,8 @@ import app.lensly.DebugLaunch
  * This file lives in the debug source set only, so release builds never contain it.
  */
 class DebugDemoActivity : Activity() {
+    // Activity.getLaunchedFromUid is public from API 34 and a hidden method the platform still allows on API 31 to 33, the range this debug build runs on.
+    @SuppressLint("NewApi")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (launchedFromUid != Process.SHELL_UID) {
