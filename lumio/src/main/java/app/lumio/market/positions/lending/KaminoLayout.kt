@@ -31,6 +31,19 @@ internal object KaminoLayout {
     private const val ELEVATION_GROUPS_AT = 5480
     private const val ELEVATION_GROUPS = 20
 
+    /**
+     * LendingMarket.elevation_groups: 32 entries of 72 bytes from byte 200; group n is entry n - 1. An entry is max_liquidation_bonus_bps (2), id (1),
+     * ltv_pct, liquidation_threshold_pct, allow_new_loans, max_reserves_as_collateral and one pad byte, then debt_reserve (32) at 8 and 32 bytes of
+     * padding. Group 0 is none. Read on the main market of Kamino (KaminoReadTest).
+     */
+    private const val GROUPS_AT = 200
+    private const val GROUP_SIZE = 72
+    private const val GROUP_COUNT = 32
+    private const val GROUP_ID = 2
+    private const val GROUP_LTV = 3
+    private const val GROUP_THRESHOLD = 4
+    private const val GROUP_DEBT_AT = 8
+
     /** One deposit of an obligation: [shares] of the reserve's collateral token. */
     class Deposit(val reserve: String, val shares: BigInteger)
 
@@ -43,7 +56,7 @@ internal object KaminoLayout {
     /**
      * One token of a market. The collateral token stands for [liquiditySf] / [shareSupply] base units each. [priceSf] is the price of one whole
      * token in the market's quote currency, last updated at [pricedAtS], and [borrowFactorPct] weighs a debt of this token, unless the
-     * obligation's elevation group is one of [elevationGroups] (0 is none).
+     * obligation's elevation group is one of [elevationGroups] (0 is none) and the market allows this reserve as the debt of that group.
      */
     class Reserve(
         val market: String,
@@ -58,6 +71,9 @@ internal object KaminoLayout {
         val borrowFactorPct: BigInteger,
         val elevationGroups: Set<Int>,
     )
+
+    /** A lending market: its [name], such as "JLP Market", and the one reserve each elevation group of it allows as debt. */
+    class Market(val name: String, val debtReserves: Map<Int, String>)
 
     fun obligation(owner: String, data: ByteArray): Obligation {
         check(owner, data, OBLIGATION_SIZE, "Obligation")
@@ -91,10 +107,16 @@ internal object KaminoLayout {
         )
     }
 
-    /** The name of a lending market, such as "JLP Market". */
-    fun marketName(owner: String, data: ByteArray): String {
+    fun market(owner: String, data: ByteArray): Market {
         check(owner, data, MARKET_SIZE, "LendingMarket")
-        return data.text(3248)
+        // klend refuses a group with no loan to value or no liquidation threshold. A group with another id, or no debt reserve, allows no debt.
+        val debtReserves = (1..GROUP_COUNT).map { it to GROUPS_AT + (it - 1) * GROUP_SIZE }
+            .filter { (group, at) ->
+                (data[at + GROUP_ID].toInt() and 0xff) == group && data[at + GROUP_LTV].toInt() != 0 && data[at + GROUP_THRESHOLD].toInt() != 0 &&
+                    data.hasKey(at + GROUP_DEBT_AT)
+            }
+            .associate { (group, at) -> group to data.key(at + GROUP_DEBT_AT) }
+        return Market(data.text(3248), debtReserves)
     }
 
     private fun check(owner: String, data: ByteArray, size: Int, name: String) {
