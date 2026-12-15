@@ -468,8 +468,14 @@ class PositionDetailTest {
 
         compose.onNodeWithText("Retry").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { reads >= 3 }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            reads >= 3 &&
+                compose.onAllNodesWithText("Reading again", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Retry", useUnmergedTree = true).fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("2,500 USDC", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         assertEquals(3, reads)
+        says("2,500 USDC")
     }
 
     @Test
