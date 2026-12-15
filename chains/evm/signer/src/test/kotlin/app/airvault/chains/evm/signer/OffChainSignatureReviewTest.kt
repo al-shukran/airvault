@@ -1046,6 +1046,23 @@ class OffChainSignatureReviewTest {
     }
 
     @Test
+    fun aNamespacedAsterDexBuilderOrMigrationTypeOnChain56IsADangerWithATickAndNoOtherTypeCaution() {
+        for (type in listOf("Ns:ApproveBuilder", "Ns:UpdateBuilder", "Ns:UserAssetMigrate")) {
+            val review = reviewed(asterOther(type), BNB)
+
+            val dangers = dangersOf(review)
+            assertEquals(1, dangers.size, "$type needs exactly one DANGER: ${review.warnings}")
+            assertNotNull(dangers.single().acknowledge)
+            assertEquals(dangersOf(reviewed(asterOther(type.substringAfter(':')), BNB)).map { it.message }, dangers.map { it.message }, type)
+            assertTrue(cautionsOf(review).none { it.code == "evm.typed.other-type" }, "$type got an other-type CAUTION")
+            assertNoStoppingWarning(review)
+        }
+        // A namespaced name that is not a grant stays an unknown type, and chain 1666 stays unwarned.
+        assertTrue(cautionsOf(reviewed(asterOther("Ns:DelBuilder"), BNB)).any { it.code == "evm.typed.other-type" })
+        assertTrue(cautionsOf(reviewed(asterOther("Ns:UserAssetMigrate", 1666), BNB)).none { it.code == "evm.typed.other-type" })
+    }
+
+    @Test
     fun anotherAsterDexTypeOnChain56IsACautionWithATickAndAnAsterDexTypeOnChain1666IsNotWarned() {
         for (type in listOf("DelAgent", "DelBuilder", "Surprise")) {
             val review = reviewed(asterOther(type), BNB)
