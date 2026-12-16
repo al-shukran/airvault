@@ -87,7 +87,8 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  *
  * `unlock.bin` holds two slots: one for the real vault and one for the Decoy Vault that a Duress Password opens. Its size
  * never changes (see [VaultKeyFile]). [unlock] derives `K_sw` once and tries it on both slots, so the Duress Password
- * costs what the App Password costs. A wrong password pays the same stretch and skips only the hardware unwrap that a real or decoy password runs.
+ * costs what the App Password costs. At an unlock a wrong password pays the same stretch and skips only the hardware unwrap
+ * that a real or decoy password runs. A check that never promotes runs that step for a wrong password too.
  *
  * Unlocking with the Duress Password erases the real vault and promotes the decoy to be the vault: [unlock] commits a new `unlock.bin`
  * that holds the decoy's key under the same password in a real slot and random bytes in the other, so the old vault key is gone from that
@@ -1320,8 +1321,8 @@ class Vault constructor(
      * checked. Otherwise the try is counted first, so a try that a restart or an error cuts short still counts. A password that opens
      * neither slot is a wrong try, and it is [Checked.Refused] too, unless it is the owner's last allowed wrong try: that erases the
      * vault instead, and the result is [Checked.Erased]. Otherwise the result holds the slot the password opened, and the caller closes
-     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. A wrong password pays the same stretch and skips only the hardware unwrap that a
-     * real or decoy password runs.
+     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. Unless [promote], a wrong password
+     * runs the hardware step too, so it asks for device authentication whenever a Duress Password does.
      */
     private suspend fun checkPasswordLocked(password: CharArray, promote: Boolean): Checked {
         val nfc = PasswordForm.nfcOrNull(password)
@@ -1336,8 +1337,8 @@ class Vault constructor(
      * The check of [checkPasswordLocked], with [nfc], the NFC form of [password], or null when [password] is NFC already. A password that
      * is not NFC derives two keys, the typed text's and its NFC form's, always both and in that order, so the cost depends on the form
      * typed and never on the outcome: a real, a decoy and a wrong password pay the same stretches, and the try is counted once. The stretch
-     * dominates the cost. A real or decoy password then runs one hardware-backed unwrap that a wrong password skips, a difference of one
-     * hardware unwrap, far less than a stretch. The typed text's key wins when both open a slot, so a vault made from the raw text keeps
+     * dominates the cost. A real or decoy password then runs one hardware-backed unwrap. At an unlock a wrong password skips it, a
+     * difference far less than a stretch; at a check that never promotes it runs one too. The typed text's key wins when both open a slot, so a vault made from the raw text keeps
      * opening. A vault made now holds the NFC form.
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
@@ -1378,7 +1379,17 @@ class Vault constructor(
                 // Two slots opening under one password is a damaged file, which is unverifiable, so the vault is erased.
                 return erasedCheck()
             }
-            if (opened.isEmpty()) return wrongTry(counted)
+            if (opened.isEmpty()) {
+                // A check that never promotes runs the hardware step for a Duress Password, so a wrong password runs it too, on random
+                // bytes: both ask for the same device authentication (#4165).
+                if (!promote) {
+                    withHardwareAuth {
+                        val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
+                        unwrapOpened(key, ByteArray(WRAPPED_KEY_BYTES).also { random.nextBytes(it) }, contents.format)
+                    }
+                }
+                return wrongTry(counted)
+            }
             // The software layer authenticated, so the password is right. Which vault it opened is known only from the hardware step, so the
             // success is recorded after that step. A right password whose hardware step is cut short keeps its counted try (FailureDelay
             // threat 15). The decoy's password clears the count after its promotion is committed, not here (see [promoteLocked]).
@@ -2441,6 +2452,9 @@ class Vault constructor(
         const val HARDWARE_FAILURE = "The vault's hardware key cannot unwrap the vault key."
         const val HEADER_UNVERIFIED = "The vault header does not verify."
         const val MARKER_BYTES = 32
+
+        /** The size of a hardware-wrapped blob: the IV, the Vault Key, its role byte and the 16-byte tag. */
+        const val WRAPPED_KEY_BYTES = Aead.IV_BYTES + KEY_BYTES + 1 + 16
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
 

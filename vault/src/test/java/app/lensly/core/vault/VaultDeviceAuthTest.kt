@@ -68,6 +68,46 @@ class VaultDeviceAuthTest {
     }
 
     @Test
+    fun aCheckAsksTheSameForADuressPasswordAsForAWrongPassword() {
+        createWithDuress()
+
+        for (password in listOf(DURESS, WRONG)) {
+            keys.hardwareAuthRequired = true
+            asked = 0
+            assertEquals(UnlockResult.Rejected, runBlocking { vault.verify(password.toCharArray()) })
+            assertEquals(1, asked, password)
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+
+            keys.hardwareAuthRequired = true
+            asked = 0
+            assertEquals(FailureCapResult.Rejected, runBlocking { vault.setFailureLimits(password.toCharArray(), null, null) })
+            assertEquals(1, asked, password)
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        }
+    }
+
+    @Test
+    fun aCancelledAuthenticationStopsACheckOfAnyPassword() {
+        createWithDuress()
+        answer = false
+
+        for (password in listOf(APP, DURESS, WRONG)) {
+            keys.hardwareAuthRequired = true
+            asked = 0
+            assertFailsWith<VaultAuthRequiredException>(password) { runBlocking { vault.verify(password.toCharArray()) } }
+            assertEquals(1, asked, password)
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        }
+    }
+
+    private fun createWithDuress() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+        val opened = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(APP.toCharArray()) })
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(opened.session, DURESS.toCharArray()) { it.createWallet() } })
+        opened.session.close()
+    }
+
+    @Test
     fun aCancelledAuthenticationStopsTheUnlock() {
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         keys.hardwareAuthRequired = true
@@ -125,6 +165,7 @@ class VaultDeviceAuthTest {
     private companion object {
         const val APP = "TEST_ONLY_q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DECOMPOSED = "TEST_ONLY_e\u0301q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val DURESS = "TEST_ONLY_m4Kp!9Sd#Lf2Hj6Gt1Yx"
         const val WRONG = "TEST_ONLY_Zx8#Vb2!Nm5\$Qw7%Ld4"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
