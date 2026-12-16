@@ -126,6 +126,7 @@ internal fun AccountScreen(
                     updatedAtMs = updatedAtMs,
                     clock = clock,
                     incomplete = account.incomplete,
+                    onRefresh = onRefresh,
                 )
             }
             item(key = "actions") {
@@ -221,8 +222,22 @@ private fun AccountAddress(address: String) {
  * has reached is a bar.
  */
 @Composable
-private fun AccountTotal(heroText: String?, usd: Double?, showBalance: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock, incomplete: Boolean) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs)) {
+private fun AccountTotal(
+    heroText: String?,
+    usd: Double?,
+    showBalance: Boolean,
+    refreshing: Boolean,
+    updatedAtMs: Long?,
+    clock: Clock,
+    incomplete: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs)
+            .refreshBalancesAction(onRefresh),
+    ) {
         ClearAirEyebrow(text = "Total")
         if (heroText == null) {
             ClearAirSkeleton(modifier = Modifier.width(TOTAL_BAR_WIDTH).height(TOTAL_BAR_HEIGHT))

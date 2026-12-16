@@ -129,6 +129,7 @@ fun WalletScreen(
                     updatedAtMs = updatedAtMs,
                     clock = clock,
                     incomplete = bitcoinIncomplete(accounts),
+                    onRefresh = onRefresh,
                 )
             }
             notice?.let { message ->
@@ -186,8 +187,14 @@ private fun WalletHero(
     updatedAtMs: Long?,
     clock: Clock,
     incomplete: Boolean,
+    onRefresh: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm)) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.sm)
+            .refreshBalancesAction(onRefresh),
+    ) {
         if (detail != null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ClearAirWalletEmblem(tile = DETAIL_EMBLEM, tone = tone)

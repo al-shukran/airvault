@@ -1,5 +1,6 @@
 package app.lensly.ui.camera
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import app.lensly.ui.components.focusRing
@@ -54,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -66,9 +68,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -87,6 +93,7 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
 import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -111,6 +118,14 @@ private const val FLIP_HINT_TEXT = "Can't switch camera while recording"
 /** The white wash over the preview when a photo is saved: its peak opacity and how long it takes to fade. */
 private const val SHUTTER_FLASH_ALPHA = 0.7f
 private const val SHUTTER_FLASH_MS = 220
+
+/** The gallery thumbnail on the practice pad, where it does nothing: it is drawn faded. */
+private const val GALLERY_DISABLED_ALPHA = 0.38f
+
+private val FLASH_SIZE = 44.dp
+
+/** How far one Zoom in or Zoom out action moves the zoom, as a pinch does by its span. */
+private const val ZOOM_STEP = 1.5f
 
 /** How far a rightward swipe must travel to complete the thumbnail gesture. */
 internal val ENTRY_SWIPE_DISTANCE: Dp = 40.dp
@@ -198,6 +213,13 @@ private fun CameraViewfinder(
     var lensFacing by rememberSaveable { mutableStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashOn by rememberSaveable { mutableStateOf(false) }
     var hasFlash by remember { mutableStateOf(false) }
+    // The zoom level that screen readers hear, and the range the lens offers.
+    var zoom by remember { mutableStateOf(1f) }
+    var zoomRange by remember { mutableStateOf(1f..1f) }
+    val zoomBy: (Float) -> Unit = { scale ->
+        controller.zoomBy(scale)
+        zoom = controller.currentZoomRatio
+    }
     var unavailable by remember { mutableStateOf(false) }
     var bindAttempt by remember { mutableIntStateOf(0) }
     var captureFailures by remember { mutableIntStateOf(0) }
@@ -238,6 +260,8 @@ private fun CameraViewfinder(
         controller.flashEnabled = flashOn
         if (controller.bind(context, lifecycleOwner, view, selector)) {
             hasFlash = controller.hasFlashUnit
+            zoom = controller.currentZoomRatio
+            zoomRange = controller.zoomRange
             videoSupported = controller.videoAvailable
             if (!videoSupported) mode = CameraMode.PHOTO
             unavailable = false
@@ -354,7 +378,7 @@ private fun CameraViewfinder(
                     touch = touch,
                     zoomRatio = { controller.currentZoomRatio },
                     onFocus = { position -> controller.focusAt(position.x, position.y) },
-                    onZoom = { scale -> controller.zoomBy(scale) },
+                    onZoom = zoomBy,
                     onHiddenEntry = { currentOnHiddenEntry() },
                 )
             },
@@ -370,6 +394,7 @@ private fun CameraViewfinder(
         if (unavailable) {
             CameraUnavailable(
                 onRetry = { bindAttempt++ },
+                onCameraOptions = { currentOnHiddenEntry() },
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -405,6 +430,12 @@ private fun CameraViewfinder(
                     touch.onModeSwitch(SystemClock.uptimeMillis())
                 },
                 modifier = Modifier.fillMaxSize(),
+                viewfinderModifier = Modifier.viewfinderSemantics(
+                    zoom = zoom,
+                    zoomRange = zoomRange,
+                    onZoomBy = zoomBy,
+                    onCameraOptions = { currentOnHiddenEntry() },
+                ),
                 onViewfinderBounds = { touch.viewfinder = it },
                 onControlPlaced = { region, coords -> touch.placeControl(region, coords) },
             )
@@ -442,6 +473,9 @@ fun ViewfinderOverlay(
     flipHint: Boolean = false,
     onViewfinderBounds: (Rect) -> Unit = {},
     onControlPlaced: (EntryRegion, LayoutCoordinates) -> Unit = { _, _ -> },
+    viewfinderModifier: Modifier = Modifier,
+    galleryEnabled: Boolean = true,
+    keepFlashHeight: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ViewfinderTopBar(
@@ -453,6 +487,7 @@ fun ViewfinderOverlay(
             videoAvailable = videoAvailable,
             recording = recording,
             elapsedMs = elapsedMs,
+            keepFlashHeight = keepFlashHeight,
         )
         if (showCaptureFailure) {
             CaptureFailedBanner(message = captureFailureText)
@@ -464,6 +499,7 @@ fun ViewfinderOverlay(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .then(viewfinderModifier)
                 .onGloballyPositioned { coords ->
                     // The Column fills the root box, so bounds relative to the Column match pointer coordinates.
                     val origin = coords.parentLayoutCoordinates?.localPositionOf(coords, Offset.Zero)
@@ -477,6 +513,7 @@ fun ViewfinderOverlay(
         )
         ViewfinderBottomBar(
             onOpenGallery = onOpenGallery,
+            galleryEnabled = galleryEnabled,
             onShutter = onShutter,
             onFlip = onFlip,
             mode = mode,
@@ -517,14 +554,43 @@ internal fun CameraHint(message: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Shown in place of the viewfinder when the back camera cannot be opened. RETRY binds it again. */
+/**
+ * What a screen reader and Switch Access see of the viewfinder (#4129, #4105): the zoom level as its state, and three actions. Zoom in and
+ * Zoom out call [onZoomBy] with the factor a pinch would use. "Camera options" runs the hidden entry under a neutral name, and shows nothing.
+ */
+internal fun Modifier.viewfinderSemantics(
+    zoom: Float,
+    zoomRange: ClosedFloatingPointRange<Float>,
+    onZoomBy: (Float) -> Unit,
+    onCameraOptions: () -> Unit,
+): Modifier = semantics {
+    contentDescription = "Viewfinder"
+    stateDescription = String.format(Locale.US, "Zoom %.1fx. Range %.1fx to %.1fx", zoom, zoomRange.start, zoomRange.endInclusive)
+    customActions = listOf(
+        CustomAccessibilityAction("Zoom in") { onZoomBy(ZOOM_STEP); true },
+        CustomAccessibilityAction("Zoom out") { onZoomBy(1f / ZOOM_STEP); true },
+        cameraOptionsAction(onCameraOptions),
+    )
+}
+
+internal fun cameraOptionsAction(onCameraOptions: () -> Unit): CustomAccessibilityAction =
+    CustomAccessibilityAction("Camera options") { onCameraOptions(); true }
+
+/**
+ * Shown in place of the viewfinder when the back camera cannot be opened. RETRY binds it again. The screen-reader action "Camera options" is
+ * the hidden entry, as on the viewfinder.
+ */
 @Composable
-fun CameraUnavailable(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+fun CameraUnavailable(onRetry: () -> Unit, onCameraOptions: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .semantics {
+                contentDescription = "Viewfinder"
+                customActions = listOf(cameraOptionsAction(onCameraOptions))
+            },
         contentAlignment = Alignment.Center,
     ) {
         ErrorState(
@@ -547,6 +613,7 @@ private fun ViewfinderTopBar(
     videoAvailable: Boolean,
     recording: Boolean,
     elapsedMs: Long,
+    keepFlashHeight: Boolean,
 ) {
     // Under LenslyClearTheme the bar sits on the page's gutter, which the screen around it sets, so it adds none.
     val clear = LocalLenslyClearPalette.current != null
@@ -565,7 +632,7 @@ private fun ViewfinderTopBar(
         }
         if (flashAvailable) {
             RoundControl(
-                size = 44.dp,
+                size = FLASH_SIZE,
                 contentDescription = if (flashOn) "Flash on" else "Flash off",
                 onClick = onToggleFlash,
             ) {
@@ -576,6 +643,9 @@ private fun ViewfinderTopBar(
                     modifier = Modifier.size(22.dp),
                 )
             }
+        } else if (keepFlashHeight) {
+            // The practice pad shows no flash control, and the bar keeps its height so that nothing else moves.
+            Spacer(modifier = Modifier.height(FLASH_SIZE))
         }
     }
 }
@@ -681,6 +751,7 @@ private fun RecordingTimer(elapsedMs: Long) {
 @Composable
 private fun ViewfinderBottomBar(
     onOpenGallery: () -> Unit,
+    galleryEnabled: Boolean,
     onShutter: () -> Unit,
     onFlip: () -> Unit,
     mode: CameraMode,
@@ -697,6 +768,7 @@ private fun ViewfinderBottomBar(
     ) {
         GalleryThumbnail(
             onClick = onOpenGallery,
+            enabled = galleryEnabled,
             onPlaced = { onControlPlaced(EntryRegion.THUMBNAIL, it) },
         )
         ShutterButton(
@@ -721,25 +793,30 @@ private fun ViewfinderBottomBar(
 }
 
 @Composable
-private fun GalleryThumbnail(onClick: () -> Unit, onPlaced: (LayoutCoordinates) -> Unit) {
+private fun GalleryThumbnail(onClick: () -> Unit, enabled: Boolean, onPlaced: (LayoutCoordinates) -> Unit) {
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(56.dp)
             .onGloballyPositioned(onPlaced)
-            .pressFeedback(interaction, enabled = true)
+            .pressFeedback(interaction, enabled = enabled)
             .focusRing(interaction, CircleShape, MaterialTheme.colorScheme.onSurface)
             .clip(CircleShape)
             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
-            .tapHaptic(haptics)
+            .alpha(if (enabled) 1f else GALLERY_DISABLED_ALPHA)
+            .tapHaptic(haptics, enabled = enabled)
             .clickable(
+                enabled = enabled,
                 role = Role.Button,
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick,
             )
-            .semantics { contentDescription = "Open gallery" },
+            .semantics {
+                contentDescription = "Open gallery"
+                if (!enabled) disabled()
+            },
         contentAlignment = Alignment.Center,
     ) {
         // The newest photo is not shown here: the cover is locked, and the gallery asks for a password first.

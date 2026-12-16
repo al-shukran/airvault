@@ -54,6 +54,10 @@ class CameraController {
     val currentZoomRatio: Float
         get() = zoomRatio
 
+    /** The zoom ratios the bound lens reaches. 1f..1f before a lens is bound. */
+    val zoomRange: ClosedFloatingPointRange<Float>
+        get() = camera?.cameraInfo?.zoomState?.value?.let { it.minZoomRatio..it.maxZoomRatio } ?: 1f..1f
+
     /** Binds preview, still capture and video to [owner]. Returns false when [selector] is not available. */
     suspend fun bind(
         context: Context,
