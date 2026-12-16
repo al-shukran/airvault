@@ -174,14 +174,14 @@ jobs:
       # compiled extractor path, trace-command --use-build-mode, for no reason.
       - name: Initialize CodeQL (compiled)
         if: matrix.languages == 'java-kotlin'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.languages }}
           build-mode: manual
 
       - name: Initialize CodeQL
         if: matrix.languages != 'java-kotlin'
-        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.languages }}
 
@@ -191,16 +191,15 @@ jobs:
       # Run 48602136682 stalled in this step for 35 minutes (its job log was not kept) and was cancelled at the job
       # timeout before Analyze ran. A stalled attempt is stopped after 12 minutes and the build runs once more in a
       # fresh Gradle process. A build that fails by itself is not retried.
-      # The Kotlin compiler runs in-process (kotlin.compiler.execution.strategy), not in a separate Kotlin daemon JVM. CodeQL's
-      # tracer is preloaded into this whole step (LD_PRELOAD), and the separate daemon failed here: run 49755237560 reported
-      # "Compilation in Kotlin daemon has failed" for :core:islands and :tools:registry-pack (the daemon log was not kept).
+      # The CodeQL Kotlin extractor in codeql-action v4.39.6 rejected Kotlin 2.5.0 (run 49818232392: "CodeQL currently supports
+      # versions below 2.4.30"), so the pins below are v4.39.7, which bundles CodeQL CLI 2.27.7.
       - name: Build the Kotlin and Java sources
         if: matrix.languages == 'java-kotlin'
         shell: bash
         run: |
           for attempt in 1 2; do
             status=0
-            timeout -k 60 12m ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process --stacktrace :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
+            timeout -k 60 12m ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
             if [ "$status" -eq 0 ]; then exit 0; fi
             if [ "$status" -ne 124 ]; then exit "$status"; fi
             echo "::warning::build attempt $attempt stalled for 12 minutes and was stopped"
@@ -211,7 +210,7 @@ jobs:
       # "../results" relative to the workspace, which is not runner.temp, and the
       # collect step below would find nothing and report every language broken.
       - name: Analyze
-        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.languages }}
           output: ${{ runner.temp }}/results
