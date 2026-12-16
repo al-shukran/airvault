@@ -321,7 +321,7 @@ internal fun ChainFailureNote(text: String, showRetry: Boolean, onRetry: () -> U
         Canvas(Modifier.size(8.dp)) { drawCircle(color = palette.spark) }
         Spacer(Modifier.width(ClearAirSpacing.xs))
         // The note takes the width the Retry action leaves, so a long network name wraps and the action stays in view.
-        Text(text = text, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.weight(1f))
+        Text(text = text, style = ClearAirType.body, color = palette.ink2, modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         if (showRetry) {
             Spacer(Modifier.width(ClearAirSpacing.xs))
             ClearAirTextAction(text = "Retry", onClick = onRetry)
@@ -334,7 +334,7 @@ internal fun ChainFailureNote(text: String, showRetry: Boolean, onRetry: () -> U
 internal fun WalletNotice(message: String, modifier: Modifier = Modifier) {
     Text(
         text = message,
-        modifier = modifier.padding(vertical = 4.dp),
+        modifier = modifier.padding(vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
         style = ClearAirType.label,
         color = LocalClearAirPalette.current.rose,
     )

@@ -1,5 +1,6 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -45,6 +46,20 @@ class WalletLoadingLiveRegionTest {
     fun accountRowsDoNotRepeatTheAnnouncement() {
         showUnreadWallet(accountCount = 3)
         compose.onAllNodes(isPolite, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun failedReadNotesArePoliteLiveRegions() {
+        compose.setContent {
+            ClearAirTheme {
+                Column {
+                    ChainFailureNote(text = "Couldn't reach Ethereum.", showRetry = false, onRetry = {})
+                    WalletNotice(message = "Couldn't refresh.")
+                }
+            }
+        }
+        compose.onNode(hasText("Couldn't reach Ethereum.") and isPolite, useUnmergedTree = true).assertExists()
+        compose.onNode(hasText("Couldn't refresh.") and isPolite, useUnmergedTree = true).assertExists()
     }
 
     @Test
