@@ -404,6 +404,26 @@ class WalletPad(
     }
 
     /**
+     * Removes unused slots of this vault until the store is back at its size for the folders in use. A Duress Password that was set
+     * with every slot taken grows the store, so this runs once the other vault's folders are released: the folder and key counts are then
+     * those of a vault that never had one. A listed slot that this vault's key still opens, or that cannot be checked, is kept.
+     */
+    fun trim(): Unit = locked {
+        val free = freeSlots()
+        val dirs = folderDirs()
+        val excess = dirs.size - roundUp(maxOf(WALLET_SLOT_STEP, dirs.size - free.size))
+        if (excess <= 0) return
+        val live = mutableSetOf<String>()
+        notOwned(free, excess, live, mutableSetOf()).forEachThenRethrow { id ->
+            val dir = layout.walletDir(id)
+            // The key goes first. A key that could not be deleted is named by no folder afterwards, so the next unlock deletes it.
+            WalletFolder.retireKey(dir, keys)
+            dir.deleteRecursively()
+        }
+        write(freeSlots() - live)
+    }
+
+    /**
      * Readies a taken slot for a new wallet. [release] already made an unused slot random bytes of the folder shape, so only a slot
      * that is not in that shape is made so again. No record of its last wallet can be read through the new one.
      */

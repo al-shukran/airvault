@@ -1305,13 +1305,14 @@ class VaultPromotionTest {
         println("promotion with 16 wallets: unlock ${promoteMs} ms, cleanup ${cleanupMs} ms, $reads reads, longest wait of one read ${worstMs} ms")
 
         assertFalse(promotionMarked())
-        // The store keeps the folder count it grew to for 16 wallets, so it is compared apart from the folders: each is the decoy's wallet or unused.
+        // The store grew for the decoy's wallet and is trimmed back once the old vault is gone. The folders are compared by count: each is the decoy's wallet or unused.
         val after = shape(layout, keys)
         assertEquals(fresh.rootFiles, after.rootFiles)
         assertEquals(fresh.records, after.records)
         assertEquals(fresh.pool, after.pool)
         assertEquals(fresh.lanes, after.lanes)
-        assertEquals(folders, layout.wallets.list().orEmpty().size)
+        assertEquals(WALLET_SLOT_STEP * 2, folders)
+        assertEquals(WALLET_SLOT_STEP, layout.wallets.list().orEmpty().size)
         assertEquals(decoy.wallets, promoted.listWallets())
         decoy.key.fill(0)
         assertTrue(worstMs < cleanupMs || reads == 0, "a read waited as long as the whole cleanup")

@@ -50,6 +50,33 @@ class VaultPromotionWalletStoreTest {
         finished.close()
     }
 
+    @Test
+    fun aFullStoreIsBackAtItsSizeOnceTheDuressUnlockHasCleanedUp() {
+        assertEquals(WALLET_SLOT_STEP * 2, promoteWithCleanupHeld(realWallets = WALLET_SLOT_STEP))
+
+        vault.skipCleanupForTesting = false
+        val promoted = unlock(P2)
+        runBlocking { vault.awaitCleanup() }
+
+        assertEquals(WALLET_SLOT_STEP, layout.wallets.list().orEmpty().size)
+        assertEquals(1, promoted.listWallets().size)
+        promoted.close()
+    }
+
+    @Test
+    fun aFullStoreIsBackAtItsSizeOnceTheDuressPasswordIsRemoved() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(P1.toCharArray()) })
+        val real = unlock(P1)
+        val wallets = List(WALLET_SLOT_STEP) { real.createWallet() }
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, P2.toCharArray()) { it.createWallet() } })
+
+        runBlocking { vault.removeDuress(real) }
+
+        assertEquals(WALLET_SLOT_STEP, layout.wallets.list().orEmpty().size)
+        assertEquals(wallets.sorted(), real.listWallets())
+        real.close()
+    }
+
     /** A vault with [realWallets] wallets and a Duress Password, unlocked with that password and its cleanup held back (it stays held until a test lets it run). Returns the folder count. */
     private fun promoteWithCleanupHeld(realWallets: Int): Int {
         assertEquals(CreateResult.Created, runBlocking { vault.create(P1.toCharArray()) })

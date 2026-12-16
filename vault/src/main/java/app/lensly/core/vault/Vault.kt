@@ -1126,6 +1126,7 @@ class Vault constructor(
     private fun finishPromotionLocked(session: VaultSession) {
         if (promotionOf(session) == PromotionMarker.NONE) return
         purgeOldVault(session)
+        session.withKeyLocked { key -> withPadOf(key, session.side) { it.trim() } }
         shredTwinlessPhotos(layout, session.side)
         overwritePromotionMarker()
         session.promotionPending = false
@@ -2197,6 +2198,7 @@ class Vault constructor(
         listOf<() -> Unit>(
             { ReviewPool(layout.reviewPool, key).use { pool -> pool.ownedNames().toList().forEachThenRethrow { overwriteInPlace(File(layout.reviewPool, it)) } } },
             { pad.release(owned) },
+            { pad.trim() },
             { retireRecordFiles(VaultRecordNames.KNOWN.map { File(layout.vaultRecords, VaultRecordNames.fileName(key, it)) }.filter { it.isFile }) },
         ).forEachThenRethrow { it() }
     }
@@ -2334,6 +2336,7 @@ class Vault constructor(
                         id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
                     }.orEmpty()
                     pad.release(dropped)
+                    pad.trim()
                 }
             },
             // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.
