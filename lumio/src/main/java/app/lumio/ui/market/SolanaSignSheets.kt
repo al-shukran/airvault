@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -145,13 +146,16 @@ private fun SheetHead(title: String, drawn: String, mark: (@Composable () -> Uni
     }
 }
 
+/** The test tag of a sign sheet warning text; the tests read the warnings of a sheet by it, since the "!" mark is cleared from semantics. */
+internal const val SIGN_WARNING_TAG = "sign-warning"
+
 @Composable
 private fun Warning(text: String) {
     val palette = LocalClearAirPalette.current
     Row(modifier = Modifier.padding(bottom = 2.dp)) {
         Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).clearAndSetSemantics {}, textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
-        Text(text = text, style = ClearAirType.label, color = palette.sparkText)
+        Text(text = text, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.testTag(SIGN_WARNING_TAG))
     }
 }
 
