@@ -48,7 +48,7 @@ internal fun approvalJobs(app: LumioApp, vault: LumioVault, selection: NetworkSe
             val name = account.name ?: autoAccountName(wallet.autoNameBase, account.index)
             val draft = reader.read(request, ApprovalSigner(chain, name, account.index, wallet.fingerprint)) ?: return@withContext null
             val broadcast = if (request is SiteRequest.SendTransaction) broadcasterOf(vault, wallet.id, reads, UUID.randomUUID().toString()) else null
-            approvalJob(app, request, draft, name, chain.name, broadcast)
+            approvalJob(app, request, draft, name, account.address, chain.name, broadcast)
         }
     }
 }
@@ -64,6 +64,7 @@ private fun approvalJob(
     request: SiteRequest.Signing,
     draft: ApprovalDraft,
     account: String,
+    accountAddress: String,
     network: String,
     broadcast: (suspend (SiteTransaction, ByteArray) -> String)?,
 ): SiteSignJob {
@@ -71,7 +72,7 @@ private fun approvalJob(
     val token = app.registry.token(approval.chainId, approval.tokenContract)
     val icon = tokenIcon(token, null, (approval.token as? ApprovalToken.Named)?.symbol.orEmpty())
     val host = request.origin.shown
-    val facts = approvalFactsOf(approval, host, account, network, app.defaultTokens, icon, ZoneId.systemDefault())
+    val facts = approvalFactsOf(approval, host, account, accountAddress, network, app.defaultTokens, icon, ZoneId.systemDefault())
     // The transaction and signed bytes of the choice that is signed, for its send.
     var signed: Pair<SiteTransaction, ByteArray>? = null
     return SiteSignJob(

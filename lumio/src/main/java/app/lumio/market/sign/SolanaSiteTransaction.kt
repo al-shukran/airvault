@@ -44,6 +44,9 @@ sealed interface SolanaLine {
 
     /** A whole address under its key. A null key stands under the block's title. */
     data class Address(val key: String?, val address: String) : SolanaLine
+
+    /** An account that an address lookup table holds: the table's whole address and the account's index in it. Neither app can check it offline. */
+    data class Lookup(val key: String, val tableAddress: String, val index: Int) : SolanaLine
 }
 
 /**
@@ -271,7 +274,7 @@ private fun name(token: SolanaToken?): SolanaLine? = token?.let { SolanaLine.Val
 
 private fun line(key: String?, account: SolanaMessageAccount): SolanaLine = when (account) {
     is SolanaMessageAccount.Static -> SolanaLine.Address(key, account.address)
-    is SolanaMessageAccount.Lookup -> SolanaLine.Value(key ?: "Program", "From a lookup table")
+    is SolanaMessageAccount.Lookup -> SolanaLine.Lookup(key ?: "Program", account.tableAddress, account.tableIndex)
 }
 
 /** The names of the token program's authority types 0 to 3. A later type of Token-2022 is shown by its number. */

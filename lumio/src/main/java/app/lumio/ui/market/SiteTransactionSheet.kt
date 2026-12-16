@@ -66,6 +66,7 @@ private const val FROM_THE_BYTES = "These come from the transaction itself, not 
 internal fun SiteTransactionSheet(
     host: String,
     account: String,
+    accountAddress: String,
     transaction: SiteTransaction,
     ownPending: String?,
     tokenIcon: AssetIconSpec?,
@@ -85,6 +86,7 @@ internal fun SiteTransactionSheet(
             RequestHead(title = "Sign a Request from $host?", host = host)
             Warnings(transactionWarnings(transaction, ownPending))
             Fact("Account", account)
+            Address("Account Address", accountAddress)
             TransactionRows(transaction, tokenIcon)
             if (large) Line(footnote)
             Spacer(Modifier.height(4.dp))

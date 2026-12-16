@@ -130,7 +130,7 @@ class SiteSend(private val scope: CoroutineScope) {
                     open.answer.complete(SiteAnswer.Signed(JsonPrimitive(state.id)))
                 }
                 // While Try Again is offered the send can still happen, so the site waits. With none, its page says that the site was told.
-                is SubmitState.Failed -> if (!state.unknown && !state.retryable) fail(open, "${open.network} did not take the transaction.")
+                is SubmitState.Failed -> if (!state.retryable) fail(open, if (state.unknown) notConfirmed(open) else "${open.network} did not take the transaction.")
                 else -> Unit
             }
         }

@@ -93,9 +93,9 @@ internal fun SolanaSignOverlay(solana: SolanaSiteSigning, visit: BrowserVisit, o
     }
 }
 
-/** The sign sheet of a Solana transaction of the site on [host], for [account]. Closing it refuses. */
+/** The sign sheet of a Solana transaction of the site on [host], for [account] at [accountAddress]. Closing it refuses. */
 @Composable
-internal fun SolanaSignSheet(host: String, account: String, sheet: SolanaSheet, onShow: () -> Unit, onRefuse: () -> Unit) {
+internal fun SolanaSignSheet(host: String, account: String, accountAddress: String, sheet: SolanaSheet, onShow: () -> Unit, onRefuse: () -> Unit) {
     val large = LocalDensity.current.fontScale >= LARGE_TEXT
     val palette = LocalClearAirPalette.current
     ClearAirSheet(visible = true, onClose = onRefuse, top = if (large) SHEET_TOP_LARGE_TEXT else SHEET_TOP) {
@@ -106,6 +106,9 @@ internal fun SolanaSignSheet(host: String, account: String, sheet: SolanaSheet, 
                 SheetHead(title, drawn = if (host.length > LONGEST_WHOLE_HOST) title.breakableHost() else title, mark = mark)
                 sheet.warnings.forEach { Warning(it) }
                 KeyValue("Account", account)
+                Hairline()
+                Text(text = "Account Address", style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 9.dp))
+                GroupedAddress(accountAddress, Modifier.padding(top = 4.dp, bottom = 8.dp))
                 Hairline()
                 KeyValue("Network", "Solana")
                 Hairline()
@@ -189,6 +192,11 @@ private fun Block(block: SolanaBlock) {
                 is SolanaLine.Address -> {
                     line.key?.let { Text(text = it, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 9.dp)) }
                     GroupedAddress(line.address, Modifier.padding(top = 4.dp, bottom = 8.dp))
+                }
+                is SolanaLine.Lookup -> {
+                    Text(text = line.key, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 9.dp))
+                    Text(text = "Lookup table, index ${line.index}", style = ClearAirType.small, color = palette.ink, modifier = Modifier.padding(top = 4.dp))
+                    GroupedAddress(line.tableAddress, Modifier.padding(top = 4.dp, bottom = 8.dp))
                 }
             }
         }
