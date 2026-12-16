@@ -4,9 +4,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.evm.signer.EthSignRequest
@@ -364,7 +365,10 @@ class SiteMessageSheetsTest {
         )) {
             assertEquals(true, shows(text), text)
         }
-        compose.onNodeWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true).assertContentDescriptionContains("5FbD", substring = true)
+        // The account's address (#4169), then the key.
+        val addresses = compose.onAllNodesWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true)
+        addresses.assertCountEquals(2)
+        addresses[1].assertContentDescriptionContains("5FbD", substring = true)
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.onNodeWithText("Refuse").performClick()
         compose.runOnIdle { assertEquals(1 to 1, shown to refused) }
