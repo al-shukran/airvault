@@ -213,7 +213,11 @@ class ExploreMarketScreenTest {
         showCategoryRoute()
 
         compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
-        // Aave has a reader and a wallet to read, so its row is never marked as not read.
+        // Aave has a reader and a wallet to read, so its row is never marked as not read once its read has published. Until then its row has
+        // no state yet, so the assertion waits for the line that the offline read shows: its figures could not be read.
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Positions could not be read", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
         compose.onAllNodesWithText("app.aave.com · Positions not read").assertCountEquals(0)
     }
 
