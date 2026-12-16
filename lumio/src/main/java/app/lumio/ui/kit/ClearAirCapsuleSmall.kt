@@ -2,7 +2,7 @@ package app.lumio.ui.kit
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -21,7 +21,7 @@ private val TOUCH_HEIGHT = 48.dp
 private val CAPSULE_PADDING = 22.dp
 
 /**
- * The compact capsule: a filled action beside another action, such as Send beside Receive under a total. It is 44 dp high inside a 48 dp touch target,
+ * The compact capsule: a filled action beside another action, such as Send beside Receive under a total. It is at least 44 dp high inside a touch target of at least 48 dp, and grows with a label that wraps,
  * scales to 0.98 while pressed, and gives a light tick. Disabled, it sits on the raised layer with secondary text, and the reason is said beside it. An [icon] sits before the label.
  */
 @Composable
@@ -30,7 +30,7 @@ fun ClearAirCapsuleSmall(text: String, onClick: () -> Unit, modifier: Modifier =
     val palette = LocalClearAirPalette.current
     Box(
         modifier = modifier
-            .height(TOUCH_HEIGHT)
+            .heightIn(min = TOUCH_HEIGHT)
             .lumioPress(
                 scale = ClearAirMotion.PRESS_SCALE,
                 enabled = enabled,
@@ -44,12 +44,12 @@ fun ClearAirCapsuleSmall(text: String, onClick: () -> Unit, modifier: Modifier =
     ) {
         Box(
             modifier = Modifier
-                .height(CAPSULE_HEIGHT)
+                .heightIn(min = CAPSULE_HEIGHT)
                 .background(color = if (enabled) palette.primary else palette.raised, shape = ClearAirCapsule)
-                .padding(horizontal = CAPSULE_PADDING),
+                .padding(horizontal = CAPSULE_PADDING, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            CapsuleLabel(text = text, icon = icon, color = if (enabled) palette.onPrimary else palette.ink2)
+            CapsuleLabel(text = text, icon = icon, color = if (enabled) palette.onPrimary else palette.ink2, wraps = true)
         }
     }
 }

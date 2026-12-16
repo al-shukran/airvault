@@ -2,6 +2,9 @@ package app.lensly.ui.home
 
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -417,6 +420,23 @@ class WalletHomeScreenTest {
         assertTrue(steps.all { abs(it - steps.first()) < 1f }, "the four actions are evenly spaced: $centres")
     }
 
+    @Test
+    fun thePairingNoticeClearsTheTwoRowDockAtFontScaleTwo() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 2f)) {
+                LumenTheme {
+                    Home(wallets = wallets(2), recent = emptyList(), notice = NOTICE_TEXT)
+                }
+            }
+        }
+        settle()
+
+        val dock = compose.onNodeWithTag(HOME_DOCK_TAG).fetchSemanticsNode().boundsInRoot
+        val notice = compose.onNodeWithText(NOTICE_TEXT).fetchSemanticsNode().boundsInRoot
+        assertTrue(notice.bottom <= dock.top, "the notice ${notice.bottom} must clear the dock at ${dock.top}")
+    }
+
     /** Home with its callbacks, where the ones a test does not look at do nothing. The readiness is the usual one unless a test says. */
     @Composable
     private fun Home(
@@ -432,6 +452,7 @@ class WalletHomeScreenTest {
         onTokens: () -> Unit = {},
         onCatalog: () -> Unit = {},
         onLockout: () -> Unit = {},
+        notice: String? = null,
     ) {
         WalletHomeScreen(
             wallets = wallets,
@@ -454,6 +475,7 @@ class WalletHomeScreenTest {
             onCatalog = onCatalog,
             onLockout = onLockout,
             onBackup = {},
+            notice = notice,
         )
     }
 
@@ -522,6 +544,7 @@ class WalletHomeScreenTest {
         const val NOW_MS = 1_800_000_000_000L
         const val HOUR_MS = 3_600_000L
         const val SETTLE_MS = 1_000L
+        const val NOTICE_TEXT = "Wallet paired."
         const val FLING_MS = 1_000L
         const val SWIPES = 10
 
