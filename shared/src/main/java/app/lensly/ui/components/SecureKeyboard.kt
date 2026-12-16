@@ -1,10 +1,10 @@
 package app.lensly.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -27,8 +27,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +46,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -497,26 +504,38 @@ private fun RowScope.Key(
         palette.onSurface -> palette.surface
         else -> palette.onSurface
     }
-    val withAlternates = picker != null && alternates.isNotEmpty()
+    val keyScope = rememberCoroutineScope()
+    val keyHold = remember { KeyboardHold() }
+    // The gestures keep one callback: a new one from a recomposition would restart them and drop the press under the finger.
+    val currentClick by rememberUpdatedState(onClick)
+    val tap = remember { { currentClick() } }
+    // A focused key takes Enter, Space and the D-pad centre as a tap does. Losing focus ends a keyboard press.
+    val focused = Modifier.onFocusChanged { if (!it.isFocused) keyHold.cancel(picker) }
     val press = when {
-        repeating -> Modifier.repeatWhileHeld(interactionSource, enabled, onClick)
-        picker != null && alternates.isNotEmpty() -> Modifier.alternatesGesture(
-            interactionSource = interactionSource,
-            enabled = enabled,
-            place = place,
-            picker = picker,
-            alternates = alternates,
-            cell = cell,
-            onTap = onClick,
-            onChoose = onChoose,
-        )
-        else -> Modifier.clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            enabled = enabled,
-            role = Role.Button,
-            onClick = onClick,
-        )
+        repeating -> Modifier
+            .repeatWhileHeld(interactionSource, enabled, tap)
+            .then(focused)
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .activateOnKey(enabled, keyHold, repeats = true, onClick)
+        picker != null && alternates.isNotEmpty() -> Modifier
+            .alternatesGesture(
+                interactionSource = interactionSource,
+                enabled = enabled,
+                place = place,
+                picker = picker,
+                alternates = alternates,
+                cell = cell,
+                onTap = tap,
+                onChoose = onChoose,
+            )
+            .then(focused)
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .alternatesOnKey(enabled, place, picker, alternates, cell, keyHold, keyScope, onTap = onClick, onChoose = onChoose)
+        else -> Modifier
+            .tapOnPress(interactionSource, enabled, tap)
+            .then(focused)
+            .focusable(enabled = enabled, interactionSource = interactionSource)
+            .activateOnKey(enabled, keyHold, repeats = false, onClick)
     }
 
     Row(
@@ -529,15 +548,13 @@ private fun RowScope.Key(
             .semantics {
                 contentDescription = description
                 if (stateText != null) stateDescription = stateText
-                // A key whose press is a gesture still announces a click, and a disabled key announces none.
-                if (repeating || withAlternates) {
-                    role = Role.Button
-                    if (enabled) {
-                        onClick(label = description, action = {
-                            onClick()
-                            true
-                        })
-                    }
+                // A key announces a click, and a disabled key announces none.
+                role = Role.Button
+                if (enabled) {
+                    onClick(label = description, action = {
+                        onClick()
+                        true
+                    })
                 }
             },
     ) {
@@ -560,6 +577,40 @@ private fun RowScope.Key(
         if (trail > 0f) Spacer(Modifier.weight(trail))
     }
 }
+
+/**
+ * Enter, Space or the D-pad centre on a focused key runs [fire]. A repeating key fires on each key down, so a held key repeats as the pointer
+ * does. Any other key fires once, on the key up, as a tap does.
+ */
+private fun Modifier.activateOnKey(enabled: Boolean, hold: KeyboardHold, repeats: Boolean, fire: () -> Unit): Modifier = onKeyEvent { event ->
+    if (enabled && event.key in ACTIVATE_KEYS) {
+        if (event.type == KeyEventType.KeyDown) {
+            if (event.nativeKeyEvent.repeatCount == 0) hold.down = true
+            if (repeats && hold.down) fire()
+        } else if (hold.down) {
+            hold.down = false
+            if (!repeats) fire()
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/** The press and tap of a plain key. The press shows on [interactionSource] while the pointer is down, and a tap calls [onClick]. */
+private fun Modifier.tapOnPress(interactionSource: MutableInteractionSource, enabled: Boolean, onClick: () -> Unit): Modifier =
+    pointerInput(enabled, onClick) {
+        if (!enabled) return@pointerInput
+        detectTapGestures(
+            onPress = { offset ->
+                val press = PressInteraction.Press(offset)
+                interactionSource.emit(press)
+                val released = tryAwaitRelease()
+                interactionSource.emit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
+            },
+            onTap = { onClick() },
+        )
+    }
 
 /**
  * Fires [fire] when the pointer goes down, then again every [KEY_REPEAT_INTERVAL_MS] once it has been held for [KEY_REPEAT_START_MS].
