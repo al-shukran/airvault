@@ -1,0 +1,1 @@
+Screen readers now announce each gallery photo or video with its place in the gallery and its capture time, and a video also with its length. While the full-screen photo is open, the grid behind it is hidden from screen readers.

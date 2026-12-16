@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -59,6 +61,10 @@ import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.labelCase
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,7 +89,8 @@ fun GalleryScreen(
     var deletions by remember { mutableIntStateOf(0) }
     var showDeleted by remember { mutableStateOf(false) }
     var deletedNotice by remember { mutableStateOf("") }
-    val opened = photos.firstOrNull { it.file.name == openedName }
+    val openedIndex = photos.indexOfFirst { it.file.name == openedName }
+    val opened = photos.getOrNull(openedIndex)
     val scope = rememberCoroutineScope()
 
     // Each deletion restarts the notice, so a second delete shows it for the full time.
@@ -97,7 +104,8 @@ fun GalleryScreen(
 
     LenslyScreen(
         title = "Gallery",
-        modifier = modifier,
+        // While the viewer is open, the grid beneath it is hidden from accessibility.
+        modifier = if (opened == null) modifier else modifier.semantics { hideFromAccessibility() },
         onBack = onBack,
         scrollable = false,
     ) {
@@ -133,11 +141,12 @@ fun GalleryScreen(
                 verticalArrangement = Arrangement.spacedBy(LenslySpacing.xxs),
                 horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xxs),
             ) {
-                items(photos, key = { it.file.name }) { media ->
+                itemsIndexed(photos, key = { _, media -> media.file.name }) { index, media ->
                     MediaTile(
                         store = store,
-                        file = media.file,
-                        isVideo = media.isVideo,
+                        media = media,
+                        position = index + 1,
+                        count = photos.size,
                         onClick = { openedName = media.file.name },
                     )
                 }
@@ -150,6 +159,7 @@ fun GalleryScreen(
             store = store,
             file = opened.file,
             isVideo = opened.isVideo,
+            label = mediaLabel(opened, openedIndex + 1, photos.size),
             onClose = { openedName = null },
             onDelete = {
                 deletedNotice = if (opened.isVideo) "Video deleted." else "Photo deleted."
@@ -169,7 +179,12 @@ fun GalleryScreen(
 
 /** One grid cell. A video shows its length in the corner. It dims while pressed and plays the key haptic. */
 @Composable
-private fun MediaTile(store: PhotoStore, file: File, isVideo: Boolean, onClick: () -> Unit) {
+private fun MediaTile(store: PhotoStore, media: SavedMedia, position: Int, count: Int, onClick: () -> Unit) {
+    val file = media.file
+    val isVideo = media.isVideo
+    val durationMs by produceState<Long?>(initialValue = null, store, file) {
+        value = if (isVideo) withContext(Dispatchers.IO) { store.videoSource(file)?.use { videoDurationMs(it) } } else null
+    }
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -184,7 +199,7 @@ private fun MediaTile(store: PhotoStore, file: File, isVideo: Boolean, onClick: 
                 indication = null,
                 onClick = onClick,
             )
-            .semantics { contentDescription = if (isVideo) "Video" else "Photo" },
+            .semantics { contentDescription = mediaLabel(media, position, count, durationMs) },
     ) {
         PhotoImage(
             store = store,
@@ -196,20 +211,29 @@ private fun MediaTile(store: PhotoStore, file: File, isVideo: Boolean, onClick: 
         )
         if (isVideo) {
             DurationBadge(
-                store = store,
-                file = file,
+                durationMs = durationMs,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(LenslySpacing.xxs),
             )
         }
     }
 }
 
+/**
+ * The spoken label of a tile or the photo viewer: its kind, its place in the gallery and its capture time, and a video's length once it is read, such as
+ * "Photo 3 of 12, taken 14:05".
+ */
+private fun mediaLabel(media: SavedMedia, position: Int, count: Int, durationMs: Long? = null): String {
+    val kind = if (media.isVideo) "Video" else "Photo"
+    val length = if (media.isVideo && durationMs != null) ", ${formatDuration(durationMs)} long" else ""
+    val taken = CAPTURE_CLOCK.format(Instant.ofEpochMilli(media.capturedMs).atZone(ZoneId.systemDefault()))
+    return "$kind $position of $count$length, taken $taken"
+}
+
+private val CAPTURE_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
 /** The length of a video in a small dark tag. It appears once the length has been read from the file. */
 @Composable
-private fun DurationBadge(store: PhotoStore, file: File, modifier: Modifier = Modifier) {
-    val durationMs by produceState<Long?>(initialValue = null, store, file) {
-        value = withContext(Dispatchers.IO) { store.videoSource(file)?.use { videoDurationMs(it) } }
-    }
+private fun DurationBadge(durationMs: Long?, modifier: Modifier = Modifier) {
     durationMs?.let { ms ->
         Text(
             text = formatDuration(ms),
@@ -228,6 +252,7 @@ private fun MediaViewer(
     store: PhotoStore,
     file: File,
     isVideo: Boolean,
+    label: String,
     onClose: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -250,7 +275,7 @@ private fun MediaViewer(
                 maxSidePx = 1600,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
-                contentDescription = "Photo",
+                contentDescription = label,
             )
         }
         Box(

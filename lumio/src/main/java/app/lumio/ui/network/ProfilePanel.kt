@@ -1,5 +1,6 @@
 package app.lumio.ui.network
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -168,13 +171,15 @@ fun ProfilePanel(
 ) {
     val palette = LocalClearAirPalette.current
     val reduced = LocalReducedMotion.current
+    // Back closes the open panel, as it closes a sheet.
+    BackHandler(enabled = visible, onBack = onDismiss)
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(ClearAirMotion.SCRIM_MS)),
             exit = fadeOut(tween(ClearAirMotion.SCRIM_MS)),
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).clickable(onClick = onDismiss))
+            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).semantics { contentDescription = "Close" }.clickable(onClick = onDismiss))
         }
         AnimatedVisibility(
             visible = visible,

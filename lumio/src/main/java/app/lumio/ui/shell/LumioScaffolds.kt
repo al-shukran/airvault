@@ -1,5 +1,7 @@
 package app.lumio.ui.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import app.lumio.DebugDemoData
 import android.net.ConnectivityManager
 import android.net.Network
@@ -27,8 +29,10 @@ import app.lumio.ui.kit.ClearAirPageTopBar
 import app.lumio.ui.kit.ClearAirRootTopBar
 import app.lumio.ui.kit.ClearAirStatusBand
 import app.lumio.ui.kit.ClearAirTabBar
+import app.lumio.ui.kit.LocalOpenSheets
 import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
+import app.lumio.ui.kit.hiddenFromAccessibilityWhen
 import app.lumio.ui.network.PanelWallet
 import app.lumio.ui.network.ProfilePanel
 import app.lumio.ui.kit.ClearAirSheet
@@ -66,9 +70,10 @@ fun LumioRootScreen(
     var panelOpen by remember { mutableStateOf(DebugDemoData.flag("panel")) }
     var searchOpen by remember { mutableStateOf(DebugDemoData.flag("search")) }
     // The Settings tab draws no search icon, as its frame p1-26 shows (#1431).
+    val openSheets = remember { mutableIntStateOf(0) }
     val openSearch: (() -> Unit)? = if (tab == LumioTab.SETTINGS) null else ({ searchOpen = true })
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(panelOpen || openSheets.intValue > 0)) {
             ClearAirRootTopBar(
                 title = title,
                 switcher = tab == LumioTab.HOME,
@@ -81,7 +86,7 @@ fun LumioRootScreen(
             Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
             ClearAirTabBar(selected = tab, onSelect = onTab)
         }
-        sheet()
+        CompositionLocalProvider(LocalOpenSheets provides openSheets) { sheet() }
         ProfilePanel(
             visible = panelOpen,
             mode = mode,
@@ -98,8 +103,10 @@ fun LumioRootScreen(
             onPair = onPair,
             onDismiss = { panelOpen = false },
         )
-        ClearAirSheet(visible = searchOpen, onClose = { searchOpen = false }, top = 0.dp) {
-            search { searchOpen = false }
+        CompositionLocalProvider(LocalOpenSheets provides openSheets) {
+            ClearAirSheet(visible = searchOpen, onClose = { searchOpen = false }, top = 0.dp) {
+                search { searchOpen = false }
+            }
         }
     }
 }
@@ -121,13 +128,14 @@ fun LumioPageScreen(
     index: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val openSheets = remember { mutableIntStateOf(0) }
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(openSheets.intValue > 0)) {
             ClearAirPageTopBar(title = title, backLabel = backLabel, onBack = onBack, onLock = onLock, close = close, index = index)
             offline?.let { ClearAirStatusBand(text = it) }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), content = content)
         }
-        sheet()
+        CompositionLocalProvider(LocalOpenSheets provides openSheets) { sheet() }
     }
 }
 
