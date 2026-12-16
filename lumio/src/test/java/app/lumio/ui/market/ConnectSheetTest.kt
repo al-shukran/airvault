@@ -3,8 +3,10 @@ package app.lumio.ui.market
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -70,6 +72,14 @@ class ConnectSheetTest {
     }
 
     private fun top(text: String) = compose.onNodeWithText(text).fetchSemanticsNode().positionInRoot.y
+
+    /** #4136: the warning's "!" mark and its disc are decorative, so TalkBack does not speak them; the warning text stays. */
+    @Test
+    fun theUnlistedWarningSpeaksNoExclamationMark() {
+        show(listed = false)
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("Lumio does not know this site.", substring = true).assertExists()
+    }
 
     @Test
     fun anUnlistedSiteIsWarnedAboutBeforeTheRows() {

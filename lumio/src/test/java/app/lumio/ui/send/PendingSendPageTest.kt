@@ -192,6 +192,15 @@ class PendingSendPageTest {
         assertEquals(0, cancels)
     }
 
+    /** #4121: the LATE copy button reads "Copied ✓" after a tap, as the Receive copy button does. */
+    @Test
+    fun theLateCopyButtonSaysCopiedAfterATap() {
+        show(PendingSendFrames.lateEth())
+        compose.onNodeWithText("Copy Transaction ID").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Copied ✓").assertExists()
+    }
+
     @Test
     fun aSendThatConfirmedFirstLeadsWithCopyTransactionIdOfTheSend() {
         val view = PendingSendFrames.lateEth()
