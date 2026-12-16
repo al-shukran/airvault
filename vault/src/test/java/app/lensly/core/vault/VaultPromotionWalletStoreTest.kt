@@ -77,6 +77,27 @@ class VaultPromotionWalletStoreTest {
         real.close()
     }
 
+    @Test
+    fun aDuressSetupThatFailsAfterGrowingTheStoreTrimsItBack() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(P1.toCharArray()) })
+        val real = unlock(P1)
+        real.createWallet()
+
+        val failure = runCatching {
+            runBlocking {
+                vault.setDuress(real, P2.toCharArray()) { decoy ->
+                    repeat(WALLET_SLOT_STEP) { decoy.createWallet() }
+                    assertEquals(WALLET_SLOT_STEP * 2, layout.wallets.list().orEmpty().size)
+                    throw VaultException("The setup is stopped.")
+                }
+            }
+        }
+
+        assertTrue(failure.exceptionOrNull() is VaultException || failure.getOrNull() != DuressResult.Enabled)
+        assertEquals(WALLET_SLOT_STEP, layout.wallets.list().orEmpty().size)
+        real.close()
+    }
+
     /** A vault with [realWallets] wallets and a Duress Password, unlocked with that password and its cleanup held back (it stays held until a test lets it run). Returns the folder count. */
     private fun promoteWithCleanupHeld(realWallets: Int): Int {
         assertEquals(CreateResult.Created, runBlocking { vault.create(P1.toCharArray()) })
