@@ -185,6 +185,7 @@ fun GalleryGate(
             UnlockScreen(
                 length = length,
                 busy = work.busy,
+                refused = work.refused,
                 // work.busy is read at the press, not from the last composition, so a key in the frame the check starts is held too.
                 onKey = { c ->
                     if (!work.busy && buffer.append(c)) length = buffer.length
@@ -225,6 +226,10 @@ internal class GalleryWork : ViewModel() {
     var erased by mutableStateOf(false)
         private set
 
+    /** The last check opened nothing, so the try is announced as refused. False again while the next one runs. */
+    var refused by mutableStateOf(false)
+        private set
+
     /** The gallery was left. */
     private var cleared = false
 
@@ -242,8 +247,13 @@ internal class GalleryWork : ViewModel() {
      */
     fun open(check: suspend (onErased: () -> Unit) -> PhotoStore?) {
         busy = true
+        refused = false
         viewModelScope.launch {
-            withContext(NonCancellable) { keep(check { erased = true }) }
+            withContext(NonCancellable) {
+                val opened = check { erased = true }
+                refused = opened == null && !erased
+                keep(opened)
+            }
             busy = false
         }
     }

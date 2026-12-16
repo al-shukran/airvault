@@ -21,12 +21,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.DotProgress
 import app.lensly.ui.theme.ClearAirPalette
@@ -173,6 +175,27 @@ fun GateStatusLine(
             )
         }
     }
+}
+
+/** What a screen reader says once for each refused App Password try. It names no factor, as the gate's screens never do. */
+const val REFUSED_ANNOUNCEMENT = "That password did not work. Try again."
+
+/**
+ * Announces a refused try to a screen reader and draws nothing, so the screen looks as it did. The node stays composed, and its
+ * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce. It takes no
+ * room in the layout but is one pixel large, over the content above it: a node with empty bounds is left out of the accessibility tree.
+ */
+@Composable
+fun RefusalAnnouncement(refused: Boolean) {
+    Spacer(
+        Modifier.layout { measurable, _ ->
+            val pixel = measurable.measure(Constraints.fixed(1, 1))
+            layout(0, 0) { pixel.place(0, -1) }
+        }.semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (refused) contentDescription = REFUSED_ANNOUNCEMENT
+        },
+    )
 }
 
 private val FIELD_HEIGHT = 40.dp

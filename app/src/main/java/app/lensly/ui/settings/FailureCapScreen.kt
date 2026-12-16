@@ -73,7 +73,7 @@ sealed interface FailureCapStep {
     data object Choose : FailureCapStep
 
     /** The owner continued with [choice] and [eraseAfter]. The App Password is asked, and [busy] while it is checked. */
-    data class Password(val choice: FailureCapChoice, val eraseAfter: Int, val busy: Boolean) : FailureCapStep
+    data class Password(val choice: FailureCapChoice, val eraseAfter: Int, val busy: Boolean, val refused: Boolean = false) : FailureCapStep
 }
 
 /**
@@ -116,6 +116,7 @@ fun FailureCapScreen(
         )
         is FailureCapStep.Password -> PasswordStep(
             busy = step.busy,
+            refused = step.refused,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,

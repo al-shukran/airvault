@@ -116,7 +116,7 @@ class WalletDeleteTest {
         flow.submitPassword(PASSWORD.toCharArray())
         flow.confirm()
 
-        assertEquals(ShredStep.Password(busy = false), flow.state.value)
+        assertEquals(ShredStep.Password(busy = false, refused = true), flow.state.value)
         assertEquals(setOf(first, second), store.list().map { it.id }.toSet())
         assertNotNull(store.secret(first))
     }

@@ -45,6 +45,7 @@ import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.GateBody
 import app.lensly.ui.gate.GateStatusLine
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.KeyTextStyles
@@ -73,6 +74,7 @@ fun ConfirmPasswordScreen(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     warning: String? = null,
+    refused: Boolean = false,
 ) {
     // The page takes the Lensly look, but the keys keep the text styles of the theme the screen is shown in.
     val keyTypography = MaterialTheme.typography
@@ -100,6 +102,7 @@ fun ConfirmPasswordScreen(
                     },
                     field = {
                         PasswordField(length = length, onClick = { focused = true })
+                        RefusalAnnouncement(refused)
                         // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
                         // edge, under the password dots. The approved frame centres the field with the line's 18 dp and draws the line 12 dp
                         // under the field, so the gap is an offset and not part of the centred block.

@@ -22,6 +22,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.AccountXpub
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -75,6 +76,21 @@ class PairCodePasswordTest {
         assertEquals(listOf(wallet), built)
         compose.onNodeWithText(PASSWORD_PROMPT, substring = true).assertDoesNotExist()
         compose.onNodeWithText("Done", ignoreCase = true).assertExists()
+    }
+
+    @Test
+    fun aRefusalIsAnnouncedOnceAndNotAgainOnAFreshPasswordPrompt() {
+        showCode(check = { PasswordCheck.Rejected })
+        type("wrong")
+        pressDone()
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertExists()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Show Code", ignoreCase = true).performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(PASSWORD_PROMPT, substring = true).assertExists()
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
     }
 
     @Test

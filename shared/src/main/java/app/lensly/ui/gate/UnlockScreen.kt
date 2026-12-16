@@ -53,6 +53,7 @@ fun UnlockScreen(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
     warning: String? = null,
+    refused: Boolean = false,
 ) {
     var focused by rememberSaveable { mutableStateOf(true) }
     GatePage {
@@ -89,6 +90,7 @@ fun UnlockScreen(
                         PasswordField(length = length, onClick = { focused = true })
                         Spacer(Modifier.height(LenslySpacing.sm))
                         GateStatusLine(text = if (busy) "Unlocking" else warning, working = busy)
+                        RefusalAnnouncement(refused)
                     },
                 )
 
