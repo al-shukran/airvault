@@ -191,8 +191,8 @@ jobs:
       # Run 48602136682 stalled in this step for 35 minutes (its job log was not kept) and was cancelled at the job
       # timeout before Analyze ran. A stalled attempt is stopped after 12 minutes and the build runs once more in a
       # fresh Gradle process. A build that fails by itself is not retried.
-      # The CodeQL Kotlin extractor in codeql-action v4.39.6 rejected Kotlin 2.5.0 (run 49818232392: "CodeQL currently supports
-      # versions below 2.4.30"), so the pins below are v4.39.7, which bundles CodeQL CLI 2.27.7.
+      # codeql-action v4.39.7 (CodeQL CLI 2.27.7) still rejects Kotlin 2.5.0 in this job (run 49820131854: "CodeQL currently supports
+      # versions below 2.4.30"). The java-kotlin scan stays red until the Kotlin version or the CodeQL bundle changes (#4102).
       - name: Build the Kotlin and Java sources
         if: matrix.languages == 'java-kotlin'
         shell: bash
