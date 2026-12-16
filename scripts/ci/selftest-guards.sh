@@ -2578,19 +2578,21 @@ expect_pass "the repository FS documents" "$claims"
 
 # --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
 manifest_tree() {
-    # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none
+    # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none.
+    # APP_DEBUG_COMPONENTS, when set, is one component element put in the :app debug manifest (#4175).
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
     cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
     printf '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/gradlew-args"\nexit 0\n' >"$work/mf/gradlew"
     chmod +x "$work/mf/gradlew"
-    local module variant task extra backup
+    local module variant task extra backup components
     for module in app lumio; do
         for variant in debug release; do
-            [ "$module" = app ] && [ "$variant" = release ] && continue
             task=processDebugMainManifest
             [ "$variant" = release ] && task=processReleaseMainManifest
             extra=""
+            components=""
+            [ "$module" = app ] && [ "$variant" = debug ] && components="${APP_DEBUG_COMPONENTS:-}"
             if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
                 extra="<uses-permission android:name=\"$1\"/>"
             fi
@@ -2599,7 +2601,7 @@ manifest_tree() {
             [ "$module" = lumio ] && [ "$variant" = release ] && backup="$4"
             [ "$backup" = none ] && backup=""
             mkdir -p "$work/mf/$module/build/intermediates/merged_manifest/$variant/$task"
-            printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android">%s<application %s/></manifest>\n' "$extra" "$backup" \
+            printf '<manifest xmlns:android="http://schemas.android.com/apk/res/android">%s\n<application %s>\n%s\n</application></manifest>\n' "$extra" "$backup" "$components" \
                 >"$work/mf/$module/build/intermediates/merged_manifest/$variant/$task/AndroidManifest.xml"
         done
     done
@@ -2629,6 +2631,19 @@ expect_fail "allowBackup missing in the :lumio release manifest" "$manifest_guar
 manifest_tree none "$off" "$off" "$off"
 rm "$work/mf/lumio/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
 expect_fail "a missing :lumio release manifest" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+rm "$work/mf/app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
+expect_fail "a missing :app release manifest" "$manifest_guard"
+
+# A debug build exports no component that the release build does not export (#4175), except a debug entry that names DUMP.
+manifest_tree none "$off" "$off" "$off"
+APP_DEBUG_COMPONENTS='<activity android:name="androidx.activity.ComponentActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "an exported Compose test activity in the :app debug manifest" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreviewActivity" android:exported="true" android:permission="android.permission.DUMP"/>' manifest_tree none "$off" "$off" "$off"
+expect_pass "a DUMP-guarded debug entry of :app" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreviewActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "a debug entry of :app that does not name DUMP" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
 
 # --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
 net_tree() {
