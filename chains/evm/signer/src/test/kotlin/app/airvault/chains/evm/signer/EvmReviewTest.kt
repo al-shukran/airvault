@@ -210,6 +210,8 @@ class EvmReviewTest {
     fun aLimitedApprovalIsNotWarnedAgainst() {
         val review = reviewOf(txParsed(USDC, ContractCall.Approve(SPENDER, BigInteger("1000000")).encode()!!))
 
+        // Only an approval of 0 reads as a removal (#4083).
+        assertEquals("Approves $SPENDER to spend 1 USDC.", review.summary.text())
         assertTrue(review.warnings.isEmpty())
     }
 

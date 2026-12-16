@@ -659,7 +659,10 @@ class SolanaReviewRowsTest {
             Triple(review(4, listOf(1, 3, 2, 0), byteArrayOf(13) + le64(1000L) + byteArrayOf(6)), "Delegate" to address(9), true),
             // SetAuthority (6): [account, current authority], authority type, flag 1 and the new authority. Flag 0 removes the authority.
             Triple(review(4, listOf(1, 0), byteArrayOf(6, 2, 1) + key(9)), "New Authority" to address(9), true),
-            Triple(review(4, listOf(1, 0), byteArrayOf(6, 3, 0)), "New Authority" to "None (the authority is removed for good)", false),
+            // Mint (0) and freeze (1) removal is permanent; a close authority (3) can be set again (#4083).
+            Triple(review(4, listOf(1, 0), byteArrayOf(6, 0, 0)), "New Authority" to "None (the authority is removed for good)", false),
+            Triple(review(4, listOf(1, 0), byteArrayOf(6, 1, 0)), "New Authority" to "None (the authority is removed for good)", false),
+            Triple(review(4, listOf(1, 0), byteArrayOf(6, 3, 0)), "New Authority" to "None (the authority is removed)", false),
             // CloseAccount (9): [account, destination, owner]. Burn (8): [account, mint, authority]. BurnChecked (15) adds decimals.
             Triple(review(4, listOf(1, 2, 0), byteArrayOf(9)), "Remaining SOL To" to address(9), false),
             Triple(review(4, listOf(1, 3, 0), byteArrayOf(8) + le64(5L)), "Token Burn" to "5 base units, decimals unknown", false),
@@ -706,7 +709,15 @@ class SolanaReviewRowsTest {
         for ((review, code) in cases) {
             val warnings = review.toReview().warnings
             assertTrue(warnings.none { it.code == "solana.hands-over-control" }, "$code: ${warnings.map { it.code }}")
-            assertEquals(null, warnings.single { it.code == code }.acknowledge, code)
+            val warning = warnings.single { it.code == code }
+            assertEquals(null, warning.acknowledge, code)
+            val (level, text) = if (code == "solana.zero-approval") {
+                Danger.INFO to "Approval of 0. It gives its delegate no amount to spend, and it takes the place of any earlier approval on the same token account."
+            } else {
+                Danger.CAUTION to "Authority removal. An authority change here names no new authority. It can be permanent: a removed mint or freeze " +
+                    "authority cannot be set again."
+            }
+            assertEquals(level to text, warning.level to warning.message, code)
         }
 
         val both = review(approveZero, listOf(1, 2, 0) to byteArrayOf(4) + le64(1L)).toReview().warnings.map { it.code }

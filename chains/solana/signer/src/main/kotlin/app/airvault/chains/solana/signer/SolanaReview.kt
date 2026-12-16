@@ -328,7 +328,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
         textRow("Change Authority", authorityTypeText(instruction.authorityType), Fields.authorityType),
         accountRow("Token Account", chain, instruction.account, Fields.account),
         instruction.newAuthority?.let { accountRow("New Authority", chain, it, Fields.newAuthority) }
-            ?: textRow("New Authority", "None (the authority is removed for good)", Fields.newAuthority),
+            ?: textRow("New Authority", removedAuthorityText(instruction.authorityType), Fields.newAuthority),
         accountRow("Current Authority", chain, instruction.currentAuthority, Fields.authority),
     )
     is SolanaInstruction.TokenCloseAccount -> listOf(
@@ -415,6 +415,10 @@ private fun nonceSetupRows(instruction: SolanaInstruction.CreateNonceAccount, ch
 /** The amount an approval lets the delegate spend. An unchecked approval names no mint, so its amount is in base units. */
 private fun approvalAmountText(approval: SolanaInstruction.TokenApprove, token: SolanaToken?): String =
     approval.decimals?.let { tokenAmountText(approval.amount, it, token) } ?: "${unsignedText(approval.amount)} base units, decimals unknown"
+
+/** A removed mint or freeze authority cannot be set again. A close authority can, and other types are not known to Lensly (#4083). */
+private fun removedAuthorityText(type: Int): String =
+    if (type == 0 || type == 1) "None (the authority is removed for good)" else "None (the authority is removed)"
 
 /** The authority an SPL Token SetAuthority changes. Token-2022 adds more types, which are shown by number. */
 private fun authorityTypeText(type: Int): String = when (type) {

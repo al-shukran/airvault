@@ -711,6 +711,30 @@ class SolanaRequestTest {
         assertTrue(unlisted.blocks.single().lines.none { it is SolanaLine.Value && it.key == "Token" })
     }
 
+    /** #4083: a sheet whose instructions only remove says so, with no warning that funds can move. An approval above 0 keeps that warning. */
+    @Test
+    fun aRemovalOnlyRequestIsNotWordedAsMovingFunds() {
+        val move = "This request can move funds from this account."
+        fun tokenSheet(accounts: List<Int>, data: ByteArray) =
+            sheetOf(message(listOf(key, ByteArray(32) { 0x11 }, other, Base58.decode(TOKEN_PROGRAM)), accounts, data))
+        fun approve(amount: Byte) = tokenSheet(listOf(1, 2, 0), byteArrayOf(4, amount, 0, 0, 0, 0, 0, 0, 0))
+
+        val zero = approve(0)
+        assertEquals(
+            listOf("Approval of 0. It gives its delegate no amount to spend, and it takes the place of any earlier approval on the same token account."),
+            zero.warnings,
+        )
+        assertEquals("Approval of 0", zero.blocks.single().title)
+
+        val removed = tokenSheet(listOf(1, 0), byteArrayOf(6, 3, 0))
+        assertFalse(move in removed.warnings, "${removed.warnings}")
+        assertTrue(removed.warnings.single().startsWith("Authority removal."), "${removed.warnings}")
+
+        val granted = approve(1)
+        assertEquals(move, granted.warnings.first())
+        assertEquals("Approve a Spender", granted.blocks.single().title)
+    }
+
     /** A TransferChecked of 2.5 of a 6-decimal [mint] from this account. */
     private fun tokenTransfer(mint: ByteArray) = message(
         keys = listOf(key, ByteArray(32) { 0x11 }, other, mint, Base58.decode(TOKEN_PROGRAM)),

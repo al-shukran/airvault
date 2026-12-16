@@ -46,7 +46,8 @@ class ApprovalReader(
     private val ownPendingWarning: (SiteTransaction) -> String?,
 ) {
     /**
-     * The approval in [request], or null when it holds none. Null also for a request that Lensly's checks refuse: the request's own kind decides
+     * The approval in [request], or null when it holds none. An amount of 0 holds none: it removes an approval, so the approval sheet's words would
+     * say the opposite (#4083). Null also for a request that Lensly's checks refuse: the request's own kind decides
      * what happens to those. A failed network read is thrown.
      */
     suspend fun read(request: SiteRequest.Signing, signer: ApprovalSigner): ApprovalDraft? = when (request) {
@@ -59,7 +60,7 @@ class ApprovalReader(
         val method = if (request is SiteRequest.SendTransaction) "eth_sendTransaction" else "eth_signTransaction"
         val call = SiteTransactionParams.parse(method, request.params, request.chainId)
             as? SiteTransactionParams.Call ?: return null
-        val approve = ApproveCall.of(call.to, call.value, call.data) ?: return null
+        val approve = ApproveCall.of(call.to, call.value, call.data)?.takeIf { it.amount.signum() != 0 } ?: return null
         val token = ApprovalToken.ofApprove(reads, signer.chain, approve.tokenContract, approve.amount) ?: return null
         val first = (prepare(signer, request.account, request.origin.shown, call) as? SiteTransactionResult.Ready)?.transaction ?: return null
         // Read once, here: an edited amount keeps the nonce, and the choice of an amount runs on the main thread, where no vault is read.
@@ -91,6 +92,7 @@ class ApprovalReader(
         val permit = (Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit ?: return null
         val approvalOf = permit.approval(ApprovalToken.ofPermit(reads, signer.chain, permit.tokenContract))
         val asked = approvalOf.asked
+        if (asked.signum() == 0) return null
 
         fun choiceOf(amount: BigInteger): ApprovalChoice? {
             val bytes = permit.documentFor(amount)

@@ -560,7 +560,7 @@ object SolanaRequestCheck {
         is SolanaInstruction.SystemTransfer -> listOf(instruction.to)
         is SolanaInstruction.TokenTransfer -> listOf(instruction.destination, instruction.authority)
         is SolanaInstruction.TokenTransferChecked -> listOf(instruction.destination, instruction.authority)
-        is SolanaInstruction.TokenApprove -> listOf(instruction.delegate)
+        is SolanaInstruction.TokenApprove -> if (instruction.amount == 0uL) emptyList() else listOf(instruction.delegate)
         is SolanaInstruction.TokenSetAuthority -> listOfNotNull(instruction.newAuthority)
         is SolanaInstruction.TokenCloseAccount -> listOf(instruction.destination)
         is SolanaInstruction.WithdrawNonce -> listOf(instruction.to)
