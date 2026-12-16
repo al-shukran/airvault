@@ -1,0 +1,1 @@
+Pasting a provider API key or a token contract address now only fills the field: the key is saved, and the address looked up, after Done is pressed or the field is left, and a pasted key shows its characters until then.

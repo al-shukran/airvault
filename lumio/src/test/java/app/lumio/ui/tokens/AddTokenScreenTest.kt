@@ -8,6 +8,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertTextContains
@@ -193,6 +195,9 @@ class AddTokenScreenTest {
         // The pasted groups are read without their spaces, and the field shows them in groups of four.
         assertEquals("0x6b175474e89094c44da98b954eedeac495271d0f", address)
         compose.onNodeWithTag("token-address").assertTextContains("0x6b17 5474 e890 94c4 4da9 8b95 4eed eac4 9527 1d0f")
+        // Nothing is looked up until the pasted address has been seen and Done is pressed (#4174).
+        assertEquals(0, looked)
+        compose.onNodeWithTag("token-address").assertIsFocused().performImeAction()
         assertEquals(1, looked)
         assertNull(added)
     }

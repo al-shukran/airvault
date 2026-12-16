@@ -23,11 +23,11 @@ class TypedAddressLookupTest {
     private fun lastDone(): Result<Token> = (states.last() as TypedAddressLookup.State.Done).result
 
     @Test
-    fun aPastedValidAddressTriggersExactlyOneLookupEvenWhenTheOwnerLeavesTheField() = runTest {
+    fun aTypedValidAddressTriggersExactlyOneLookupEvenWhenTheOwnerLeavesTheField() = runTest {
         val reads = mutableListOf<String>()
         val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         lookup.commit()
         advanceUntilIdle()
         lookup.commit()
@@ -35,6 +35,29 @@ class TypedAddressLookupTest {
 
         assertEquals(listOf(pepeAddress), reads)
         assertEquals(pepe, lastDone().getOrNull())
+    }
+
+    /** #4174: a pasted address waits for Done or the field to be left, also when it replaces another address. */
+    @Test
+    fun aPastedAddressIsLookedUpOnlyOnCommit() = runTest {
+        val reads = mutableListOf<String>()
+        val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
+
+        lookup.changed(pepeAddress)
+        advanceUntilIdle()
+        lookup.changed(usdcAddress)
+        advanceUntilIdle()
+        assertEquals(emptyList(), reads)
+
+        lookup.commit()
+        advanceUntilIdle()
+        assertEquals(listOf(usdcAddress), reads)
+    }
+
+    /** The text as typing leaves it: the last character arrives on its own. */
+    private fun TypedAddressLookup.typed(text: String) {
+        changed(text.dropLast(1))
+        changed(text)
     }
 
     @Test
@@ -58,11 +81,11 @@ class TypedAddressLookupTest {
             onState = { states += it },
         )
 
-        lookup.changed(usdcAddress)
+        lookup.typed(usdcAddress)
         advanceUntilIdle()
         assertEquals(listOf(usdcAddress), reads)
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         advanceUntilIdle()
 
         assertTrue(firstCancelled)
@@ -74,7 +97,7 @@ class TypedAddressLookupTest {
     fun aLookupThatDoesNotAnswerInTimeFailsAsUnreachable() = runTest {
         val lookup = TypedAddressLookup(this, read = { awaitCancellation() }, onState = { states += it })
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         advanceUntilIdle()
 
         val failure = lastDone().exceptionOrNull()
@@ -92,7 +115,7 @@ class TypedAddressLookupTest {
             onState = { states += it },
         )
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         advanceUntilIdle()
         lookup.commit()
         advanceUntilIdle()
@@ -106,16 +129,16 @@ class TypedAddressLookupTest {
         val reads = mutableListOf<String>()
         val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
 
-        lookup.changed("0x1234")
+        lookup.typed("0x1234")
         advanceUntilIdle()
         lookup.commit()
         assertEquals("Enter a contract address: 0x and 40 hex digits.", lastDone().exceptionOrNull()?.message)
 
-        lookup.changed("0x" + "g".repeat(40))
+        lookup.typed("0x" + "g".repeat(40))
         lookup.commit()
         assertEquals("Enter a contract address: 0x and 40 hex digits.", lastDone().exceptionOrNull()?.message)
 
-        lookup.changed("0x" + "0".repeat(40))
+        lookup.typed("0x" + "0".repeat(40))
         lookup.commit()
         assertEquals("That is the zero address, not a token contract.", lastDone().exceptionOrNull()?.message)
 
@@ -127,10 +150,10 @@ class TypedAddressLookupTest {
         val reads = mutableListOf<String>()
         val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         advanceUntilIdle()
         lookup.forget()
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         lookup.commit()
         advanceUntilIdle()
 
@@ -143,7 +166,7 @@ class TypedAddressLookupTest {
         val reads = mutableListOf<String>()
         val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
 
-        lookup.changed(pepeAddress)
+        lookup.typed(pepeAddress)
         advanceUntilIdle()
         lookup.commit()
         advanceUntilIdle()

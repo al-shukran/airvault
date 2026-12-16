@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -50,6 +52,7 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.ChainDots
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirField
+import app.lumio.ui.kit.insertedAtOnce
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
@@ -90,7 +93,7 @@ private val CHECK_GAP = 8.dp
  * use; null leaves them out. [keyed] is whether the provider takes a key, and [keyRequired] whether it cannot work without one. [savedTail] is the last
  * four characters of the saved key, or null when none is saved, so the key itself never shows again. [keyError] is the message for a key whose save
  * failed. [networks] are the names of the networks it serves, in catalogue order, and [networkIcons] their logos in the same order; the page words them
- * with [networkSummary]. A typed key is saved when the owner leaves its field or presses Done, and a pasted one at once; [onSaveKey] receives it. Its
+ * with [networkSummary]. A typed or pasted key is saved when the owner leaves its field or presses Done; [onSaveKey] receives it. Its
  * Remove action passes "". [onOpenWebsite] receives the address of the Website row. [backLabel] names the screen the back arrow returns to.
  */
 @Composable
@@ -312,21 +315,28 @@ private val BODY_14 = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 21.s
 private val FACT_VALUE = ClearAirType.rowTitle.copy(fontSize = 14.sp, lineHeight = 21.sp)
 
 /**
- * The key field, empty until a key is typed. The typed key is saved when the owner leaves the field or presses Done, and a key pasted with the
- * field's paste button is saved at once. The field keeps the key until the page replaces the field with the saved key, so a save that fails leaves
+ * The key field, empty until a key is typed. A typed or pasted key is saved when the owner leaves the field or presses Done, and a pasted one shows
+ * its characters until then. The field keeps the key until the page replaces the field with the saved key, so a save that fails leaves
  * the key in place with [error] under it.
  */
 @Composable
 internal fun ApiKeyEntry(required: Boolean, error: String?, onSave: (String) -> Unit) {
     var draft by remember { mutableStateOf("") }
+    // A pasted key shows its characters, so that it can be checked before it is saved.
+    var pasted by remember { mutableStateOf(false) }
+    val field = remember { FocusRequester() }
     val clipboard = LocalClipboardManager.current
     ClearAirField(
+        modifier = Modifier.focusRequester(field),
         label = if (required) "API Key (Required)" else "API Key (Optional)",
         value = draft,
-        onValueChange = { draft = it },
+        onValueChange = {
+            pasted = it.isNotEmpty() && (pasted || insertedAtOnce(draft, it))
+            draft = it
+        },
         placeholder = "Paste a key for higher limits",
         keyboard = KeyboardType.Password,
-        masked = true,
+        masked = !pasted,
         error = error,
         inputTag = "api-key",
         onCommit = {
@@ -340,7 +350,8 @@ internal fun ApiKeyEntry(required: Boolean, error: String?, onSave: (String) -> 
                 onClick = {
                     clipboard.getText()?.text?.trim()?.takeIf { it.isNotEmpty() }?.let { key ->
                         draft = key
-                        onSave(key)
+                        pasted = true
+                        field.requestFocus()
                     }
                 },
                 modifier = Modifier.testTag("api-key-paste"),

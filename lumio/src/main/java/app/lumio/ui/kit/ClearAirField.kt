@@ -200,6 +200,17 @@ fun ClearAirField(
     }
 }
 
+/**
+ * Whether the edit from [old] to [new] put in more than one character at once, as a paste from the field's menu does. Such text is not acted on
+ * until the owner has seen it in the field and pressed Done or left the field (#4174).
+ */
+internal fun insertedAtOnce(old: String, new: String): Boolean {
+    val shared = minOf(old.length, new.length)
+    val prefix = old.commonPrefixWith(new).length
+    val suffix = minOf(old.commonSuffixWith(new).length, shared - prefix)
+    return new.length - prefix - suffix > 1
+}
+
 /** The test tag of every [ClearAirKeyboardField], so a test can find the fields of a page. */
 const val KEYBOARD_FIELD_TAG = "keyboard-field"
 

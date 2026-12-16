@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
@@ -133,7 +134,7 @@ class ProviderPageTest {
     }
 
     @Test
-    fun aPastedKeyIsSavedTrimmedAtOnce() {
+    fun aPastedKeyShowsItsCharactersAndIsSavedOnlyOnDone() {
         show()
         compose.runOnIdle {
             val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
@@ -142,6 +143,8 @@ class ProviderPageTest {
 
         compose.onNodeWithTag("api-key-paste").performClick()
 
+        assertEquals(emptyList<String>(), saved)
+        compose.onNodeWithTag("api-key").assertTextContains("7f3a9c12").performImeAction()
         assertEquals(listOf("7f3a9c12"), saved)
     }
 
