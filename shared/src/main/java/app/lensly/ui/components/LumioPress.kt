@@ -3,6 +3,7 @@ package app.lensly.ui.components
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -15,6 +16,11 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -30,7 +36,8 @@ import app.lensly.ui.theme.LumenMotion
  * the touch-down, and both let go on the release, or when a scroll takes the touch. A long press calls [onLongClick] when it is set. Compose's
  * clickable waits about 40 ms inside a scrollable before it shows a press, so this modifier reads the touch itself and feeds the press to the ripple at
  * once. [shape] clips the ripple to the surface. [releaseSpring] brings the surface back to full size after a release. It is the only press feedback
- * of a tappable surface, and it gives the button role.
+ * of a tappable surface, and it gives the button role. The surface takes keyboard focus when enabled, and Enter, Space and the D-pad centre key
+ * run [onClick] as a tap does.
  */
 fun Modifier.lumioPress(
     scale: Float,
@@ -41,6 +48,8 @@ fun Modifier.lumioPress(
     releaseSpring: AnimationSpec<Float> = LumenMotion.spatialFast,
 ): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
+    // Focus has its own source, so a focused surface draws no press and no ripple.
+    val focus = remember { MutableInteractionSource() }
     val press = remember { Animatable(1f) }
     val reduced = LocalReducedMotion.current
     val currentOnClick by rememberUpdatedState(onClick)
@@ -53,12 +62,21 @@ fun Modifier.lumioPress(
         }
         .then(if (shape != null) Modifier.clip(shape) else Modifier)
         .indication(interaction, LocalIndication.current)
+        .focusable(enabled = enabled, interactionSource = focus)
+        .onKeyEvent { event ->
+            if (enabled && event.type == KeyEventType.KeyUp && event.key in ACTIVATE_KEYS) {
+                currentOnClick()
+                true
+            } else {
+                false
+            }
+        }
         .pointerInput(enabled, scale, reduced, hasLongClick, releaseSpring) {
             if (enabled) {
                 detectTapGestures(
                     onPress = { position ->
                         val pressed = PressInteraction.Press(position)
-                        press.snapTo(scale)
+                        if (!reduced) press.snapTo(scale)
                         interaction.emit(pressed)
                         val released = tryAwaitRelease()
                         interaction.emit(if (released) PressInteraction.Release(pressed) else PressInteraction.Cancel(pressed))
@@ -83,3 +101,5 @@ fun Modifier.lumioPress(
             }
         }
 }
+
+private val ACTIVATE_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)

@@ -25,7 +25,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -33,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -97,7 +101,11 @@ internal fun PendingSendPage(
         onLock = onLock,
         bottomAction = {
             if (view.outcome == PendingOutcome.LATE) {
-                ClearAirPrimaryButton(text = EvmPendingSend.COPY_TXID, onClick = copy.copy)
+                ClearAirPrimaryButton(
+                    text = if (copy.copied) "Copied ✓" else EvmPendingSend.COPY_TXID,
+                    onClick = copy.copy,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
                 Row(modifier = Modifier.fillMaxWidth().padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally)) {
                     if (onExplorer != null) ClearAirTextAction(text = EvmPendingSend.EXPLORER, onClick = { onExplorer(sendTxid) }, style = ClearAirType.button)
                     ClearAirTextAction(text = EvmPendingSend.CLOSE, onClick = onClose, style = ClearAirType.button)
@@ -323,7 +331,7 @@ internal fun AttemptsCard(attempts: List<PendingAttemptRow>, onExplorer: ((Strin
                             Text(text = "Sent ${attempt.sent} ·", style = ClearAirType.caption, color = palette.ink2)
                             Row(
                                 modifier = if (onExplorer != null) {
-                                    Modifier.clickable(role = Role.Button) { onExplorer(attempt.txid) }
+                                    Modifier.pressOutset(Modifier.clickable(role = Role.Button) { onExplorer(attempt.txid) }, vertical = 16.dp)
                                 } else {
                                     Modifier
                                 },

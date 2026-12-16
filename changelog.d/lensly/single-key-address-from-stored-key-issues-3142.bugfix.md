@@ -1,1 +1,0 @@
-A Single Key wallet stores the public key of its key, and Lensly shows and names its Ethereum account by the address it derives from that key. A stored text is never shown as the account's address, and a record whose key is not a public key makes the wallet unreadable.

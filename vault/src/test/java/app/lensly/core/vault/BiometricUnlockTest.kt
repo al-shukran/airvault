@@ -81,6 +81,39 @@ class BiometricUnlockTest {
         assertFalse(Files.readAllBytes(oldBlocks).contentEquals(blob), "the 1.1.0 file stays in its blocks")
     }
 
+    /** #3812: a locked device refuses the header key, which says nothing about the sealed key, so biometric unlock stays on. */
+    @Test
+    fun aLockedDeviceLeavesBiometricUnlockOn() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        val lockedKeys = object : VaultKeys by sharedKeys {
+            override fun headerMac(message: ByteArray): ByteArray = throw VaultDeviceLockedException()
+        }
+        val locked = Vault(layout, lockedKeys, clock, KDF)
+
+        assertEquals(BiometricOutcome.DeviceLocked, runBlocking { unlock.unlock(locked) })
+
+        assertTrue(layout.exists())
+        assertIs<BiometricOutcome.Unlocked>(runBlocking { unlock.unlock(vault) }).session.close()
+    }
+
+    /** #3812: the same for the slot key, which the promotion marker check uses before the sealed key is opened. */
+    @Test
+    fun aLockedDeviceAtTheMarkerCheckLeavesBiometricUnlockOn() {
+        val session = openApp()
+        assertTrue(runBlocking { unlock.enable(session) })
+        session.close()
+        val sealed = File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes()
+        val lockedKeys = object : VaultKeys by sharedKeys {
+            override fun slotMac(message: ByteArray): ByteArray = throw VaultDeviceLockedException()
+        }
+
+        assertEquals(BiometricOutcome.DeviceLocked, runBlocking { unlock.unlock(Vault(layout, lockedKeys, clock, KDF)) })
+
+        assertContentEquals(sealed, File(layout.root, BiometricUnlock.BLOB_FILE_NAME).readBytes())
+    }
+
     @Test
     fun enablingThenUnlockingOpensTheSameRealVaultAndThePasswordStillWorks() {
         val session = openApp()
@@ -812,6 +845,7 @@ class BiometricUnlockTest {
                     assertFalse(run.unlock.isOn(), "[${point.name}] biometric unlock is off")
                 }
                 BiometricOutcome.Declined -> fail("[${point.name}] the prompt passes, so the outcome is not Declined")
+                BiometricOutcome.DeviceLocked -> fail("[${point.name}] no key is refused")
             }
             assertTrue(run.biometric.opened.none { it.contentEquals(run.oldSealed) }, "[${point.name}] the key sealed before the promotion is never opened")
             assertEquals(failures, run.vault.failureCountForTesting(), "[${point.name}] no wrong try is counted")

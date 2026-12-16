@@ -9,6 +9,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.LocalReducedMotion
 
 private const val PRESSED_SCALE = 0.96f
 private const val PRESSED_ALPHA = 0.85f
@@ -23,14 +24,16 @@ fun Modifier.pressFeedback(interaction: InteractionSource, enabled: Boolean): Mo
     val pressed by interaction.collectIsPressedAsState()
     // Under LenslyClearTheme a press only shrinks the control, to the Clear Air press scale.
     val clear = LocalLenslyClearPalette.current != null
+    // Under reduced motion a press does not move the control: it dims instead, so the press still shows.
+    val reduced = LocalReducedMotion.current
     val scale by animateFloatAsState(
-        targetValue = if (pressed) (if (clear) ClearAirMotion.PRESS_SCALE else PRESSED_SCALE) else 1f,
+        targetValue = if (pressed && !reduced) (if (clear) ClearAirMotion.PRESS_SCALE else PRESSED_SCALE) else 1f,
         label = "press-scale",
     )
     val alpha by animateFloatAsState(
         targetValue = when {
             !enabled -> DISABLED_ALPHA
-            pressed && !clear -> PRESSED_ALPHA
+            pressed && (!clear || reduced) -> PRESSED_ALPHA
             else -> 1f
         },
         label = "press-alpha",

@@ -1,1 +1,0 @@
-A Universal Router Uniswap v3 swap of 0, or of an amount too large for the pool, is now shown as raw input with a warning. A Uniswap v3 swap of a set input amount now says "Swap up to" that amount, because the pool may take less.

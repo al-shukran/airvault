@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -31,6 +32,7 @@ import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.navigation.UnlockUi
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -71,7 +73,7 @@ fun LumioUnlockScreen(state: UnlockUi) {
             }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = LumioGutter)) {
                 ClearAirEyebrow(text = "App Password", top = 0.dp)
-                Text(text = "Unlock Lumio", style = ClearAirType.titleXL, color = palette.ink)
+                Text(text = "Unlock Lumio", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
 
                 Spacer(Modifier.weight(1f))
 
@@ -82,6 +84,7 @@ fun LumioUnlockScreen(state: UnlockUi) {
                     focused = focused && !state.busy,
                     placeholder = "Type your password",
                 )
+                RefusalAnnouncement(state.refused)
                 Spacer(Modifier.height(ClearAirSpacing.sm))
                 GateStatus(state)
 

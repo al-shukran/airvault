@@ -69,7 +69,7 @@ import kotlin.test.assertTrue
 
 /**
  * The Solana send against the shapes the endpoint gives. The keys come from the public BIP39 test phrase, and the signatures are the ones Lensly
- * would make, with the same derivation, so the checks run on real bytes. Lumio holds no key: the tests sign only to play Lensly's part. No test reaches
+ * would make, with the same derivation, so the checks run on real bytes. Lumio holds no wallet key: the tests sign only to play Lensly's part. No test reaches
  * a network, and waits are recorded rather than slept.
  */
 

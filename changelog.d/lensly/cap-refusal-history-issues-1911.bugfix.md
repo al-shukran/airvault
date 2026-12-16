@@ -1,1 +1,0 @@
-Lensly no longer fills a wallet's history with the same refused request. A request that is refused again is not recorded twice, and a wallet keeps its 50 newest refusals; signed and cancelled records are kept as before.

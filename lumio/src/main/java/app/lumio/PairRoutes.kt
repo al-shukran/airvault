@@ -16,6 +16,8 @@ import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.vaultGate
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
 import app.lensly.core.vault.VaultSession
 import app.lumio.data.config.FinishItem
 import app.lumio.data.config.FinishSetupStore
@@ -226,7 +228,11 @@ internal fun PairReviewRoute(
             changes = onVault(PairChanges(null, PairBookDiff.diff(emptyList(), pairing.addressBook))) { pairChangesOf(session, pairing) }
         }
     }
-    if (session == null || pairing == null) {
+    if (session == null) {
+        LaunchedEffect(Unit) { navController.openHidden(GateRoutes.GATE) }
+        return
+    }
+    if (pairing == null) {
         LaunchedEffect(Unit) { navController.backToAccounts() }
         return
     }
@@ -336,7 +342,7 @@ internal fun FirstSyncRoute(navController: NavHostController, gate: VaultGate, w
     // The system back stays on this step, so only Continue leaves the onboarding.
     BackHandler {}
     if (session == null) {
-        LaunchedEffect(Unit) { navController.backToAccounts() }
+        LaunchedEffect(Unit) { navController.openHidden(GateRoutes.GATE) }
         return
     }
     // Each visit reads the wallet again. The vault may have lost it while the owner was away, and a wallet

@@ -76,7 +76,10 @@ data class OffChainDomain(
     val title: String get() = "Off-Chain Signature for $label"
 
     /** True when a message with [primaryType] carries a hash of the action and not the action. */
-    fun hashesAction(primaryType: String): Boolean = primaryType in hashedActionTypes
+    fun hashesAction(primaryType: String): Boolean = hashedActionTypes.any { sameTypeName(it, primaryType) }
+
+    /** True when the product of this domain signs [primaryType] on it, whether or not a namespace prefix is on the name. */
+    fun signs(primaryType: String): Boolean = primaryTypes.any { sameTypeName(it, primaryType) }
 
     /**
      * The Hyperliquid network that [message] is for, from its `source` ("a" or "b", the phantom agent of an L1 action) or its `hyperliquidChain`
@@ -95,13 +98,21 @@ data class OffChainDomain(
 
     /** True when a message with [primaryType] and [message] lets another key act for the account. */
     fun isAgentApproval(primaryType: String, message: TypedValue.StructValue): Boolean {
-        if (primaryType != agentApprovalType) return false
+        if (agentApprovalType == null || !sameTypeName(agentApprovalType, primaryType)) return false
         val keys = nonApprovalMsgKeys ?: return true
         // A msg that is absent or not text, or not the documented form, counts as the approval: the check fails closed.
         val text = (message.fields["msg"] as? TypedValue.TextValue)?.value ?: return true
         return msgKeysOf(text) != keys
     }
 }
+
+/**
+ * True when the type [name] of a message is the registered type [registered]: the same name, or a name with a namespace prefix ("Ns:Type") whose
+ * bare name after the last colon is the registered bare name. Every check that a registry entry keys by type name compares through this, so a
+ * prefix hides no type. A name without a colon is compared as it is.
+ */
+fun sameTypeName(registered: String, name: String): Boolean =
+    registered == name || (':' in name && registered.substringAfterLast(':') == name.substringAfterLast(':'))
 
 /** The two environments of Hyperliquid. Only the mainnet holds real funds. */
 enum class HyperliquidNetwork(val label: String) { MAINNET("Hyperliquid Mainnet"), TESTNET("Hyperliquid Testnet") }
@@ -125,7 +136,7 @@ private val MSG_KEY = Regex("[A-Za-z][A-Za-z0-9]*")
 val OFF_CHAIN_DOMAINS: List<OffChainDomain> = listOf(
     // Hyperliquid L1 action, the phantom agent of source "a" or "b", primary type Agent. hyperliquid-python-sdk,
     // hyperliquid/utils/signing.py, l1_payload.
-    OffChainDomain("Exchange", "1", 1337, ZERO_ADDRESS, "Hyperliquid", setOf("Agent"), hashedActionTypes = setOf("Agent")),
+    OffChainDomain("Exchange", "1", 1337, ZERO_ADDRESS, "Hyperliquid", setOf("Agent"), hashedActionTypes = setOf("Agent"), warnsOtherTypes = true),
     // Hyperliquid user-signed actions. signing.py, user_signed_payload. The domain chain is the signatureChainId of the action: the SDK sets
     // 0x66eee (421614), and Hyperliquid's own app signs at the chain of the connected wallet, Arbitrum One (42161). No other chain is labelled.
 ) + HYPERLIQUID_USER_SIGNED_CHAINS.map { chainId ->
@@ -150,7 +161,7 @@ val OFF_CHAIN_DOMAINS: List<OffChainDomain> = listOf(
         warnsOtherTypes = true,
     ),
     // AsterDex master-account signature, such as sub-account creation. The same doc, "Supported Signing Algorithms" (chainId=1666).
-    OffChainDomain("AsterSignTransaction", "1", 1666, ZERO_ADDRESS, "AsterDex", setOf("Message")),
+    OffChainDomain("AsterSignTransaction", "1", 1666, ZERO_ADDRESS, "AsterDex", setOf("Message"), warnsOtherTypes = true),
 )
 
 /**
@@ -171,4 +182,4 @@ fun offChainDomainOf(domain: TypedValue.StructValue): OffChainDomain? {
 
 /** The label of a message with [primaryType] on [domain]: the domain must be labelled, and its product must sign that primary type on it. */
 fun offChainLabelOf(domain: TypedValue.StructValue, primaryType: String): OffChainDomain? =
-    offChainDomainOf(domain)?.takeIf { primaryType in it.primaryTypes }
+    offChainDomainOf(domain)?.takeIf { it.signs(primaryType) }

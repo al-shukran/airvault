@@ -45,12 +45,10 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.lumioPress
 import app.lensly.ui.theme.ClearAirMotion
@@ -80,6 +78,9 @@ import app.lumio.ui.home.letterOf
 import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
 import app.lumio.ui.kit.ClearAirAmount
+import app.lumio.ui.kit.ClearAirIncomplete
+import app.lumio.ui.kit.INCOMPLETE
+import app.lumio.ui.kit.IncompleteStyle
 import app.lumio.ui.kit.ClearAirChangeLine
 import app.lumio.ui.kit.ClearAirChoiceSheet
 import app.lumio.ui.kit.ClearAirEyebrow
@@ -100,11 +101,11 @@ import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LocalValueStacked
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.RowStack
-import app.lumio.ui.kit.TESTNET_HATCH_HEIGHT
 import app.lumio.ui.kit.ValueLayout
 import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.designedHeight
 import app.lumio.ui.kit.inLineBox
+import app.lumio.ui.kit.testnetHatchHeight
 import app.lumio.ui.kit.valueWidthPx
 import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.transactions.ActivityRowItem
@@ -188,6 +189,10 @@ fun PortfolioScreen(
                                     modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
                                 )
                             }
+                        }
+                        // One mark for the total, its change and the allocation, counted from every holding, so a hidden row leaves it on screen (#3791).
+                        if (total.incomplete) {
+                            Block(CHANGE_LINE) { ClearAirIncomplete(Modifier.padding(horizontal = ClearAirSpacing.gutter)) }
                         }
                         AllocationLine(slices = PortfolioView.allocation(holdings), legend = !sheetOpen)
                         Gap(SENTENCE_TOP)
@@ -330,7 +335,7 @@ private fun EmptyBalances(walletName: String, testnet: Boolean, showBalance: Boo
         )
         otherSide?.let {
             Gap(CARD_TOP)
-            Block(CARD_BORDER * 2 + (if (it.testnet) TESTNET_HATCH_HEIGHT else 0.dp) + CARD_ROW) { OtherSideCard(other = it, shown = showBalance) }
+            Block(CARD_BORDER * 2 + (if (it.testnet) testnetHatchHeight() else 0.dp) + CARD_ROW) { OtherSideCard(other = it, shown = showBalance) }
         }
         onReceive?.let { receive ->
             Gap(ClearAirSpacing.lg)
@@ -371,6 +376,7 @@ private fun OtherSideCard(other: OtherSide, shown: Boolean) {
             Spacer(Modifier.width(ClearAirSpacing.sm))
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = "${Masking.amount(other.amount, hidden = !shown)} on $side", style = ClearAirType.rowTitle.inLineBox(), color = palette.ink)
+                if (other.incomplete) ClearAirIncomplete()
                 Text(text = "${other.network} · tap to switch sides", style = ROW_DESCRIPTION.inLineBox(), color = palette.ink2)
             }
             Spacer(Modifier.width(ClearAirSpacing.sm))
@@ -402,9 +408,17 @@ private fun polyline(unit: Float, vararg xy: Float, closed: Boolean = false): Pa
 
 /**
  * The other side of the Portfolio, when it holds funds: its [amount], such as "12.5 MON", its [network], such as "Monad Testnet", whether it is [testnet],
- * its coin's logo ([icon]), and [onSwitch], which moves the page to that side. An empty Portfolio shows it under its words.
+ * its coin's logo ([icon]), and [onSwitch], which moves the page to that side. [incomplete] when [amount] is a Bitcoin total that may be less than the
+ * coins held. An empty Portfolio shows it under its words.
  */
-data class OtherSide(val amount: String, val network: String, val testnet: Boolean, val icon: AssetIconSpec, val onSwitch: () -> Unit)
+data class OtherSide(
+    val amount: String,
+    val network: String,
+    val testnet: Boolean,
+    val icon: AssetIconSpec,
+    val onSwitch: () -> Unit,
+    val incomplete: Boolean = false,
+)
 
 /**
  * The allocation line: the three largest coins and the rest, each a rounded segment in ink at its own strength with a gap between them, and under it a
@@ -547,30 +561,33 @@ private fun chainRows(
     familyIcon: (ChainFamily) -> AssetIconSpec,
     pick: (PortfolioFilter) -> Unit,
 ): List<ChoiceRow> {
-    val total = PortfolioView.total(holdings).usd
+    val all = PortfolioView.total(holdings)
+    val total = all.usd
     val families = holdings.groupBy { it.family }
-        .map { (family, items) -> family to items.mapNotNull { it.usd }.takeIf { it.isNotEmpty() }?.sum() }
+        .map { (family, items) -> Triple(family, items.mapNotNull { it.usd }.takeIf { it.isNotEmpty() }?.sum(), items) }
         .sortedByDescending { it.second ?: 0.0 }
-    val all = ChoiceRow(
+    val allChains = ChoiceRow(
         title = "All Chains",
         detail = "Grouped by asset",
         trailing = total?.let { Masking.amount(fiat.amount(it), hidden = !shown) },
+        trailingNote = INCOMPLETE.takeIf { all.incomplete && total != null },
         selected = filter.chain == null,
         onPick = { pick(filter.copy(chain = null)) },
         leading = { ClearAirGlyphDisc(glyph = ClearAirGlyph.EXPLORE, size = COMPASS) },
     )
-    val each = families.map { (family, usd) ->
+    val each = families.map { (family, usd, items) ->
         val count = accounts[family] ?: 0
         ChoiceRow(
             title = family.label,
             detail = if (family == ChainFamily.EVM) "Ethereum and its L2s" else "$count ${if (count == 1) "account" else "accounts"}",
             trailing = usd?.let { Masking.amount(fiat.amount(it), hidden = !shown) },
+            trailingNote = INCOMPLETE.takeIf { usd != null && items.any { it.incomplete } },
             selected = filter.chain == family,
             onPick = { pick(filter.copy(chain = family)) },
             leading = { AssetDisc(familyIcon(family)) },
         )
     }
-    return listOf(all) + each
+    return listOf(allChains) + each
 }
 
 /** The grouping choices. Grouping needs all chains, so it is disabled for one chain, and the disabled row says why. */
@@ -658,12 +675,8 @@ private val LEGEND_SWATCH_GAP = 5.dp
 private val LEGEND_GAP = 12.dp
 private val LEGEND = ClearAirType.rowValue.copy(fontSize = 11.5.sp, lineHeight = 15.sp, letterSpacing = 0.sp).inLineBox()
 
-/** The word the wallet's account row shows under a Bitcoin balance whose scan failed part way. */
-private const val INCOMPLETE = "Incomplete"
-
 /** A row's change: JetBrains Mono Regular 12 sp, a little tight, in the secondary colour. */
-
-private val ROW_CHANGE = ClearAirType.time.copy(fontWeight = FontWeight.Normal, letterSpacing = (-0.02).em).inLineBox()
+private val ROW_CHANGE = IncompleteStyle
 
 /** The empty side: the slab under the top bar, the title and the words under it, and the card of the other side. */
 private val SLAB_TOP = 56.dp

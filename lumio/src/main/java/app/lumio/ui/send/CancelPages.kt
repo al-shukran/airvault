@@ -29,6 +29,7 @@ import app.airvault.core.model.AddressGroups
 import app.lensly.app.isolated
 import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.groupAddress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -577,7 +578,7 @@ internal fun CancelReviewPage(
                     text = EvmCancelCopy.CHANGE_FEE,
                     style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
                     color = palette.ink,
-                    modifier = Modifier.padding(top = 4.dp).clickable(role = Role.Button, onClick = change),
+                    modifier = Modifier.padding(top = 4.dp).pressOutset(Modifier.clickable(role = Role.Button, onClick = change), vertical = 15.dp),
                 )
             }
             refusal?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }

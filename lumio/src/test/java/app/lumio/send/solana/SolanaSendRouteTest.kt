@@ -1,5 +1,8 @@
 package app.lumio.send.solana
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,13 +16,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
+import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.wallet.SolanaWallet
-import app.lensly.core.solana.SolanaTokenAccounts
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.testVaultGate
+import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.solana.SolanaPriorityFee
+import app.lensly.core.solana.SolanaTokenAccounts
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -30,17 +37,11 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
-import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
-import androidx.test.core.app.ApplicationProvider
 import app.lumio.LumioVault
-import app.lumio.data.db.LumioDatabase
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
+import app.lumio.chains.ChainHoldings
 import app.lumio.data.config.ProviderConfig
 import app.lumio.data.config.ProviderConfigStore
-import app.lumio.chains.ChainHoldings
+import app.lumio.data.db.LumioDatabase
 import app.lumio.data.net.Networks
 import app.lumio.data.provider.solana.CustomSolanaRpc
 import app.lumio.network.NetworkMode
@@ -48,6 +49,7 @@ import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
+import app.lumio.shownRequest
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.io.File
@@ -59,9 +61,11 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -76,6 +80,10 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The setup request on screen is the request that Lensly signs, for as long as it is shown. A rebuild on a timer would replace it with a request that has
@@ -394,6 +402,47 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText(SAME_SENTENCE).fetchSemanticsNodes().size)
     }
 
+    /** #3810: the review names the cancel the request carries, with the most its fee can be: the base fee and the Priority Fee, which a cancel always has on. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        openSendReview(signsCancel = true)
+
+        val fee = SOLANA_FEE_LAMPORTS + SolanaCancel.priorityFee(SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT)
+        val row = "up to ${SolanaSendInput.format(BigInteger.valueOf(fee))} SOL"
+        assertEquals(1, compose.onAllNodesWithText(row, substring = true).fetchSemanticsNodes().size, "The review does not show the cancel.")
+        assertEquals(1, compose.onAllNodesWithText("Also signed: a cancel back to this wallet's own address").fetchSemanticsNodes().size)
+
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(compose.shownRequest())).request
+        val cancel = assertNotNull(request.cancelSignData, "The request carries no cancel.")
+        // The message of the cancel in the nonce the server holds, with the Priority Fee on, whose fee the row states.
+        assertContentEquals(SolanaNonce.cancelMessage(checkNotNull(nonceAuthority), ByteArray(32) { 4 }, priority = true), cancel)
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        openSendReview(signsCancel = false)
+
+        assertEquals(0, compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().size)
+    }
+
+    private fun openSendReview(signsCancel: Boolean) {
+        val wallet = openVaultWithSolanaWallet(signsCancel = signsCancel)
+        nonceAuthority = wallet.key
+        goOnline()
+        showSend(wallet, startKey = SolanaAssets.SOL_KEY)
+        typeIntoFirstField(RECIPIENT)
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("5 SOL available").fetchSemanticsNodes().isNotEmpty() }
+        typeIntoFirstField("0.1")
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Show to Lensly").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     private fun maxText(balance: Long): String = SolanaSendInput.format(BigInteger.valueOf(checkNotNull(SolanaSend.maxLamports(BigInteger.valueOf(balance)))))
 
     private fun showSend(wallet: OpenWallet, startKey: String) = compose.setContent {
@@ -430,7 +479,7 @@ class SolanaSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId, val key: ByteArray)
 
     /** A vault with one paired wallet that has a Solana account, and the Solana devnet reads sent to the local server. */
-    private fun openVaultWithSolanaWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
+    private fun openVaultWithSolanaWallet(attached: Boolean = true, bookUnread: Boolean = false, signsCancel: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -438,7 +487,7 @@ class SolanaSendRouteTest {
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.solanaAccount(0, "Solana 0")))
-            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            PairedWallets.save(session, roundTrip(payload).copy(signsCancel = signsCancel), nowMs = 100L)
             // A books record that does not parse: its version byte is one no Lumio writes.
             if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = PairedWallets.list(session).single()

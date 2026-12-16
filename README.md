@@ -5,7 +5,7 @@
 
 # AirVault: Free Open-Source Air-Gapped Crypto Wallet for Android
 
-**Turn a spare Android phone into an offline cold wallet. Sign by QR code. Keep your keys off the internet.**
+**Turn a spare Android phone into an offline cold wallet. Sign by QR code. Keep your wallet keys off the internet.**
 
 [Website](https://alshukran.com/products/airvault) · [Documentation](https://alshukran.com/docs/airvault/) · [Download](https://github.com/al-shukran/airvault/releases) · [Security](SECURITY.md)
 
@@ -14,14 +14,16 @@
 [![Android](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](https://github.com/al-shukran/airvault/releases)
 [![Kotlin](https://img.shields.io/badge/language-Kotlin-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org)
 
-AirVault keeps your private keys on a spare Android phone that never goes online, so remote attacks over the internet cannot reach them. A companion app on your everyday phone prepares and broadcasts transactions, and the two apps talk only through QR codes. It supports Bitcoin, Ethereum and other EVM networks, Solana and Algorand, and works as a QR hardware wallet for MetaMask and Rabby. It is free and open source under Apache-2.0.
+AirVault keeps your wallet keys on a spare Android phone that never goes online, so remote attacks over the internet cannot reach them. A companion app on your everyday phone prepares and broadcasts transactions, and the two apps talk only through QR codes. It supports Bitcoin, Ethereum and other EVM networks, Solana and Algorand, and works as a QR hardware wallet for MetaMask and Rabby. It is free and open source under Apache-2.0.
 
 > **AirVault has no token and will never ask for your recovery phrase.**
 > Read the [full scam warning](#scam-warning) before you act on any message about AirVault.
 
+<img src="docs/brand/readme-signing-round-trip.gif" alt="How AirVault signs a transaction: Lumio, on your everyday phone, shows a QR code. Lensly, on a phone that never goes online, scans it, and you check and sign there. Lensly shows the signature as a QR code, and Lumio scans and broadcasts it." width="640">
+
 ## Why AirVault
 
-- **Your keys never touch the internet.** Lensly requests no network permission, and the release build fails if its APK requests one.
+- **Your wallet keys never touch the internet.** Lensly requests no network permission, and the release build fails if its APK requests one.
 - **Free and open source.** Use a phone you already own. The code is Apache-2.0 licensed.
 - **One vault, many chains.** Bitcoin, Ethereum and other EVM networks, Solana and Algorand each have a chain app.
 - **Works with the tools you use.** Pair it with MetaMask or Rabby, and move wallets to or from a Ledger with a 24-word recovery phrase.
@@ -31,7 +33,7 @@ AirVault keeps your private keys on a spare Android phone that never goes online
 AirVault is two Android apps built from one code base.
 
 - **Lensly** is the offline vault and signer. It holds the seed, parses requests, shows the review, and signs. It runs on a phone that never connects to a network.
-- **Lumio** is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them. It never sees a private key.
+- **Lumio** is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them. It never sees a wallet key: the seed phrase, or the private key of one of the wallet's accounts.
 
 Each signature makes a round trip of QR codes:
 
@@ -100,13 +102,23 @@ For most people, a hardware wallet is safer and simpler. AirVault is a poor fit 
 
 > Anyone who contacts you on behalf of AirVault, Lensly, Lumio or [alshukran.com](https://alshukran.com) is a scammer, 100%. This is especially true for anyone who asks for a seed phrase or recovery phrase, a private key, a password, or any kind of payment. Never share these with anyone.
 
+## Lumio's Marketplace
+
+Lumio's Explore page opens trading, swap, lending and staking sites in a browser inside Lumio. A site is listed only after it passed Lumio's automated tests. The tests use requests written for them, not the live site, and send nothing to a network.
+
+- Except for what an allowed trading key signs, a payment or message that you approve is signed on Lensly. Lumio shows the request that it can read and passes it to Lensly.
+- A listed trading site that you allow may keep a limited trading key in Lumio's browser. That key can trade for your account without Lensly, and those trades can lose your funds. Lumio does not allow a trading key for a site that is not in its list.
+- Opening Explore sends every account address to Hyperliquid and Lighter, so that Lumio can read your positions there.
+- A listing is not a safety check. It says that a site passed Lumio's test, not that the site is safe.
+- Ethereum and Solana sites are reached through a browser inside Lumio, which gives each site a wallet provider.
+
 ## The Names
 
 AirVault is the air gap plus a vault. It is the project and system name, and it is never an app on the phone.
 
-Lensly is the AirVault vault. It sees the outside world only through a lens, by scanning QR codes, and never through a network. It holds the keys and signs.
+Lensly is the AirVault vault. It sees the outside world only through a lens, by scanning QR codes, and never through a network. It holds the wallet keys and signs.
 
-Lumio comes from *lumen*, the Latin word for light. It is the online side of AirVault. It shows accounts and balances, and it carries signed results out to the network. It never sees a private key.
+Lumio comes from *lumen*, the Latin word for light. It is the online side of AirVault. It shows accounts and balances, and it carries signed results out to the network. It never sees a wallet key.
 
 ## Documentation
 

@@ -74,7 +74,7 @@ class ProxyPolicyScreenTest {
                 var selected by remember { mutableStateOf<ProxyPolicy?>(null) }
                 ProxyPolicyScreen(
                     step = ProxyPolicyStep.Choose,
-                    saved = ProxyPolicy.DEFAULT,
+                    saved = ProxyPolicy.BIND_TO_IMPLEMENTATION,
                     selected = selected,
                     passwordLength = 0,
                     onSelect = { selected = it },

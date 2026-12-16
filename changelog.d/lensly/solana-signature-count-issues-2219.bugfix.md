@@ -1,1 +1,0 @@
-The Solana review no longer treats the Base Fee row as the row of the transaction's required-signature count. The count is left out under a stated reason: the count of required signers is the number of signer addresses the review shows.

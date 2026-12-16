@@ -131,6 +131,7 @@ import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.DroppedSend
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
+import app.lumio.ui.send.alsoSignedRow
 import app.lumio.ui.send.rememberSendOffline
 import app.lumio.wallets.WalletAccounts
 import com.sparrowwallet.hummingbird.UR
@@ -282,7 +283,7 @@ private const val COIN_NOT_OFFERED = "This asset cannot be sent from here."
  * and the transaction that is sent, whose status is read from the pool after it. The account is fixed by the caller, and the network is the side the
  * owner chose. The coins are ALGO and the assets the account holds, and the send starts on the coin with the key [startKey]: it holds the recipient page
  * until that coin is offered, so it never starts on another coin. With [optInAssetId] the route opens the opt-in of that asset instead: its review
- * comes first, and the signing and the sending are the same. Lumio holds no key. The network is read through [readScheduler] when it is given (tests
+ * comes first, and the signing and the sending are the same. Lumio holds no wallet key. The network is read through [readScheduler] when it is given (tests
  * pass one on a local server), else through the app's scheduler of the session, and [newRequestId] makes the ID of each sign request.
  *
  * The Amount page's Network Fee row opens the Lease sheet (Decision 2026-12-10, #2797 OPEN-3) while a send of the account holds a lease it can take.
@@ -638,11 +639,8 @@ internal fun AlgorandSendRoute(
         }
     }
 
-    fun confirm(plan: AlgorandSendPlan) {
+    fun confirm(plan: AlgorandSendPlan, cancel: AlgorandPaymentPlan?) {
         val requestId = newRequestId()
-        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. It is
-        // planned from the read the send's plan used.
-        val cancel = algorandRequestCancel(plan, loaded, wallet.signsCancel, replaces = plan.sendId == slotSendId)
         runCatching { AlgorandSend.requestParts(plan, requestId, cancel) }
             .onSuccess { parts ->
                 notice = null
@@ -784,6 +782,13 @@ internal fun AlgorandSendRoute(
     }
 
     val backLabel = navController.backLabel()
+    // The cancel the request carries, only when the paired Lensly announced that it signs one (#2806), planned from the read the send's plan used.
+    // The review's row and the request take this one object (#3810).
+    val reviewed = (step as? AlgorandSendStep.Review)?.plan
+    val shownCancel = remember(reviewed, loaded, wallet.signsCancel, slotSendId) {
+        reviewed?.let { algorandRequestCancel(it, loaded, wallet.signsCancel, replaces = replaceSendId != null || it.sendId == slotSendId) }
+    }
+    val alsoSigned = shownCancel?.let { alsoSignedRow(AlgorandFormat.amount(it.fee)) }
     when (val current = step) {
         AlgorandSendStep.Reading -> SendReadingPage(
             title = "Opt In to Asset",
@@ -1013,7 +1018,7 @@ internal fun AlgorandSendRoute(
                     warnings = firstTime + lookalikeWarnings(notes),
                     confirms = listOfNotNull(bookRow, feeRow),
                     canShow = canShow,
-                    onShow = { if (canShow) confirm(current.plan) },
+                    onShow = { if (canShow) confirm(current.plan, shownCancel) },
                     onExplorer = { txid -> openExplorer(AlgorandSend.explorerUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,
@@ -1061,10 +1066,10 @@ internal fun AlgorandSendRoute(
                     notice = null
                     if (!optIn) step = AlgorandSendStep.Amount
                     leaseSheet = true
-                },
+                } + listOfNotNull(alsoSigned),
                 warnings = lookalikeWarnings(notes),
                 notice = notice,
-                onShow = { if (canShow) confirm(current.plan) },
+                onShow = { if (canShow) confirm(current.plan, shownCancel) },
                 onEdit = { backToStart() },
                 confirms = listOfNotNull(bookRow, feeRow),
                 canShow = canShow,

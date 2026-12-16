@@ -8,6 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -187,6 +193,28 @@ class EthereumAccountsScreenTest {
 
         compose.onNodeWithText("Export").performClick()
         assertEquals(listOf(1, 3, 4), route.exported)
+    }
+
+    @Test
+    fun aSelectedAccountRowReportsItsCheckedStateAndTheCountIsLive() {
+        val route = Route(accounts = 3)
+        compose.setContent {
+            LumenTheme {
+                Ethereum(route, rememberLazyListState())
+            }
+        }
+
+        compose.onNodeWithContentDescription("App options").performClick()
+        compose.onNodeWithText("Select Accounts").performClick()
+        compose.onNodeWithText(groupAddress(addressAt(1))).performClick()
+
+        val checked = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox) and
+            SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On)
+        val unchecked = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox) and
+            SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off)
+        compose.onAllNodes(checked).assertCountEquals(1)
+        compose.onAllNodes(unchecked).assertCountEquals(2)
+        compose.onNodeWithText("1 SELECTED").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test

@@ -1,0 +1,1 @@
+Lumio honours the system Remove animations setting on its button presses and the in-app keyboard. A screen reader hears one label for a multi-part QR code instead of a new one for each part; the code keeps cycling its parts.

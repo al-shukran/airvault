@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -93,18 +95,36 @@ import app.lumio.ui.kit.spacedLikeCss
 import app.lumio.ui.kit.splitAmount
 import app.lumio.ui.kit.keepNumbersWithWords
 import app.lumio.ui.kit.lineWidth
+import app.lumio.ui.kit.ClearAirIncomplete
+import app.lumio.ui.kit.INCOMPLETE
+import app.lumio.ui.kit.IncompleteStyle
 
 /**
  * A coin's holdings across the wallet: the amount, the accounts and chains it sits on, the logo of each chain in the order the holdings list gives them,
- * and its value in dollars when a price is read.
+ * and its value in dollars when a price is read. [incomplete] when the amount includes a Bitcoin total that may be less than the coins held.
  */
-internal data class CoinHeld(val amount: String, val summary: String, val value: String?, val chainIcons: List<AssetIconSpec> = emptyList())
+internal data class CoinHeld(
+    val amount: String,
+    val summary: String,
+    val value: String?,
+    val chainIcons: List<AssetIconSpec> = emptyList(),
+    val incomplete: Boolean = false,
+)
 
 /** A price's change over the chart's window: its text, and whether it rose. */
 internal data class PriceChange(val text: String, val rising: Boolean)
 
 /** An account that the Send and Receive pickers offer: its [title], [detail] and [address], what it holds in [trailing], and what each action opens. A null [onSend] is an account that cannot send the coin. */
-internal class CoinAccount(val title: String, val detail: String, val address: String, val trailing: String?, val onSend: (() -> Unit)?, val onReceive: () -> Unit)
+internal class CoinAccount(
+    val title: String,
+    val detail: String,
+    val address: String,
+    val trailing: String?,
+    val onSend: (() -> Unit)?,
+    val onReceive: () -> Unit,
+    /** A line under [trailing], such as [INCOMPLETE] under a balance that may be less than the coins held. */
+    val trailingNote: String? = null,
+)
 
 /** The picker that the Send or the Receive action opened. */
 private enum class CoinPicker { SEND, RECEIVE }
@@ -252,6 +272,7 @@ internal fun AssetPage(
                                 detail = account.detail,
                                 address = account.address,
                                 trailing = account.trailing,
+                                trailingNote = account.trailingNote,
                                 onPick = { picker = null; account.onSend?.invoke() },
                             )
                         },
@@ -271,6 +292,7 @@ internal fun AssetPage(
                                 detail = account.detail,
                                 address = account.address,
                                 trailing = account.trailing,
+                                trailingNote = account.trailingNote,
                                 onPick = { picker = null; account.onReceive() },
                             )
                         },
@@ -413,11 +435,16 @@ private fun HeldRow(coin: CoinHeld, icon: @Composable (Dp) -> Unit, onClick: () 
                 if (fit.stacked) {
                     coin.value?.let { value -> Text(text = value, style = HELD_VALUE, color = palette.ink, modifier = Modifier.padding(top = HELD_STACK_GAP)) }
                 }
+                // With no value, the mark goes under the summary; stacked, under the value it moved here with.
+                if (coin.incomplete && (fit.stacked || coin.value == null)) ClearAirIncomplete()
             }
             if (!fit.stacked) {
                 coin.value?.let { value ->
                     Spacer(Modifier.width(ClearAirSpacing.sm))
-                    Text(text = value, style = HELD_VALUE, color = palette.ink)
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(text = value, style = HELD_VALUE, color = palette.ink)
+                        if (coin.incomplete) ClearAirIncomplete(textAlign = TextAlign.End)
+                    }
                 }
             }
             Spacer(Modifier.width(ClearAirSpacing.sm))
@@ -439,7 +466,8 @@ private fun heldFit(coin: CoinHeld, measurer: TextMeasurer, density: Density, ro
     val fullPx = rowWidthPx - (ClearAirSpacing.gutter * 2 + HELD_DISC + ClearAirSpacing.sm * 2 + CHEVRON).roundToPx()
     val gapPx = ClearAirSpacing.sm.roundToPx()
     val value = coin.value
-    val valuePx = if (value == null) 0 else gapPx + measurer.lineWidth(value, HELD_VALUE)
+    val markPx = if (coin.incomplete) measurer.lineWidth(INCOMPLETE, IncompleteStyle) else 0
+    val valuePx = if (value == null) 0 else gapPx + maxOf(measurer.lineWidth(value, HELD_VALUE), markPx)
     val run = maxOf(measurer.widestRun(keepNumbersWithWords(coin.amount), HELD_TITLE), measurer.widestRun(keepNumbersWithWords(coin.summary), HELD_CAPTION))
     val stacked = value != null && fullPx - valuePx < run
     val textPx = if (stacked) fullPx else fullPx - valuePx
@@ -484,9 +512,11 @@ private fun RangeRow(selected: ChartFrame, onSelect: (ChartFrame) -> Unit, modif
         ChartFrame.entries.forEach { range ->
             val chosen = range == selected
             Box(
-                modifier = Modifier
-                    .clickable(role = Role.Tab, onClick = { onSelect(range) })
-                    .semantics { this.selected = chosen },
+                modifier = Modifier.pressOutset(
+                    Modifier.clickable(role = Role.Tab, onClick = { onSelect(range) }).semantics { this.selected = chosen },
+                    horizontal = 12.dp,
+                    vertical = 8.dp,
+                ),
             ) {
                 Text(
                     text = range.label,

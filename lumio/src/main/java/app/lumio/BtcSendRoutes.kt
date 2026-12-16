@@ -102,6 +102,7 @@ import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SignatureScanScreen
 import app.lumio.ui.send.SignedSendSteps
 import app.lumio.ui.send.SummaryRow
+import app.lumio.ui.send.alsoSignedRow
 import app.lensly.app.AddressNotes
 import app.lumio.transactions.BtcPendingSend
 import app.lumio.transactions.BtcReplace
@@ -193,7 +194,7 @@ private sealed interface BtcSendLoad {
 
 /**
  * A Bitcoin send from the paired [account] of the wallet [walletId], which is fixed. The send runs on the shared Clear Air pages: the recipient, the
- * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no key.
+ * amount with the fee sheet, the review, the request that Lensly signs, the scan of its signed answer, and the signed transaction. Lumio holds no wallet key.
  * It builds the unsigned transaction from public reads, and it broadcasts only a signed answer that carries the same transaction, with every input signed.
  * The coins are read through [readCoins], the account's send attempts through [readStoredAttempts] and the fee estimates through [readFeeEstimates] when
  * they are given (tests give them), else from the network and the vault.
@@ -227,7 +228,7 @@ internal fun BtcSendRoute(
     val scope = rememberCoroutineScope()
     // The account [account] of the wallet, on the side the owner chose: a mainnet send never opens a testnet account, and a testnet send never a mainnet one.
     val load by produceState<BtcSendLoad?>(initialValue = null, session, walletId, account, mode) {
-        value = withContext(io) {
+        value = screenRead(io) {
             bitcoinSendAccount(session, walletId, account, mode)?.let { BtcSendLoad.Ready(it) } ?: BtcSendLoad.Missing
         }
     }
@@ -496,14 +497,7 @@ internal fun BtcSendRoute(
             .onFailure { error -> recipientStatus = ownerWords(error, RECIPIENT_SCAN_HINT) }
     }
 
-    fun confirm(plan: BtcSendPlan) {
-        // The cancel goes in the request only when the paired Lensly announced that it signs one (#2806); otherwise the request is as before. A cancel
-        // that cannot be built leaves the send without one.
-        val signsCancel = wallets.firstOrNull { it.id == walletId }?.signsCancel == true
-        val changeIndex = plan.changeIndex ?: spendable?.nextChangeIndex
-        val cancel = changeIndex?.let { index ->
-            runCatching { BtcCancel.presigned(plan, index, suggestedRate ?: FALLBACK_FEE_RATE_SAT_PER_VB, signsCancel) }.getOrNull()
-        }
+    fun confirm(plan: BtcSendPlan, cancel: BtcSendPlan?) {
         runCatching { BtcPsbt.encodeUrParts(BtcCancel.requestOf(plan, cancel)) }
             .onSuccess { parts ->
                 notice = null
@@ -637,6 +631,18 @@ internal fun BtcSendRoute(
         }
     }
 
+    // The cancel the request carries, only when the paired Lensly announced that it signs one (#2806). A cancel that cannot be built leaves the send
+    // without one. It is priced from the rate the review shows, and the review's row and the request take this one object (#3810).
+    val signsCancel = wallets.firstOrNull { it.id == walletId }?.signsCancel == true
+    val reviewed = (step as? BtcSendStep.Review)?.plan
+    val shownCancel = remember(reviewed, signsCancel, spendable) {
+        reviewed?.let { plan ->
+            (plan.changeIndex ?: spendable?.nextChangeIndex)?.let { index ->
+                runCatching { BtcCancel.presigned(plan, index, plan.feeRateSatPerVb, signsCancel) }.getOrNull()
+            }
+        }
+    }
+    val alsoSigned = shownCancel?.let { alsoSignedRow(btcText(it.feeSats)) }
     when (val current = step) {
         BtcSendStep.Recipient -> {
             // The error waits until the owner pauses, so it never shows while the first characters are typed.
@@ -874,7 +880,7 @@ internal fun BtcSendRoute(
                         BtcAdvanced.warnings(suggestedRate ?: current.plan.feeRateSatPerVb, current.plan.feeRateSatPerVb),
                     confirms = listOfNotNull(bookRow, coins),
                     canShow = canShow,
-                    onShow = { if (canShow) confirm(current.plan) },
+                    onShow = { if (canShow) confirm(current.plan, shownCancel) },
                     onExplorer = { txid -> openExplorer(BtcPortfolio.explorerTxUrl(network, txid)) },
                     backLabel = backLabel,
                     offline = offline,
@@ -902,11 +908,11 @@ internal fun BtcSendRoute(
                 toAddress = current.plan.recipient,
                 validLine = "Address is valid on ${btcNetworkName(network)}",
                 firstTime = if (isFirstTime(notes)) "First time sending here. Compare every group with where you got it." else null,
-                rows = btcRows(current.plan, fromName, fromPath),
+                rows = btcRows(current.plan, fromName, fromPath) + listOfNotNull(alsoSigned),
                 warnings = warnings,
                 notice = notice,
                 confirms = listOfNotNull(bookRow, coinsConfirm(current.plan, coinsTickedFor) { ticked -> coinsTickedFor = if (ticked) current.plan else null }),
-                onShow = { if (btcMayShow(current.plan, coinsTickedFor) && bookRow?.ticked != false) confirm(current.plan) },
+                onShow = { if (btcMayShow(current.plan, coinsTickedFor) && bookRow?.ticked != false) confirm(current.plan, shownCancel) },
                 onEdit = {
                     notice = null
                     step = BtcSendStep.Amount

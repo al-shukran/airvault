@@ -40,7 +40,7 @@ class AsaSendPlan(
 }
 
 /**
- * An Algorand asset send and an asset opt-in. Lumio builds the `axfer` from public reads, and it holds no key. A transfer is planned only when the
+ * An Algorand asset send and an asset opt-in. Lumio builds the `axfer` from public reads, and it holds no wallet key. A transfer is planned only when the
  * recipient has opted in to the asset, since the network refuses it otherwise, and the sender holds the amount. Lensly's signature is checked by
  * [AlgorandSend.signed], as a payment's is.
  */

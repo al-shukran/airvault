@@ -210,15 +210,17 @@ class EvmReviewTest {
     fun aLimitedApprovalIsNotWarnedAgainst() {
         val review = reviewOf(txParsed(USDC, ContractCall.Approve(SPENDER, BigInteger("1000000")).encode()!!))
 
+        // Only an approval of 0 reads as a removal (#4083).
+        assertEquals("Approves $SPENDER to spend 1 USDC.", review.summary.text())
         assertTrue(review.warnings.isEmpty())
     }
 
     /**
      * #2762 T3: the revoke Lumio builds, pinned byte for byte in Lumio's EvmRevokeTest (REVOKE_PAYLOAD): an EIP-1559 transaction to USDC of value 0
-     * with approve(SPENDER, 0). Lensly reads it as an approval of 0 and warns of nothing.
+     * with approve(SPENDER, 0). Lensly reads it as a removal of the approval (#4083) and warns of nothing.
      */
     @Test
-    fun lumiosRevokeReadsAsApprovingZeroWithNoWarning() {
+    fun lumiosRevokeReadsAsARemovalWithNoWarning() {
         val payload = "0x02f86d0107843b9aca0084b2d05e0083010d8894a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4880b844" +
             "095ea7b3000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000" +
             "00000000c0"
@@ -235,8 +237,16 @@ class EvmReviewTest {
 
         val review = reviewOf(EvmRequestParser.parsedOf(request))
 
-        assertEquals("Approves $SPENDER to spend 0 USDC.", review.summary.text())
+        assertEquals("Removes the approval of $SPENDER to spend USDC.", review.summary.text())
         assertTrue(review.warnings.isEmpty(), "warnings: ${review.warnings.map { it.message }}")
+    }
+
+    /** On a contract outside the token list, approve(spender, 0) can approve an NFT's token 0, so it is not worded as a removal (#4083). */
+    @Test
+    fun anApprovalOfZeroOnAnUnlistedContractIsNotReadAsARemoval() {
+        val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, BigInteger.ZERO).encode()!!))
+
+        assertEquals("Approves $SPENDER to spend 0 base units.", review.summary.text())
     }
 
     @Test
@@ -1415,7 +1425,7 @@ class EvmReviewTest {
         )
         val registry = REGISTRY.withWhitelist(listOf(entry))
 
-        refusalOf(txParsed(FAKE_BATCH, batch), builder(registry))
+        refusalOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
         refusalOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.REFUSE_ALL_PROXIES))
         val review = reviewOf(txParsed(FAKE_BATCH, batch), builder(registry, proxyPolicy = ProxyPolicy.WARN_AND_CONFIRM))
 
@@ -2054,7 +2064,7 @@ class EvmReviewTest {
         assertEquals(ACK_UPGRADE, warning.acknowledge)
         assertEquals(IMPLEMENTATION, review.sections.single { it.heading == "Arguments" }.rows.single { it.label == "Implementation" }.value.text())
         // The default policy refuses the same proxy, so the second confirmation is the only way to sign it.
-        refusalOf(txParsed(NFT, fooCalldata()), builder(registry))
+        refusalOf(txParsed(NFT, fooCalldata()), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
     }
 
     @Test
@@ -2072,7 +2082,7 @@ class EvmReviewTest {
         assertEquals(FieldPath("evm.data.call[0].function"), warning.field)
         assertEquals(ACK_UPGRADE, warning.acknowledge)
         assertEquals(IMPLEMENTATION, review.sections.single { it.heading == "Calls" }.rows.single { it.label == "Implementation" }.value.text())
-        refusalOf(txParsed(MULTICALL3, batch), builder(registry))
+        refusalOf(txParsed(MULTICALL3, batch), builder(registry, proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
     }
 
     @Test
@@ -2208,7 +2218,7 @@ class EvmReviewTest {
         val codeHash = "0x" + "ab".repeat(32)
         val proxy = fooEntry().copy(upgradeable = true, proxy = ProxyBinding(implementationAddress = IMPLEMENTATION, implementationCodeHash = codeHash))
 
-        val refused = refusalOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(proxy))))
+        val refused = refusalOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(proxy)), proxyPolicy = ProxyPolicy.BIND_TO_IMPLEMENTATION))
 
         assertEquals("0x" + List(8) { "abababab" }.joinToString(" "), refused.rows.single { it.label == "Approved Code Hash" }.value.text())
         // The rows of a refused call, in the order its screen shows them: the call's own rows, then the proxy's binding, then the calldata.

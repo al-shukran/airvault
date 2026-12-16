@@ -56,7 +56,7 @@ class BiometricEnableAppPortsTest {
 
         runBlocking { flow.submitPassword(WRONG.toCharArray()) }
 
-        assertEquals(BiometricEnableStep.Password(busy = false), flow.state.value)
+        assertEquals(BiometricEnableStep.Password(busy = false, refused = true), flow.state.value)
         assertFalse(unlock.isOn())
         assertFalse(biometric.keyMade)
     }

@@ -1,1 +1,0 @@
-An Algorand asset send reads the asset's decimal places again at review and stops when they differ from the ones the form used, or, for USDC, from Lumio's verified list. The review of an asset that is not on the verified list shows the base units the transfer carries, as Lensly shows them.

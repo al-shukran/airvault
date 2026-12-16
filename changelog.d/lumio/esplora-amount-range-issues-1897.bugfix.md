@@ -1,1 +1,0 @@
-Bitcoin balances and history no longer show negative or impossible amounts from a server's answer. An amount outside the coin supply, or a transaction whose inputs or outputs add up past it, is refused, so the server's answer for that request is not used.

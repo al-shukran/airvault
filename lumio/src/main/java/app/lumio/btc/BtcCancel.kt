@@ -288,11 +288,11 @@ object BtcCancel {
      * announce in its pairing that it signs one, and Lensly 1.3.0 refuses a request that carries one), [send] replaces a pending send (its cancel would
      * never be used: Cancel uses the stored cancel only for a send with one attempt), or no cancel can be built. It is the cancel flow A builds
      * ([plan]), taken at send time: every coin of [send], in its order, to one output, the account's change address [changeIndex], for the coins'
-     * total less the fee; its fee is the Fast stop of [suggestedRate], the network's suggested rate, raised to the replacement minimum over the send
-     * itself ([ReplacementFee.bitcoinCancelRate]). A cancel whose rate would pass the fee field's range, or whose output would be below the dust limit,
-     * is not built, and the send goes out without one.
+     * total less the fee; its fee is the Fast stop of [shownRate], the rate the send's review shows (#3810), raised to the replacement minimum over the send
+     * itself ([ReplacementFee.bitcoinCancelRate]). When that fee would leave less than the dust limit, the cancel pays what leaves the dust limit. A cancel whose
+     * replacement minimum is above the fee field's range, or cannot be paid above the dust limit, is not built, and the send goes out without one.
      */
-    fun presigned(send: BtcSendPlan, changeIndex: Int, suggestedRate: Double, signsCancel: Boolean): BtcSendPlan? {
+    fun presigned(send: BtcSendPlan, changeIndex: Int, shownRate: Double, signsCancel: Boolean): BtcSendPlan? {
         if (!signsCancel || send.replacing != null) return null
         // The send as its attempt is stored once it is broadcast (recordBtcBroadcast): the minimum is the one Cancel checks the stored cancel against.
         val attempts = listOf(
@@ -307,17 +307,20 @@ object BtcCancel {
         val script = scriptOf(send.network, address)
         val total = send.inputSats
         val vsize = BtcFeeRate.estimatedVsize(BtcUnsignedPsbt.transaction(send.coins, listOf(TxOut(Satoshi(total), script))), account.scriptType)
-        val rate = ReplacementFee.bitcoinCancelRate(stopRate(suggestedRate, FeeStop.Fast), attempts, vsize) ?: return null
-        val fee = maxOf(feeFor(vsize, rate), ReplacementFee.bitcoinMinimumFee(attempts, vsize))
+        val rate = ReplacementFee.bitcoinCancelRate(stopRate(shownRate, FeeStop.Fast), attempts, vsize) ?: return null
+        val least = ReplacementFee.bitcoinMinimumFee(attempts, vsize)
+        val wanted = maxOf(feeFor(vsize, rate), least)
+        // Coins that cannot pay that fee pay what leaves the dust limit, while it still replaces the send: a fee edit never takes the cancel away (#3810).
+        val fee = minOf(wanted, total - DUST_SATS)
+        if (fee < least) return null
         val amount = total - fee
-        if (amount < DUST_SATS) return null
         val psbt = BtcUnsignedPsbt.build(account, send.coins, listOf(TxOut(Satoshi(amount), script)))
         return BtcSendPlan(
             network = send.network,
             account = account,
             recipient = address,
             amountSats = amount,
-            feeRateSatPerVb = rate,
+            feeRateSatPerVb = if (fee < wanted) fee.toDouble() / vsize else rate,
             coins = send.coins,
             changeIndex = null,
             changeSats = 0L,

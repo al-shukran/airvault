@@ -12,6 +12,7 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
@@ -62,6 +63,7 @@ class DuressPasswordTest {
     /** Once set, every save of the failure state after [savesAllowed] more fails, so the drop of a committed decoy cannot write its key file. */
     private var failSaves = false
     private var savesAllowed = 0
+    private var refusal: () -> VaultException = { VaultException("The Keystore refused the key.") }
     private val memory = MemoryKeystore()
     private val keys: VaultKeys = object : VaultKeys by memory {
         override fun headerMac(message: ByteArray): ByteArray {
@@ -84,7 +86,7 @@ class DuressPasswordTest {
         }
 
         override fun createFailureMacKey(seq: Long): SecretKey {
-            if (failSaves && savesAllowed-- <= 0) throw VaultException("The Keystore refused the key.")
+            if (failSaves && savesAllowed-- <= 0) throw refusal()
             return memory.createFailureMacKey(seq)
         }
     }
@@ -387,6 +389,24 @@ class DuressPasswordTest {
 
         assertFalse(vault.exists(), "The vault was erased.")
         assertEquals(1, erasedCalls)
+    }
+
+    /** #3820: a drop that a lock refuses answers as a lock, erases nothing, and leaves the notice for the next unlock. */
+    @Test
+    fun aClaimThatFailsAndADropThatALockRefusesAnswersLocked() = runBlocking {
+        create()
+        val session = gate.openSession()!!
+        val own = VaultRecordNames.KNOWN.map { session.vaultRecordFileForTesting(it).name }.toSet()
+        layout.vaultRecords.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".bin") && it.name !in own }.forEach { it.delete() }
+        refusal = { VaultDeviceLockedException() }
+        failSaves = true
+        savesAllowed = 1
+
+        assertEquals(PasswordChange.Locked, setLumioDuressPassword(gate, current = null, password = DURESS, repeat = DURESS))
+
+        assertTrue(vault.exists())
+        assertEquals(0, erasedCalls)
+        assertTrue(gate.duressUnfinished)
     }
 
     @Test

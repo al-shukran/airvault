@@ -144,10 +144,10 @@ internal class FailureCapWork : ViewModel() {
 
     /** Saves [password]'s [step] choice. The vault zeroes [password]. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: FailureCapStep.Password) {
-        this.step = step.copy(busy = true)
+        this.step = step.copy(busy = true, refused = false)
         viewModelScope.launch {
             when (val outcome = saveFailureLimits(gate, password, step.choice.capMs, step.eraseAfter)) {
-                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false)
+                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false, refused = true)
                 else -> exit = outcome
             }
         }

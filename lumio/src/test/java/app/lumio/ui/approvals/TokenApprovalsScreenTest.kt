@@ -2,6 +2,9 @@ package app.lumio.ui.approvals
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -146,6 +149,13 @@ class TokenApprovalsScreenTest {
         compose.onNodeWithText("Revoking").performScrollTo().performClick()
         compose.waitForIdle()
         assertEquals(null, revoked)
+    }
+
+    /** #4134: a row whose revoke is confirming has no click action, so it is not announced as a button that does nothing. */
+    @Test
+    fun aRowBeingRevokedHasNoClickAction() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
+        compose.onNode(hasClickAction() and hasAnyDescendant(hasText("Revoking")), useUnmergedTree = true).assertDoesNotExist()
     }
 
     /** #3386: the header of an account whose Display Name looks like part of an address says why under its Auto-Name, and so does a spender's row. */

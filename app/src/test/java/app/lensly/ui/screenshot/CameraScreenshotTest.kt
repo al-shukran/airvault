@@ -45,7 +45,7 @@ class CameraScreenshotTest {
 
     @Test
     fun unavailable() = compose.snapshot("camera_unavailable", theme = coverTheme) {
-        CameraUnavailable(onRetry = {}, modifier = Modifier.fillMaxSize())
+        CameraUnavailable(onRetry = {}, onCameraOptions = {}, modifier = Modifier.fillMaxSize())
     }
 
     @Test

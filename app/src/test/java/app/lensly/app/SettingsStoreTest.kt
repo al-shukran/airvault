@@ -16,6 +16,7 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.wallet.BulkCap
+import app.lensly.ui.camera.PhotoStore
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import kotlin.test.assertEquals
@@ -225,6 +226,9 @@ class SettingsStoreTest {
                 settingsFile = decoy.vaultRecordFileForTesting("settings")
             }
             assertEquals(DuressResult.Enabled, result)
+            // The setup leaves a run on another thread that rewrites every record file, which would put back a file deleted meanwhile.
+            PhotoStore.whileNoSaveRuns {}
+            vault.awaitPhotoCopies()
             real.close()
             assertTrue(settingsFile.delete())
 

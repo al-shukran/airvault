@@ -9,8 +9,11 @@ import app.lumio.data.net.NetworkId
 import app.lumio.data.net.Networks
 import app.lumio.data.price.ChartFrame
 import app.lumio.data.price.PriceSeries
+import app.lumio.market.provider.SiteReads
 import java.math.BigInteger
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 
 /** A Bitcoin address: letters and digits only, so a request can never carry a path separator into a URL. */
 private val BTC_ADDRESS = Regex("[A-Za-z0-9]{14,90}")
@@ -260,6 +263,23 @@ class ContractCall(net: NetworkId, val to: String, val data: String, val minBloc
         require(HEX_DATA.matches(data)) { "The call data is not hex." }
         require(minBlock == null || minBlock >= 0) { "Not a block number." }
     }
+}
+
+/**
+ * The read `method` with `params` as a connected site sent them (see [app.lumio.market.provider.SiteReads]). The method is one of those reads, so
+ * nothing is signed or sent through it.
+ */
+class ChainRead(net: NetworkId, val method: String, val params: JsonArray) : Request<ChainAnswer>(net, Ops.EVM_CALL) {
+    init {
+        require(method in SiteReads.METHODS) { "Not a read method." }
+    }
+}
+
+/** What a chain answered to a [ChainRead]: its result, or the revert data of the contract that refused the call. */
+sealed interface ChainAnswer {
+    data class Result(val value: JsonElement) : ChainAnswer
+
+    data class Reverted(val data: JsonElement?) : ChainAnswer
 }
 
 /** Broadcasts the signed transaction [raw] and returns its hash as the endpoint reports it. */

@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -631,7 +632,19 @@ internal fun SendConfirmRow(confirm: SendConfirm) {
 private val TEXT_ROWS = setOf("Network", "From", "Asset")
 
 /** The facts of a review that are amounts: each moves whole to a line of its own when it does not fit beside its label (#2287). */
-private val AMOUNT_ROWS = setOf("Amount", "Change", "Fee", "Max Fee", "Network Fee", "Priority Fee", "Rent", "Total at Most")
+private val AMOUNT_ROWS = setOf("Amount", "Change", "Fee", "Max Fee", "Network Fee", "Priority Fee", "Rent", "Total at Most", CANCEL_FEE_LABEL)
+
+/** The label of [alsoSignedRow]. */
+internal const val CANCEL_FEE_LABEL = "Cancel Fee"
+
+/** The line of [alsoSignedRow] that says what is signed, after Lensly's "Also Signed: Its Cancel". */
+internal const val ALSO_SIGNED_DETAIL = "Also signed: a cancel back to this wallet's own address"
+
+/**
+ * The review row of the cancel that the request carries for Lensly to sign with the send (#2806, #3810): the most that cancel can pay in fee,
+ * [maxFee], which can be more than the send's, and where it goes.
+ */
+internal fun alsoSignedRow(maxFee: String) = SummaryRow(CANCEL_FEE_LABEL, "up to $maxFee", detail = ALSO_SIGNED_DETAIL)
 
 /**
  * An address in the groups of four that every screen breaks an address into, so Lensly and Lumio break it in the same places. Rows of five groups, as the
@@ -699,6 +712,8 @@ private const val GRID_COLUMNS = 5
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
  * code moves and the brightness rises. [parts] are the frames of the request. Next moves on to the scan of Lensly's reply, and [leaveLabel] ends it.
  * A cancel (#2805) passes its own [heading], its [steps] with the [step] it is on, the line [shows] naming what Lensly shows, and "Go Back" as [leaveLabel].
+ * A [compact] page, a site's request at a large font, has a smaller code and no crossing line, as its approved frame draws it.
+ * A request that runs out of time passes [timeLimit], the warning that says so; at a large font it comes first, so the code never pushes it out of sight.
  */
 @Composable
 fun SendShowPage(
@@ -714,6 +729,8 @@ fun SendShowPage(
     steps: Int = SEND_STEPS,
     shows: String? = null,
     leaveLabel: String = "Cancel Send",
+    timeLimit: String? = null,
+    compact: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -728,7 +745,9 @@ fun SendShowPage(
         },
     ) {
         SendStepper(current = step, steps = steps)
-        CrossingLine()
+        val large = LocalDensity.current.fontScale >= LARGE_FONT
+        if (large) timeLimit?.let { TimeLimitWarning(it) }
+        if (!compact) CrossingLine()
         SendHeading(text = heading, top = 14.dp, bottom = 15.dp)
         Box(
             modifier = Modifier
@@ -739,7 +758,7 @@ fun SendShowPage(
             contentAlignment = Alignment.Center,
         ) {
             BrightnessWhileShown()
-            AnimatedQr(parts = parts, modifier = Modifier.size(QR_SIZE_DP))
+            AnimatedQr(parts = parts, modifier = Modifier.size(if (compact) QR_SIZE_COMPACT else QR_SIZE_DP))
         }
         Text(
             text = "This code moves. Hold steady until Lensly shows the details.",
@@ -756,6 +775,7 @@ fun SendShowPage(
             ClearAirIcon(glyph = ClearAirGlyph.SUN, color = palette.ink2, size = 15.dp)
             Text(text = "Brightness raised while the code shows", style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp), color = palette.ink2)
         }
+        if (!large) timeLimit?.let { TimeLimitWarning(it) }
         shows?.let {
             Text(
                 text = it,
@@ -767,6 +787,21 @@ fun SendShowPage(
         }
     }
 }
+
+/** The warning under the code that the reply must come back in time. */
+@Composable
+private fun TimeLimitWarning(text: String) {
+    val color = LocalClearAirPalette.current.sparkText
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+    ) {
+        Text(text = "!", style = ClearAirType.label, color = color)
+        Text(text = text, style = ClearAirType.label, color = color, modifier = Modifier.weight(1f, fill = false))
+    }
+}
+
+private const val LARGE_FONT = 1.5f
 
 /** The crossing: Lumio on one side, Lensly on the other, and the spark between them, as the handoff is light that crosses the gap. */
 @Composable
@@ -798,6 +833,9 @@ private const val CROSSING_DOTS = 6
 private const val CROSSING_SPARK = 2
 
 private val QR_SIZE_DP = 204.dp
+
+/** The code on a compact page, so that the whole of it shows above the buttons at a large font (#3889). */
+private val QR_SIZE_COMPACT = 164.dp
 
 /**
  * The page an opt-in shows while its asset is read from the network, before its review opens. It holds no action; [notice] is why the read failed,

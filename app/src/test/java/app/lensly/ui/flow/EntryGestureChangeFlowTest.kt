@@ -45,7 +45,7 @@ class EntryGestureChangeFlowTest {
 
         flow.submitPassword(PASSWORD.toCharArray())
 
-        assertEquals(EntryGestureStep.Password(busy = false), flow.state.value)
+        assertEquals(EntryGestureStep.Password(busy = false, refused = true), flow.state.value)
         assertTrue(ports.saved.isEmpty())
         // The typed password is zeroed, whether it was right or not.
         assertTrue(ports.checked.single().all { it == '\u0000' })

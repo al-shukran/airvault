@@ -116,7 +116,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
 
@@ -190,7 +190,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -278,9 +278,12 @@ jobs:
   # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that
   # cannot run fails the job, and `report` opens its issue. The refresh pull request gets no ci run, because a workflow
   # token creates it and GitHub does not start workflows from such events. It runs beside build, not after it, so it resolves
-  # the dependencies on a cache miss and restores master's build cache itself.
+  # the dependencies on a cache miss and restores master's build cache itself. Its token can write the repository, so it runs for
+  # master only: a manual run on another branch skips it (#3827). check-workflow-guards.sh requires this for every job that can write
+  # the repository in a workflow with workflow_dispatch. A branch that edits this file can drop the condition; release immutability
+  # is what keeps a published release asset from changing.
   screenshots:
-    if: ${{ !cancelled() && needs.changes.outputs.skip != 'true' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/master' && needs.changes.outputs.skip != 'true' }}
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -301,7 +304,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-disabled: true
 
@@ -412,7 +415,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -444,7 +447,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -494,7 +497,11 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
+          # The slot, header and Delay State keys need an unlocked device with a screen lock (#3812), so the emulator gets a PIN
+          # and stays awake, or no vault can be created (#3849).
           script: |
+            adb shell locksettings set-pin 0000
+            adb shell svc power stayon true
             ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=app.lensly.benchmark
             ./gradlew :lumio:connectedDebugAndroidTest
             ./gradlew :app:connectedBenchmarkAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=app.lensly.benchmark -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR,NOT-AOT-COMPILED
@@ -583,6 +590,11 @@ jobs:
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
 
       # The script gives each build its own empty Gradle home and turns the build cache off, so no setup-gradle cache is needed.
+      # The NDK compiles the native libraries in both APKs. It is installed from the archive that scripts/ci/install-ndk.sh records, as
+      # release.yml installs it (#3837), so the check compares builds made with the NDK that the release uses.
+      - name: Install the pinned NDK
+        run: bash scripts/ci/install-ndk.sh
+
       - name: Build both release APKs twice and compare them
         run: scripts/ci/check-reproducible-build.sh
 

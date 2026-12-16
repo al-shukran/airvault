@@ -100,7 +100,7 @@ class RevealFlowTest {
             val ports = FakeRevealPorts(check = { PasswordCheck.Rejected })
             val flow = RevealFlow(ports) { 0L }
             flow.submitPassword("wrong".toCharArray())
-            assertEquals(RevealStep.Password(busy = false), flow.state.value)
+            assertEquals(RevealStep.Password(busy = false, refused = true), flow.state.value)
             assertEquals(0, ports.loads)
         }
     }
@@ -274,15 +274,15 @@ class RevealFlowTest {
             val flow = RevealFlow(ports) { clock.elapsedMillis() }
 
             flow.submitPassword("wrong".toCharArray())
-            assertEquals(RevealStep.Password(busy = false), flow.state.value)
+            assertEquals(RevealStep.Password(busy = false, refused = true), flow.state.value)
 
             // The right password is refused during the 10 s learning-period delay, and looks exactly like a wrong one.
             flow.submitPassword(PASSWORD.toCharArray())
-            assertEquals(RevealStep.Password(busy = false), flow.state.value)
+            assertEquals(RevealStep.Password(busy = false, refused = true), flow.state.value)
 
             clock.advance(FailureDelay.LEARNING_CAP_MS - 1)
             flow.submitPassword(PASSWORD.toCharArray())
-            assertEquals(RevealStep.Password(busy = false), flow.state.value)
+            assertEquals(RevealStep.Password(busy = false, refused = true), flow.state.value)
             assertEquals(0, ports.loads)
 
             clock.advance(1)

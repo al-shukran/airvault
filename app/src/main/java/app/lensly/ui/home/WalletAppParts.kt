@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -23,6 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.WalletApp
@@ -36,6 +44,7 @@ import app.lensly.ui.components.DotProgress
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.SolanaIcon
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirSpacing
@@ -146,6 +155,17 @@ internal fun AccountRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // Before lumioPress, which sets the button role first in the chain and would keep it.
+            .then(
+                if (checked != null) {
+                    Modifier.semantics {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(checked)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (onClick != null) {
                     Modifier.lumioPress(scale = ACCOUNT_PRESS_SCALE, onClick = onClick, onLongClick = onLongClick)
@@ -217,12 +237,17 @@ internal fun SelectionBar(count: Int, onDone: () -> Unit) {
     val palette = lenslyClearPalette()
     val haptics = rememberKeyHaptics()
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$count selected".uppercase(), style = ClearText.eyebrow, color = palette.ink2)
+        Text(
+            text = "$count selected".uppercase(),
+            style = ClearText.eyebrow,
+            color = palette.ink2,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         Box(
             modifier = Modifier
+                .pressOutset(Modifier.tapHaptic(haptics).lumioPress(scale = 0.97f, onClick = onDone), horizontal = 4.dp, vertical = 4.dp)
                 .heightIn(min = 40.dp)
-                .tapHaptic(haptics)
-                .lumioPress(scale = 0.97f, onClick = onDone),
+                .widthIn(min = 40.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(text = "Done", style = ClearText.label, color = palette.ink)

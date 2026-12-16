@@ -36,6 +36,7 @@ import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.GateStatusLine
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -65,6 +66,7 @@ fun PasswordStep(
     stepCount: Int,
     step: Int = 1,
     warning: String? = null,
+    refused: Boolean = false,
 ) {
     // The keyboard is up when the step opens. A tap outside the field or the system Back hides it, and a tap on the field brings it back.
     var focused by rememberSaveable { mutableStateOf(true) }
@@ -114,6 +116,7 @@ fun PasswordStep(
             if (!large) Spacer(Modifier.weight(1f))
 
             PasswordField(length = length, onClick = { focused = true })
+            RefusalAnnouncement(refused)
             Spacer(Modifier.height(LenslySpacing.sm))
             // Reserved height, so the keyboard does not move while the progress row comes and goes. A wrong password shows
             // nothing, as at the gate, except the warning near the erase.

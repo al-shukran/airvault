@@ -32,6 +32,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -110,7 +112,7 @@ internal fun FirstRunPage(
                 ClearAirEyebrow(text = eyebrow, top = spacing.eyebrowTop, bottom = spacing.titleTop, modifier = Modifier.fillMaxWidth(), textAlign = align)
                 Text(
                     text = title,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().semantics { heading() },
                     style = spacing.titleStyle ?: ClearAirType.titleXL,
                     color = palette.ink,
                     textAlign = align,

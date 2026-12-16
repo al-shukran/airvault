@@ -43,8 +43,15 @@ class WalletsView(
     /** The accounts of the wallet [walletId] on the side, in chain order. */
     fun accountsOf(walletId: String): List<WalletAccount> = accounts[walletId].orEmpty()
 
-    /** The value of the wallet [walletId] in dollars and its change over 24 hours, counted as the Portfolio counts its holdings. */
-    fun total(walletId: String): PortfolioTotal = PortfolioView.total(HomeAssets.priced(balancesOf(walletId), prices).map { holdingOf(it) })
+    /**
+     * The value of the wallet [walletId] in dollars and its change over 24 hours, counted as the Portfolio counts its holdings. It is incomplete by
+     * [bitcoinIncomplete] over the wallet's accounts, since an account with no balance yet is not among the holdings.
+     */
+    fun total(walletId: String): PortfolioTotal =
+        PortfolioView.total(HomeAssets.priced(balancesOf(walletId), prices).map { holdingOf(it) }).copy(incomplete = bitcoinIncomplete(accountsOf(walletId)))
+
+    /** True when the total of all the wallets may be less than the coins held, by [bitcoinIncomplete] over the accounts of every wallet together. */
+    fun incomplete(): Boolean = bitcoinIncomplete(wallets.flatMap { accountsOf(it.id) })
 
     /** The wallets with the wallet [activeId] first, then the rest in the vault's order. */
     fun walletsActiveFirst(activeId: String?): List<PairedWallet> = wallets.sortedBy { it.id != activeId }

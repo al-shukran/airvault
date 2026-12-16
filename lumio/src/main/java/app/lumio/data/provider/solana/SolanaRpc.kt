@@ -24,10 +24,11 @@ val SOLANA_MAINNET = NetworkId(Networks.SOL_MAINNET, testnet = false)
 
 /**
  * The operations a Solana RPC provider serves: balances, blockhashes, block heights, history, token balances, broadcasts, signature statuses,
- * account reads and the rent-exempt minimum.
+ * account reads, program account reads and the rent-exempt minimum.
  */
 private val SOLANA_OPS = setOf(
     Ops.SOL_NATIVE_BALANCE, Ops.SOL_BLOCKHASH, Ops.SOL_BLOCK_HEIGHT, Ops.SOL_TX_HISTORY, Ops.SOL_TOKEN_BALANCES, Ops.SOL_BROADCAST, Ops.SOL_TX, Ops.SOL_ACCOUNT_INFO, Ops.SOL_RENT_EXEMPT,
+    Ops.SOL_PROGRAM_ACCOUNTS,
 )
 
 /**

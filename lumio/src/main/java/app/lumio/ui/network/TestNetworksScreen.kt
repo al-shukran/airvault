@@ -8,6 +8,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -48,7 +51,7 @@ fun TestNetworksScreen(
             style = ClearAirType.body,
             color = palette.ink2,
         )
-        notice?.let { Text(text = it, modifier = gutter, style = ClearAirType.body, color = palette.rose) }
+        notice?.let { Text(text = it, modifier = gutter.semantics { liveRegion = LiveRegionMode.Polite }, style = ClearAirType.body, color = palette.rose) }
         Section("Ethereum App")
         chains.forEach { chain ->
             val default = chain.chainId == MONAD_TESTNET

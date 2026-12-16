@@ -11,6 +11,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
+import app.lensly.ui.navigation.GateRoutes
+import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.config.Fiat
 import app.lumio.data.net.Networks
@@ -72,7 +74,11 @@ internal fun SearchRoute(
     onClose: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    gate.openSession() ?: return
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val board = rememberWalletsBoard(app, selection.mode, listVersion) ?: return
     val view = board.view ?: return
     // A watched coin opens on a wallet's page: the one the profile panel chose, as Home shows it, and the first paired wallet until the owner chooses one.
@@ -82,7 +88,7 @@ internal fun SearchRoute(
     val watched = board.watchlist?.assets.orEmpty()
     val vault = app.lumioVault()
     val providers by produceState<ProviderLists?>(initialValue = null, vault, tab) {
-        if (vault != null && tab == SearchTab.PROVIDERS) value = withContext(Dispatchers.IO) { readLists(app, vault) }
+        if (vault != null && tab == SearchTab.PROVIDERS) screenRead { readLists(app, vault) }?.let { value = it }
     }
     fun openRoute(route: String) {
         onClose()
@@ -127,7 +133,11 @@ internal fun WatchlistAddRoute(
     onLock: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
-    gate.openSession() ?: return
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val board = rememberWalletsBoard(app, selection.mode, listVersion) ?: return
     var query by rememberSaveable { mutableStateOf(if (DebugDemoData.flag("watchlist:search")) DEMO_QUERY else "") }
     val current = board.watchlist ?: Watchlist(assets = FIRST_RUN_ASSETS)

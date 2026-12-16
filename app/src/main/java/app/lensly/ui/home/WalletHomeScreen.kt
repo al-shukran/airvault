@@ -38,7 +38,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.lensly.app.WalletMeta
@@ -51,6 +54,7 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.components.touchOutset
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.fullLine
@@ -73,11 +77,8 @@ private val SCAN_MIN_HEIGHT = 52.dp
 private val SCAN_TOP = 8.dp
 private val BACKUP_TOP = 16.dp
 
-/** The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it. */
-private val DOCK_CLEARANCE = DOCK_BAR_HEIGHT
-
-/** The bottom edge of the pairing confirmation: it sits just above the dock. */
-private val NOTICE_BOTTOM = 96.dp
+/** The gap between the dock's bar and the pairing confirmation above it. */
+private val NOTICE_GAP = 32.dp
 
 private const val ENTER_MS = 240
 
@@ -181,7 +182,8 @@ fun WalletHomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(DOCK_CLEARANCE))
+                // The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it.
+                Spacer(Modifier.height(dockBarHeight()))
             }
         }
         ActionDock(
@@ -197,7 +199,7 @@ fun WalletHomeScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = NOTICE_BOTTOM),
+                .padding(bottom = dockBarHeight() + NOTICE_GAP),
         )
     }
     sheetWallet?.let { wallet ->
@@ -277,7 +279,7 @@ private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Mo
         LumioTextAction(
             text = "Restore",
             onClick = onRestore,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier.align(Alignment.CenterHorizontally).touchOutset(vertical = 4.dp).heightIn(min = 48.dp),
         )
         Spacer(Modifier.height(LenslySpacing.md))
         Text(
@@ -320,6 +322,7 @@ private fun HomeNotice(notice: String?, onShown: () -> Unit, modifier: Modifier 
         Text(
             text = text,
             modifier = Modifier
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .clip(ClearAirCapsule)
                 .background(MaterialTheme.colorScheme.primary)
                 .padding(horizontal = 18.dp, vertical = 10.dp),

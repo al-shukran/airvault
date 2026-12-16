@@ -33,7 +33,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = gitCommitCount.get()
-        versionName = "1.1.0"
+        versionName = "2.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // The same ABIs as :app. Phones are arm64-v8a, and x86_64 covers the x86 emulators.
@@ -167,6 +167,9 @@ dependencies {
     // Balances and nonces come from a public JSON-RPC endpoint over HTTPS. :shared excludes web3j's OkHttp, so this declaration is the only one in the APK.
     implementation(libs.okhttp)
 
+    // The in-app browser asks the installed WebView to delete its browsing data.
+    implementation(libs.androidx.webkit)
+
     // The arrival notice posts only while the app is in the background, which ProcessLifecycleOwner tells.
     implementation(libs.androidx.lifecycle.process)
     // The view models that keep a password page's running vault work across a rotation (#3602).
@@ -205,6 +208,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.compose.ui.test.junit4)
     // The goldens of the screens: Roborazzi captures from the same Robolectric compose rule as the behaviour tests.
+    testImplementation(libs.zxing.core)
     testImplementation(libs.roborazzi.core)
     testImplementation(libs.roborazzi.compose)
     testImplementation(libs.robolectric)

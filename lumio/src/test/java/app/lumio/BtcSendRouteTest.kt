@@ -15,13 +15,18 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.printToString
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
+import app.airvault.chains.bitcoin.signer.BtcCancelShape
+import app.airvault.chains.bitcoin.signer.BtcPsbt
 import app.airvault.core.model.AccountId
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
@@ -51,12 +56,12 @@ import app.lumio.btc.btcText
 import app.lumio.btc.outpointOf
 import app.lumio.btc.scriptOf
 import app.lumio.data.db.LumioDatabase
+import app.lumio.data.net.Networks
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
 import app.lumio.data.tx.AttemptStatus
 import app.lumio.data.tx.SendAttempt
-import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
@@ -89,6 +94,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The Bitcoin Amount page and its Use Max work from the newest read of the coins: the one made when the page opened, or the one a review made. */
 @RunWith(RobolectricTestRunner::class)
@@ -455,6 +462,69 @@ class BtcSendRouteTest {
         assertEquals("5", sheetRate(), "A rotation dropped that a rate was typed, so the network's estimate replaced it (#3114).")
     }
 
+    /** #3810: the review names the cancel the request carries, and prices it from the rate the review shows: the Fast stop of the fallback 2 sat/vB. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun theReviewShowsTheCancelThatTheRequestCarries() {
+        openReviewWithCancel()
+
+        assertTrue(shownPart(cancelRow(4)), "The review does not show the cancel: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertTrue(shown("Also signed: a cancel back to this wallet's own address"), "The cancel row does not say where the cancel goes.")
+        assertEquals(4 * CANCEL_VSIZE, shownCancelFee(), "The request does not carry the cancel of the row.")
+    }
+
+    /** #3810: after a fee edit, the cancel is priced from the edited rate: the Fast stop of 10 sat/vB. */
+    @Config(qualifiers = "w411dp-h2000dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun afterAFeeEditTheCancelRowFollowsTheEditedRate() {
+        openReviewWithCancel(rate = "10")
+
+        assertTrue(shownPart(cancelRow(20)), "The cancel row does not follow the edited rate: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertEquals(20 * CANCEL_VSIZE, shownCancelFee(), "The request does not carry the cancel of the row.")
+    }
+
+    /** Presses Show to Lensly and reads the fee of the request's cancel from the QR code: the coin it spends less its one output. */
+    private fun shownCancelFee(): Long {
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        // The crypto-psbt's payload is one CBOR byte string: the PSBT follows its head.
+        val payload = compose.shownRequest().cborBytes
+        val info = payload[0].toInt() and 0x1f
+        val psbt = BtcPsbt.parse(payload.copyOfRange(1 + if (info < 24) 0 else 1 shl (info - 24), payload.size))
+        val bytes = psbt.global.unknown.single { it.key == BtcCancelShape.KEY }.value.toByteArray()
+        return BtcPsbt.spentOutputs(psbt).sumOf { checkNotNull(it).amount.sat } - Transaction.read(bytes).txOut.sumOf { it.amount.sat }
+    }
+
+    @Test
+    fun aReviewForALenslyThatSignsNoCancelShowsNoCancelRow() {
+        openReviewWithCancel(signsCancel = false)
+
+        assertFalse(shownPart("Cancel Fee"), "A request with no cancel shows a cancel row.")
+    }
+
+    /** The fee of a cancel of the one coin, one legacy input to one output (192 vB), at [rate] sat/vB. */
+    private fun cancelRow(rate: Long) = "up to ${btcText(rate * CANCEL_VSIZE)}"
+
+    private fun openReviewWithCancel(rate: String? = null, signsCancel: Boolean = true) {
+        showSend(openVaultWithBitcoinWallet(signsCancel = signsCancel))
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(account.receiveAddress(1))
+        continueToAmount()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("${btcText(100_000L)} available") }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput("0.0001")
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        rate?.let {
+            openFeeSheet()
+            rateField().performTextReplacement(it)
+            closeFeeSheet()
+            compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasText("Review") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shown("Show to Lensly") }
+    }
+
     private fun openAmountPage(available: String) {
         showSend(openVaultWithBitcoinWallet())
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
@@ -741,7 +811,7 @@ class BtcSendRouteTest {
     private class OpenWallet(val gate: VaultGate, val walletId: String, val accountId: AccountId)
 
     /** A vault with one paired wallet that has the testnet4 Bitcoin account [account]. */
-    private fun openVaultWithBitcoinWallet(attached: Boolean = true, bookUnread: Boolean = false): OpenWallet {
+    private fun openVaultWithBitcoinWallet(attached: Boolean = true, bookUnread: Boolean = false, signsCancel: Boolean = false): OpenWallet {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         return runBlocking {
             assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
@@ -749,7 +819,7 @@ class BtcSendRouteTest {
             val session = unlocked(vault.unlock(OPENER.toCharArray()))
             gate.adopt(session, gate.unlockEpoch())
             val payload = PairFixtures.payloadOf(listOf(PairFixtures.ethereumAccount(0, "Main"), PairFixtures.bitcoinAccount(account, "Bitcoin")))
-            PairedWallets.save(session, roundTrip(payload), nowMs = 100L)
+            PairedWallets.save(session, roundTrip(payload).copy(signsCancel = signsCancel), nowMs = 100L)
             // A books record that does not parse: its version byte is one no Lumio writes.
             if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
             val wallet = PairedWallets.list(session).single()
@@ -769,6 +839,7 @@ class BtcSendRouteTest {
         const val OPENER = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val READ_FAILED = "The Bitcoin network could not be read. Try again."
         const val PREPARE_FAILED = "The send could not be prepared. Try again."
+        const val CANCEL_VSIZE = 192L
         const val SHEET_LINE = "Changes apply when you close this sheet."
         const val USE_MAX_SHORT = "The confirmed balance does not cover the fee."
         const val SAME_AMOUNT = "Lensly shows this same amount, address and fee next."

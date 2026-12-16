@@ -7,7 +7,11 @@ name: release
 #   sign_*   the job of the tagged app only (sign_lensly or sign_lumio), after verify_rebuild. It runs no Gradle, checks the APK
 #            against the hash the build job reported, and signs it with that app's keystore from the `release` environment. Only a lensly-v* or
 #            lumio-v* tag may read the environment's secrets, and each job reads one app's two secrets, never both apps'.
-#   publish  has no secrets. It verifies the signed APK, attests its build provenance and creates the GitHub release.
+#   approve_publish  waits for the `release` environment approval and does nothing else: no permissions, no code (#3827).
+#   publish  the one job that writes a release, after approve_publish. It reads no secret and has no environment, so the keystore
+#            secrets of `release` never reach it. It verifies the signed APK, attests its build provenance, creates the GitHub release
+#            with every asset attached before it is published, then checks the published release with
+#            scripts/ci/check-published-release.sh: immutable, with exactly the verified files, or it is deleted again (#3827).
 # No other event runs this workflow, and no release is built or uploaded from a laptop. docs/releasing.md has the steps.
 #
 # lensly-v<versionName> builds :app (package app.lensly). lumio-v<versionName> builds :lumio (package app.lumio).
@@ -21,6 +25,13 @@ on:
 # Read-only by default. Each job below asks for what it needs.
 permissions:
   contents: read
+
+# The one Android build-tools version (zipalign, apksigner, aapt2) that signs and checks a release (#3826). The sign jobs
+# (scripts/ci/sign-release.sh) and publish use exactly this version and fail when the runner image does not install it, so a runner
+# image update never changes these tools. A new version is a reviewed change of this line. scripts/ci/check-workflow-guards.sh allows
+# this one key, with a version number as its value, as the workflow's env.
+env:
+  ANDROID_BUILD_TOOLS_VERSION: '37.0.0'
 
 # Its own group per tag, never cancelled: a publish that started always finishes.
 concurrency:
@@ -59,7 +70,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           # A signed release builds from a clean state: never restore a cache another run wrote.
           cache-disabled: true
@@ -91,6 +102,11 @@ jobs:
       # rust-toolchain.toml pins the toolchain: rustup reads the pin from the working directory.
       - name: Rust targets for the islands
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
+
+      # The NDK compiles the native libraries in the APK. It is installed from its pinned archive, checked against the SHA-256 that
+      # scripts/ci/install-ndk.sh records, in place of the runner image's copy (#3826).
+      - name: Install the pinned NDK
+        run: bash scripts/ci/install-ndk.sh
 
       # The release build type has no signingConfig, so this APK is unsigned. The sign job signs it.
       - name: Build the release APK with R8
@@ -172,7 +188,7 @@ jobs:
           distribution: temurin
           java-version: '21.0.13+9'
 
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           # A signed release builds from a clean state: never restore a cache another run wrote.
           cache-disabled: true
@@ -204,6 +220,11 @@ jobs:
       # rust-toolchain.toml pins the toolchain: rustup reads the pin from the working directory.
       - name: Rust targets for the islands
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
+
+      # The NDK compiles the native libraries in the APK. It is installed from its pinned archive, checked against the SHA-256 that
+      # scripts/ci/install-ndk.sh records, in place of the runner image's copy (#3826).
+      - name: Install the pinned NDK
+        run: bash scripts/ci/install-ndk.sh
 
       # The release build type has no signingConfig, so this APK is unsigned. The sign job signs it.
       - name: Build the release APK with R8
@@ -383,11 +404,25 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  publish:
-    name: publish ${{ github.ref_name }}
+  approve_publish:
+    name: approve publish ${{ github.ref_name }}
     needs: [sign_lensly, sign_lumio]
     # One sign job runs and the other is skipped, so a plain `needs` would skip this job too.
     if: ${{ !cancelled() && (needs.sign_lensly.result == 'success' || needs.sign_lumio.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # The approval of the `release` environment before publish writes a release (#3827). This job has no permissions and runs no code,
+    # so publish needs no environment and the keystore secrets of `release` never reach the job that writes.
+    environment: release
+    permissions: {}
+    steps:
+      - run: exit 0
+
+  publish:
+    name: publish ${{ github.ref_name }}
+    needs: approve_publish
+    # One sign job is skipped, so without this if GitHub would skip publish too.
+    if: ${{ !cancelled() && needs.approve_publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -422,12 +457,6 @@ jobs:
             0.* | *-*) prerelease=true ;;
             *) prerelease=false ;;
           esac
-          # The newest build-tools on the runner image provide zipalign, apksigner and aapt2.
-          build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          if [ -z "$build_tools" ]; then
-            echo "::error::No Android build-tools under $ANDROID_HOME."
-            exit 1
-          fi
           mkdir dist
           mv "signed/$app.apk" "dist/$app-v$version.apk"
           {
@@ -435,6 +464,19 @@ jobs:
             echo "prerelease=$prerelease"
             echo "apk=$app-v$version.apk"
           } >> "$GITHUB_OUTPUT"
+
+      # zipalign, apksigner and aapt2 come from the build-tools version that ANDROID_BUILD_TOOLS_VERSION pins, never from whatever the
+      # runner image installs last (#3826). check-workflow-guards.sh runs this step against an SDK without that version.
+      - name: Use the pinned Android build-tools
+        run: |
+          set -euo pipefail
+          build_tools="$ANDROID_HOME/build-tools/$ANDROID_BUILD_TOOLS_VERSION"
+          for tool in zipalign apksigner aapt2; do
+            if [ ! -x "$build_tools/$tool" ]; then
+              echo "::error::Android build-tools $ANDROID_BUILD_TOOLS_VERSION (ANDROID_BUILD_TOOLS_VERSION in release.yml) is not installed at $build_tools: it has no $tool."
+              exit 1
+            fi
+          done
           echo "BUILD_TOOLS=$build_tools" >> "$GITHUB_ENV"
 
       - name: Verify the signature and the permissions
@@ -518,6 +560,8 @@ jobs:
           print(f"added [{version}] from CHANGELOG-{app}.md to {notes}")
           PY
 
+      # gh release create creates the release as a draft, uploads every asset to the draft and only then publishes it. With release
+      # immutability on (a repository setting), publication locks every one of those assets and the tag.
       - name: Create the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -543,3 +587,14 @@ jobs:
           args=(--title "${APP^} ${TAG#*-v}" --notes-file "$notes")
           if [ "$PRERELEASE" = true ]; then args+=(--prerelease); fi
           gh release create "$TAG" "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json" "${args[@]}"
+
+      # No workflow token can read the immutability setting before publishing, so the published release is checked: it must be
+      # immutable and hold exactly the files verified above, or it is deleted again and the job fails (#3827). The guard requires this
+      # step, unchanged, as the last one.
+      - name: Check the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          APK: ${{ steps.tag.outputs.apk }}
+        run: bash scripts/ci/check-published-release.sh "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json"

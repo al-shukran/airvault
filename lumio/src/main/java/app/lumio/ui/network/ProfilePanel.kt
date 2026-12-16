@@ -1,5 +1,6 @@
 package app.lumio.ui.network
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
@@ -168,13 +171,15 @@ fun ProfilePanel(
 ) {
     val palette = LocalClearAirPalette.current
     val reduced = LocalReducedMotion.current
+    // Back closes the open panel, as it closes a sheet.
+    BackHandler(enabled = visible, onBack = onDismiss)
     Box(modifier = Modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = visible,
             enter = fadeIn(tween(ClearAirMotion.SCRIM_MS)),
             exit = fadeOut(tween(ClearAirMotion.SCRIM_MS)),
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).clickable(onClick = onDismiss))
+            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).semantics { contentDescription = "Close" }.clickable(onClick = onDismiss))
         }
         AnimatedVisibility(
             visible = visible,
@@ -196,11 +201,10 @@ fun ProfilePanel(
                     title = "Scan to Pay",
                     description = scanNote ?: "Send to a scanned address",
                     leading = { GlyphDisc(ClearAirGlyph.SCAN, glyphSize = DISC_GLYPH) },
+                    enabled = scanReady && scanNote == null,
                     onClick = {
-                        if (scanReady && scanNote == null) {
-                            onDismiss()
-                            onScan()
-                        }
+                        onDismiss()
+                        onScan()
                     },
                 )
                 Designed(NETWORKS_EYEBROW_HEIGHT) { PanelEyebrow("Networks", top = 14.dp) }
@@ -322,10 +326,11 @@ private fun PanelRow(
     divider: Boolean = false,
     titleStyle: TextStyle = ROW_TITLE,
     minHeight: Dp = ROW_MIN_HEIGHT,
+    enabled: Boolean = true,
 ) {
     val palette = LocalClearAirPalette.current
     val tap = if (selected == null) {
-        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, enabled = enabled, releaseSpring = ClearAirMotion.press, onClick = onClick)
     } else {
         Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
     }

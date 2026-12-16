@@ -20,7 +20,7 @@ const val RECIPIENT_NOT_TOKEN_ACCOUNT = "The recipient's token account address b
 
 /**
  * A send of an SPL token from one Solana account. It is planned as a SOL send is: a legacy message that spends from the account's nonce account, so
- * Lensly can sign it offline, and it is signed and broadcast by the same functions. Lumio holds no key.
+ * Lensly can sign it offline, and it is signed and broadcast by the same functions. Lumio holds no wallet key.
  */
 object SolanaSplSend {
     /**

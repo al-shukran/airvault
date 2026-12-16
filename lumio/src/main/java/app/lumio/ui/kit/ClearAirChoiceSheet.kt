@@ -1,7 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +13,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -42,6 +43,8 @@ class ChoiceRow(
     val leading: (@Composable () -> Unit)? = null,
     /** With [ClearAirChoiceSheet.textDividers], the divider under this row runs the full width, as the approved frame's first row does. */
     val fullDividerBelow: Boolean = false,
+    /** A line under [trailing], such as [INCOMPLETE] under a total that may be less than the coins held. */
+    val trailingNote: String? = null,
 )
 
 /** The choices under one [label], or with no label. */
@@ -107,7 +110,7 @@ private fun ChoiceRowItem(row: ChoiceRow, divider: Boolean, textDividers: Boolea
                 }
             }
         },
-        press = Modifier.clickable(enabled = row.enabled, role = Role.RadioButton, onClick = row.onPick),
+        press = Modifier.selectable(selected = row.selected, enabled = row.enabled, role = Role.RadioButton, onClick = row.onPick),
     ) {
         row.leading?.let { leading ->
             leading()
@@ -123,7 +126,10 @@ private fun ChoiceRowItem(row: ChoiceRow, divider: Boolean, textDividers: Boolea
         }
         row.trailing?.let {
             Spacer(Modifier.width(ClearAirSpacing.sm))
-            Text(text = it, style = ClearAirType.rowValue.inLineBox(), color = palette.ink, textAlign = TextAlign.End)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(text = it, style = ClearAirType.rowValue.inLineBox(), color = palette.ink, textAlign = TextAlign.End)
+                row.trailingNote?.let { note -> Text(text = note, style = IncompleteStyle, color = palette.ink2, textAlign = TextAlign.End) }
+            }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         ClearAirRadio(selected = row.selected, enabled = row.enabled)

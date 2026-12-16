@@ -1,5 +1,6 @@
 package app.lumio
 
+import android.net.Uri
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -28,6 +29,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.lensly.core.vault.VaultSession
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -39,10 +41,12 @@ import app.lensly.app.export.PairingPayload
 import app.lensly.app.vaultGate
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.navigation.CoverNavHost
+import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.HiddenBackdrop
 import app.lensly.ui.navigation.MirrorNavMotion
 import app.lensly.ui.navigation.hiddenArea
 import app.lensly.ui.navigation.leaveHidden
+import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalKey
@@ -54,6 +58,9 @@ import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.ThemeMode
 import app.lumio.data.config.fiatRateOf
+import app.lumio.market.MARKETPLACE
+import app.lumio.market.MarketCategory
+import app.lumio.market.MarketChip
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.send.algorand.AlgorandAddAssetRoute
@@ -105,6 +112,33 @@ internal object LumioRoute {
     const val PORTFOLIO = "portfolio"
     const val EXPLORE = "explore"
 
+    /** The in-app browser of the marketplace. */
+    const val BROWSER_URL_ARG = "url"
+    const val BROWSER = "market/browser?$BROWSER_URL_ARG={$BROWSER_URL_ARG}"
+
+    /** The timing of a Solana request's two scans, registered in debug builds only. */
+    const val SOLANA_TIMING = "market/timing"
+
+    /** The route of the in-app browser on [url]. */
+    fun browser(url: String): String = "market/browser?$BROWSER_URL_ARG=${Uri.encode(url)}"
+
+    /** The marketplace Network page, pushed from the Explore tab: its chains and its data providers. */
+    const val EXPLORE_NETWORK = "explore/network"
+    const val EXPLORE_CATEGORY = "explore/category/{category}/{chip}"
+    const val EXPLORE_MORE = "explore/more/{chip}"
+    const val CATEGORY_ARG = "category"
+    const val CHIP_ARG = "chip"
+
+    fun category(category: MarketCategory, chip: MarketChip): String = "explore/category/${category.name}/${chip.name}"
+
+    fun more(chip: MarketChip): String = "explore/more/${chip.name}"
+
+    /** Position Details of a marketplace app, by its name. */
+    const val EXPLORE_POSITION = "explore/position/{app}"
+    const val APP_ARG = "app"
+
+    fun position(app: String): String = "explore/position/${Uri.encode(app)}"
+
     /** The Add to Watchlist page, pushed from Home's "+ Add" and its dashed add row. */
     const val WATCHLIST_ADD = "watchlist/add"
 
@@ -132,6 +166,9 @@ internal object LumioRoute {
 
     /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
     const val SETTINGS_APPROVALS = "settings/approvals"
+
+    /** The Connected Sites page of the marketplace. */
+    const val SETTINGS_SITES = "settings/sites"
 
     /**
      * The arguments of the revoke route: the approval it revokes, by network, token, owner and spender (lower case), and whether it is held inside
@@ -169,6 +206,7 @@ internal object LumioRoute {
         SettingsPage.WALLETS -> SETTINGS_WALLETS
         SettingsPage.ADDRESS_BOOK -> SETTINGS_ADDRESSES
         SettingsPage.APPROVALS -> SETTINGS_APPROVALS
+        SettingsPage.CONNECTED_SITES -> SETTINGS_SITES
         SettingsPage.SECURITY -> SETTINGS_SECURITY
         SettingsPage.ABOUT -> SETTINGS_ABOUT
     }
@@ -456,9 +494,18 @@ internal class PairDraft {
  * screens read the side, so the testnet strip shows on every Lumio screen while the side is testnet. [choose] applies a side at once, and passes it to
  * [store], which keeps it in the vault. [walletId] is null until the owner chooses a wallet, and the first paired wallet is the active one until then.
  */
-internal class NetworkSelection(private val store: (NetworkMode) -> Unit = {}) {
+internal class NetworkSelection(
+    private val session: () -> VaultSession? = { null },
+    private val store: (NetworkMode) -> Unit = {},
+) {
     var mode by mutableStateOf(NetworkMode.MAINNET)
     var walletId by mutableStateOf<String?>(null)
+
+    /** The open vault session, or null while the vault is locked. */
+    fun openSession(): VaultSession? = session()
+
+    /** The session whose stored side [mode] holds. The side in memory starts as mainnet each time the screens are made anew, as after a turn of the phone. */
+    var sideReadFor by mutableStateOf<VaultSession?>(null)
 
     /** Applies [next] at once, and keeps it. */
     fun choose(next: NetworkMode) {
@@ -498,9 +545,14 @@ internal class LockSettingsState(private val store: LockSettingsStore) {
 @Composable
 internal fun LumioBackdrop(
     selection: NetworkSelection,
-    testSide: Boolean = selection.mode == NetworkMode.TESTNET,
+    testSide: Boolean? = null,
     content: @Composable () -> Unit,
 ) {
+    // With a vault open, the screen waits for the side the owner stored, so no screen shows or acts on the default side first.
+    val session = selection.openSession()
+    val sideRead = rememberSideRead(session, selection)
+    // The side in memory may still be the one of an earlier session until the stored side is in, so the band waits for it too.
+    val bandShown = testSide ?: (selection.mode == NetworkMode.TESTNET && (session == null || sideRead))
     LumenTheme {
         ClearAirTheme {
             MirrorNavMotion()
@@ -509,9 +561,14 @@ internal fun LumioBackdrop(
                     // The band takes the status bar's height, and the hatch sits under it. The screen below consumes the same inset, so its own
                     // top bar meets the band with no second gap.
                     Box(modifier = Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars)) {
-                        if (testSide) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
+                        if (bandShown) ClearAirTestnetHatch(text = "TESTNET · TEST FUNDS HAVE NO VALUE")
                     }
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) { content() }
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
+                        if (session == null || sideRead) {
+                            LocalContentSideProbe.current?.invoke(selection.mode)
+                            content()
+                        }
+                    }
                 }
             }
         }
@@ -540,6 +597,9 @@ fun LumioNavHost(debugHiddenRequest: Int = 0, modifier: Modifier = Modifier, nav
  * given. The app never sets it.
  */
 internal val LocalSendStartKey = staticCompositionLocalOf<((chain: String, startKey: String) -> Unit)?> { null }
+
+/** A test's view of the side that each screen's content composes with. Set only by tests, as [LocalSendStartKey] is: the app never sets it. */
+internal val LocalContentSideProbe = staticCompositionLocalOf<((NetworkMode) -> Unit)?> { null }
 
 /**
  * Gives every screen below it the theme the owner chose on the Display page. A chosen Light or Dark replaces the phone's night setting in the configuration
@@ -587,7 +647,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
     val appHolder = LocalContext.current.vaultGate()
     val scope = rememberCoroutineScope()
     val selection = remember {
-        NetworkSelection(store = { next ->
+        NetworkSelection(session = { appHolder.openSession() }, store = { next ->
             scope.launch {
                 onVault(Unit) {
                     val session = appHolder.openSession()
@@ -657,6 +717,31 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
+            if (MARKETPLACE) {
+                lumioComposable(
+                    route = LumioRoute.BROWSER,
+                    arguments = listOf(
+                        navArgument(LumioRoute.BROWSER_URL_ARG) { type = NavType.StringType },
+                    ),
+                ) { entry ->
+                    LumioBackdrop(selection) {
+                        BrowserRoute(
+                            url = entry.arguments?.getString(LumioRoute.BROWSER_URL_ARG).orEmpty(),
+                            selection = selection,
+                            onClose = { navController.closeBrowser() },
+                            onLock = { lock() },
+                            onLocked = { navController.openHidden(GateRoutes.GATE) },
+                        )
+                    }
+                }
+            }
+            if (BuildConfig.DEBUG) {
+                lumioComposable(LumioRoute.SOLANA_TIMING) {
+                    LumioBackdrop(selection) {
+                        SolanaTimingRoute(selection = selection, backLabel = navController.backLabel(), onBack = { navController.popBackStack() }, onLock = { lock() })
+                    }
+                }
+            }
             lumioComposable(LumioRoute.WATCHLIST_ADD) {
                 LumioBackdrop(selection) {
                     WatchlistAddRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
@@ -671,6 +756,14 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 LumioBackdrop(selection) {
                     ExploreRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
+            }
+            if (MARKETPLACE) {
+                lumioComposable(LumioRoute.EXPLORE_NETWORK) {
+                    LumioBackdrop(selection) {
+                        NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    }
+                }
+                marketRoutes(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
             }
             lumioComposable(
                 route = LumioRoute.WALLET,

@@ -46,9 +46,13 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -155,6 +159,10 @@ fun ClearAirField(
                     .weight(1f)
                     .padding(vertical = ClearAirSpacing.xs)
                     .then(inputTag?.let { Modifier.testTag(it) } ?: Modifier)
+                    .semantics {
+                        contentDescription = label
+                        error?.let { this[SemanticsProperties.Error] = it }
+                    }
                     .onFocusChanged { state ->
                         if (focused && !state.isFocused) onCommit?.invoke()
                         focused = state.isFocused
@@ -227,20 +235,22 @@ fun ClearAirKeyboardField(
         }
     }
     FieldFrame(label = label, error = error, focused = focused, modifier = modifier.bringIntoViewRequester(bring), frame = tap) {
+        val shown = when {
+            empty -> placeholder
+            masked -> MASK_DOT.toString().repeat(value.length)
+            else -> value.read { it.concatToString() }
+        }
         Text(
-            text = when {
-                empty -> placeholder
-                masked -> MASK_DOT.toString().repeat(value.length)
-                else -> value.read { it.concatToString() }
-            },
+            text = shown,
             modifier = Modifier
                 .weight(1f)
                 .padding(vertical = ClearAirSpacing.xs)
                 .then(
                     if (masked) {
-                        Modifier.clearAndSetSemantics { contentDescription = if (empty) "Password empty" else "${value.length} characters entered" }
+                        val state = if (empty) "Password empty" else "${value.length} characters entered"
+                        Modifier.clearAndSetSemantics { contentDescription = "$label, $state" }
                     } else {
-                        Modifier
+                        Modifier.semantics { contentDescription = "$label, $shown" }
                     },
                 ),
             style = if (masked && !empty) maskStyle() else style,
@@ -332,6 +342,7 @@ private fun FieldFrame(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = it,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = ClearAirType.label.copy(fontWeight = FontWeight.Normal, lineHeightStyle = FieldLine),
                     color = palette.rose,
                 )
@@ -357,12 +368,12 @@ private fun Trailing(height: Dp, content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** The eye at the end of a password [ClearAirField]: open while the password is hidden, and struck through once it shows. */
+/** The eye at the end of a password field, named for the [field] it shows: open while the password is hidden, and struck through once it shows. */
 @Composable
-fun ClearAirEyeToggle(shown: Boolean, onToggle: () -> Unit) {
+fun ClearAirEyeToggle(shown: Boolean, field: String, onToggle: () -> Unit) {
     ClearAirIconButton(
         glyph = if (shown) ClearAirGlyph.EYE_OFF else ClearAirGlyph.EYE,
-        label = if (shown) "Hide password" else "Show password",
+        label = if (shown) "Hide password for $field" else "Show password for $field",
         onClick = onToggle,
     )
 }

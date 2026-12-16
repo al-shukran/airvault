@@ -1,5 +1,8 @@
 package app.lumio.ui.screenshot
 
+import androidx.compose.ui.unit.DpSize
+import app.lumio.ui.send.alsoSignedRow
+import app.lumio.btc.BtcCancel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
@@ -365,6 +368,41 @@ class LumioCoverageScreenshotTest {
                 onBack = {},
                 onLock = {},
                 confirms = listOfNotNull(coinsConfirm(plan, tickedFor = null) {}),
+            )
+        }
+    }
+
+    /** The review of a send whose request also carries the cancel Lensly signs with it (#3810): the row closes the facts. */
+    @Test
+    fun bitcoinSendReviewCancel() = cancelReview("bitcoin_send_review_cancel")
+
+    @Test
+    fun bitcoinSendReviewCancelLargeFont() = cancelReview("bitcoin_send_review_cancel_360_font_1_3", DpSize(360.dp, 800.dp), fontScale = 1.3f)
+
+    private fun cancelReview(name: String, frame: DpSize? = null, fontScale: Float = 1f) {
+        val cancel = checkNotNull(BtcCancel.presigned(btcPlan, 0, btcPlan.feeRateSatPerVb, signsCancel = true))
+        val rows = btcRows(btcPlan, "Native SegWit", "m/84'/0'/0'") + alsoSignedRow(btcText(cancel.feeSats))
+        compose.lumioSnapshot(name, frame = frame, fontScale = fontScale, beforeCapture = {
+            mainClock.autoAdvance = true
+            onNodeWithText("Also signed: a cancel back to this wallet's own address").performScrollTo()
+            waitForIdle()
+        }) {
+            SendReviewPage(
+                heading = AnnotatedString("Send ${btcText(btcPlan.amountSats)} from Native SegWit to ${groupAddress(btcPlan.recipient)}?"),
+                toTitle = groupAddress(btcPlan.recipient),
+                toDetail = "",
+                toAddress = btcPlan.recipient,
+                validLine = "Address is valid on Bitcoin Mainnet",
+                firstTime = null,
+                rows = rows,
+                warnings = emptyList(),
+                notice = null,
+                onShow = {},
+                onEdit = {},
+                backLabel = "Amount",
+                offline = null,
+                onBack = {},
+                onLock = {},
             )
         }
     }

@@ -9,7 +9,7 @@ AirVault has two phone apps and one shared code base:
 - **Lumio** (`lumio/`) is the online companion wallet. It tracks accounts and balances, builds transactions, and broadcasts them.
 - **`shared/`** holds code both apps use: crypto, UR/QR transport, the parser sandbox, the address book.
 
-The two apps talk only through QR codes. Lumio never sees a private key. Lensly never touches a network.
+The two apps talk only through QR codes. Lumio never sees the seed phrase or a wallet private key. A listed trading site that you allow may keep a limited trading key in Lumio's browser. That key can trade for your account without Lensly, and those trades can lose your funds. Lensly never touches a network.
 
 This document says what a chain app is, what it must provide, and what the core does for it. All four current chains (Bitcoin, EVM, Solana, Algorand) must be moved onto this contract in Phase 2.9.
 
@@ -872,6 +872,13 @@ The rule from the project's design rules applies to every chain app: nothing rea
 - Everything from Lumio is untrusted. Lensly re-parses and re-validates; it does not reuse Lumio's checks.
 - The parser runs in the sandbox process with `ParserLimits`. An app parser that throws is reported as a refusal, not a crash.
 - Off-chain metadata never reaches Lensly (5.3).
+
+### 8.8 Password guesses and a locked phone
+
+- The Keystore keys of a password check (the slot key, the header key and the Delay State keys) are made with `setUnlockedDeviceRequired(true)`. Android refuses them while the device is locked, so a locked, seized phone gives no way to test an App Password or Duress Password guess outside the failure count.
+- Remaining limit: an attacker with root, or with code running as the app, on an unlocked phone (or with the device credential to unlock it) can still test guesses through these keys with no count, delay or erase. Each guess still costs one Argon2id derivation and one Keystore operation on that phone. Opening the vault also needs the hardware key and the device credential.
+- A vault made by Lumio 1.1.0 keeps its slot key and header key without this rule. Its Delay State keys get it at the next save.
+- On Android 12 to 14 a non-strong biometric, such as face unlock on many phones, does not give access to these keys again. The vault then refuses, counting nothing and erasing nothing, until the phone is locked and unlocked with its PIN, pattern or password.
 
 ---
 

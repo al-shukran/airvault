@@ -6,6 +6,8 @@ import app.lumio.data.provider.ApprovalLogs
 import app.lumio.data.provider.BlockHashAt
 import app.lumio.data.provider.BlockTimeAt
 import app.lumio.data.provider.Broadcast
+import app.lumio.data.provider.ChainAnswer
+import app.lumio.data.provider.ChainRead
 import app.lumio.data.provider.ContractCall
 import app.lumio.data.provider.EstimateGas
 import app.lumio.data.provider.EvmLog
@@ -101,6 +103,13 @@ internal object EvmCalls {
                 val read = { hexData(call("eth_call", JsonArray(listOf(transaction, JsonPrimitive(LATEST))))) }
                 val minBlock = req.minBlock
                 if (minBlock == null) read() else held(minBlock, { method, params -> call(method, params) }, read)
+            }
+            is ChainRead -> try {
+                ChainAnswer.Result(call(req.method, req.params, nullIsAnswer = true))
+            } catch (e: ProviderError.JsonRpcError) {
+                // A revert is the contract's answer: another endpoint gives the same one, and this endpoint did not fail.
+                if (!e.reverted) throw e
+                ChainAnswer.Reverted(e.data)
             }
             else -> throw ProviderError.Unsupported()
         }

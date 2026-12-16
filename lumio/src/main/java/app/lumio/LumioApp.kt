@@ -24,6 +24,8 @@ import app.lumio.btc.scanJob
 import app.lumio.chains.NativeBalances
 import app.lumio.data.MonotonicClock
 import app.lumio.data.WallClock
+import app.lumio.market.MARKETPLACE
+import app.lumio.market.WebsiteData
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.PreferRpcStore
 import app.lumio.data.db.LumioDatabase
@@ -77,12 +79,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import app.lumio.market.positions.PositionReader
+import app.lumio.market.positions.positionReaders
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 /**
- * Lumio's application object. It owns the holders that the shared cover and gate use, the chain registry, and the RPC client. Lumio holds no key
+ * Lumio's application object. It owns the holders that the shared cover and gate use, the chain registry, and the RPC client. Lumio holds no wallet key
  * material. Its vault is the App Password gate, and it keeps no wallet secret. The Bitcoin data path is one scheduler over the Esplora providers,
  * one scan queue and one scan runner, all shared by every screen.
  */
@@ -124,6 +128,9 @@ class LumioApp : Application(), VaultApplication {
         evmReads?.takeIf { it.first === session }?.let { return it.second }
         return EvmReads.open(session, rpcHttp, rpcScope, allowLocalHttp = BuildConfig.DEBUG).also { evmReads = session to it }
     }
+
+    /** The position readers of a session. Tests put fake readers here. */
+    internal var positionReadersOf: (VaultSession) -> List<PositionReader> = { positionReaders(this, it, MARKETPLACE) }
 
     private var nativeScheduler: Pair<VaultSession, Scheduler>? = null
 
@@ -317,6 +324,9 @@ class LumioApp : Application(), VaultApplication {
     /** Runs [block] on the application's own scope, so it goes on when the screen that started it closes. */
     fun runInAppScope(block: suspend () -> Unit): Job = scope.launch { block() }
 
+    /** The shred that the start of the app began, for tests to wait on. */
+    internal var startupShred: Job? = null
+
     override fun onCreate() {
         super.onCreate()
         // The QR decoder runs in an isolated process that cannot open preferences or files; it needs none of the app's state.
@@ -325,9 +335,28 @@ class LumioApp : Application(), VaultApplication {
         // A video that an interrupted recording left in the cache is plain, so it goes at the start, as in Lensly. A large one takes
         // seconds, so it goes in the background.
         val layout = VaultLayout.of(this)
-        shredRecordingInBackground { layout.shredRecordingAtStartup() }
+        // Before any web view: website data that was marked for deletion goes.
+        websiteData.deletePending()
+        startupShred = shredRecordingInBackground { layout.shredRecordingAtStartup() }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
         runInAppScope { registry }
+    }
+
+    /** What the in-app browser keeps on this phone. */
+    internal val websiteData: WebsiteData by lazy { WebsiteData.of(this) }
+
+    /**
+     * Makes the website data safe for a web view under [vault]: the data of another vault goes, and the marker of this one is written. It returns true,
+     * and throws rather than let a web view open on data it could not check. It returns false when [vault] is no longer the open one: a lock can
+     * come after the last key use, while the marker is written, and then no web view may open.
+     */
+    internal suspend fun openWebsiteData(vault: LumioVault): Boolean = purges.withLock {
+        check(websiteData.deletePending()) { "Website data marked for deletion is still on disk." }
+        websiteData.purge(vault.cache)
+        websiteData.mark(vault.cache)
+        if (lumioVault() !== vault) return@withLock false
+        websiteData.webViewMade()
+        true
     }
 
     /** Opens Lumio's state for an unlocked vault, runs [purgeGone] for it, and resumes the scan jobs that an earlier session left pending. */
@@ -367,12 +396,14 @@ class LumioApp : Application(), VaultApplication {
     private val purges = Mutex()
 
     /**
-     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and the shared
-     * receive code, which names an address of the vault that went. Every unlock runs it, kept by the gate or not.
+     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, the shared
+     * receive code, which names an address of the vault that went, and that vault's website data. Every unlock runs it, kept by the gate or not.
      */
     private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
         // A code shared in an earlier session names an address, and the vault that owned it may be gone.
         receiveShareDir(this@LumioApp).deleteRecursively()
+        // Website data that no marker of this vault covers was written under another one.
+        websiteData.purge(vault.cache)
         vault.cache.purgeUnreadable()
         ScanQueue { vault.scanRows }.purgeUnreadable()
         vault.attempts.purgeUnreadable()
@@ -411,15 +442,14 @@ class LumioApp : Application(), VaultApplication {
 
     private fun databaseFile(): File = lumioDatabaseFile(VaultLayout.of(this))
 
-    /** Reset Lumio: closes the database, then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
+    /** Reset Lumio: closes the database (a failing close skips no erase), then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
-        closeDatabase()
-        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings)
+        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings, ::closeDatabase, websiteData::clear)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */
     private fun onVaultErased() {
-        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder)
+        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder, websiteData::clear)
     }
 
     @Synchronized

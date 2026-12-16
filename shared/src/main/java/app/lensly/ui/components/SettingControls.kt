@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.LenslySpacing
@@ -115,6 +116,7 @@ fun <T> SliderSetting(
     val selectedIndex = selected?.let { options.indexOf(it) }?.takeIf { it >= 0 }
     var position by remember(selectedIndex) { mutableFloatStateOf((selectedIndex ?: 0).toFloat()) }
     val shown = options[position.roundToInt().coerceIn(0, options.lastIndex)]
+    val valueText = if (selectedIndex == null) "—" else label(shown)
     if (LocalLenslyClearPalette.current != null) {
         ClearSliderSetting(
             title = title,
@@ -133,7 +135,7 @@ fun <T> SliderSetting(
     Column(modifier = modifier.fillMaxWidth().padding(vertical = LenslySpacing.md)) {
         Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
         Text(
-            text = if (selectedIndex == null) "—" else label(shown),
+            text = valueText,
             style = MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
@@ -143,7 +145,10 @@ fun <T> SliderSetting(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Slider(
-            modifier = Modifier.semantics { contentDescription = title },
+            modifier = Modifier.semantics {
+                contentDescription = title
+                stateDescription = valueText
+            },
             value = position,
             onValueChange = { position = it },
             onValueChangeFinished = { onSelect(options[position.roundToInt().coerceIn(0, options.lastIndex)]) },
@@ -214,7 +219,7 @@ fun NumberField(
             onValueChange = { typed ->
                 if (typed.length <= MAX_NUMBER_DIGITS && typed.all { it.isDigit() }) onText(typed)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
             enabled = enabled,
             singleLine = true,
             isError = error != null,

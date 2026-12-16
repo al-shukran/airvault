@@ -3,6 +3,8 @@ package app.lensly.ui.flow
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -102,6 +104,7 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
@@ -296,12 +299,14 @@ internal fun PairWizard(
     // The check is held by a view model of the screen's back stack entry, so a rotation still routes its outcome (#3608).
     val work = viewModel { PasswordCheckWork() }
     val checking = work.checking
+    var refused by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
+                refused = false
                 work.stopped()
             }
         }
@@ -322,6 +327,7 @@ internal fun PairWizard(
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
+                refused = false
                 step = PairStep.INSTRUCTIONS
             }
         }
@@ -335,7 +341,7 @@ internal fun PairWizard(
             // one that ends once the password step is no longer shown, as on a wizard that a rotation started again.
             PasswordCheck.Accepted ->
                 if (passwordAsked && work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-            PasswordCheck.Rejected -> Unit
+            PasswordCheck.Rejected -> refused = passwordAsked
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }
@@ -343,6 +349,7 @@ internal fun PairWizard(
     }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
+        refused = false
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
@@ -375,6 +382,7 @@ internal fun PairWizard(
             stepCount = PairStep.entries.size,
             step = PairStep.CODE.ordinal + 1,
             warning = triesLeft?.let(::eraseWarning),
+            refused = refused,
         )
     } else {
         PairWizardScreen(
@@ -467,10 +475,13 @@ internal fun PairWizardScreen(
     ) {
         PairStepIndicator(step = step)
         Spacer(Modifier.height(ClearAirSpacing.sm))
+        // Under reduced motion a step replaces the one before it at once, with no slide, fade or size change.
+        val reduced = LocalReducedMotion.current
         AnimatedContent(
             targetState = step,
             modifier = Modifier.fillMaxWidth(),
             transitionSpec = {
+                if (reduced) return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
                 val forward = targetState > initialState
                 val enter = fadeIn(tween(STEP_ENTER_MS)) +
                     slideInHorizontally(tween(STEP_ENTER_MS)) { if (forward) it / 8 else -it / 8 }

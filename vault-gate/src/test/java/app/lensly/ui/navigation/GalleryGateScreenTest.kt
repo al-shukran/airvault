@@ -158,7 +158,7 @@ class GalleryGateScreenTest {
         compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
 
         compose.onNodeWithText("Application Password", ignoreCase = true).assertExists()
-        assertEquals(0, compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription("Photo", substring = true).fetchSemanticsNodes().size)
     }
 
     @Test
@@ -179,7 +179,7 @@ class GalleryGateScreenTest {
         compose.onNodeWithContentDescription("1 characters entered").assertExists()
 
         compose.onNodeWithText("Application Password", ignoreCase = true).assertExists()
-        assertEquals(0, compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithContentDescription("Photo", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, keys.pendingKeyReads, "the pending photo key was read before setup")
         assertEquals(filesBefore, filesUnder(tmp.root), "a file changed before setup")
     }
@@ -240,7 +240,7 @@ class GalleryGateScreenTest {
         return vault
     }
 
-    private fun photosShown(): Boolean = compose.onAllNodesWithContentDescription("Photo").fetchSemanticsNodes().isNotEmpty()
+    private fun photosShown(): Boolean = compose.onAllNodesWithContentDescription("Photo", substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Saves a photo as the cover's camera does before setup: the pending key pair is made, and the shot is sealed to its public half. */
     private fun savePhotoBeforeSetup() {

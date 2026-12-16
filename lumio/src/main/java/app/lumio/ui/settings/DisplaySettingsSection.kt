@@ -129,6 +129,7 @@ fun DisplaySettingsSection(
         modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 6.dp),
         showStops = false,
         surface = LocalClearAirPalette.current.background,
+        spoken = stops.map { LocalFiat.current.amount(it) },
     )
     SettingsExplainer(
         text = if (settings.smallBalanceUsd > 0.0) {

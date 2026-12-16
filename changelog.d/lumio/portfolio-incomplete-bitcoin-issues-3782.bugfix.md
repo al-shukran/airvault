@@ -1,1 +1,0 @@
-The Portfolio's Bitcoin row says "Incomplete" when an account's last scan failed part way or an account has no scan yet, as the wallet's account row does, so a partial total no longer reads as the whole balance. A scan that failed before it read any coins no longer shows the side as having no balances.

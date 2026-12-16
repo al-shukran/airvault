@@ -56,6 +56,15 @@ fun EntryGesturePad(
     var zoom by remember { mutableFloatStateOf(1f) }
     var performed by remember { mutableStateOf(false) }
     var mode by remember { mutableStateOf(CameraMode.PHOTO) }
+    // The gesture and the screen-reader action Camera options both complete the practice, and only the first counts.
+    val performOnce: () -> Unit = {
+        if (!performed) {
+            performed = true
+            currentOnPerformed()
+        }
+    }
+    // The pinch and the screen-reader actions Zoom in and Zoom out change the simulated zoom the same way.
+    val zoomBy: (Float) -> Unit = { scale -> zoom = (zoom * scale).coerceIn(PAD_MIN_ZOOM, PAD_MAX_ZOOM) }
 
     Box(
         modifier = modifier
@@ -67,27 +76,30 @@ fun EntryGesturePad(
                     touch = touch,
                     zoomRatio = { zoom },
                     onFocus = {},
-                    onZoom = { scale -> zoom = (zoom * scale).coerceIn(PAD_MIN_ZOOM, PAD_MAX_ZOOM) },
-                    onHiddenEntry = {
-                        if (!performed) {
-                            performed = true
-                            currentOnPerformed()
-                        }
-                    },
+                    onZoom = zoomBy,
+                    onHiddenEntry = performOnce,
                 )
             },
     ) {
         ViewfinderOverlay(
-            flashAvailable = true,
+            flashAvailable = false,
+            keepFlashHeight = true,
             flashOn = false,
             onToggleFlash = {},
             showCaptureFailure = false,
             onOpenGallery = {},
+            galleryEnabled = gesture == EntryGesture.THUMBNAIL_HOLD_SWIPE,
             mode = mode,
             onModeChange = { mode = it },
             onShutter = { touch.onShutterClick(onShutterClick) },
             onFlip = { touch.onModeSwitch(SystemClock.uptimeMillis()) },
             modifier = Modifier.fillMaxSize(),
+            viewfinderModifier = Modifier.viewfinderSemantics(
+                zoom = zoom,
+                zoomRange = PAD_MIN_ZOOM..PAD_MAX_ZOOM,
+                onZoomBy = zoomBy,
+                onCameraOptions = performOnce,
+            ),
             onViewfinderBounds = { touch.viewfinder = it },
             onControlPlaced = { region, coords -> touch.placeControl(region, coords) },
         )

@@ -9,7 +9,7 @@ import java.util.Locale
 /**
  * The revoke of an ERC-20 approval (#2762): a [PreparedSend] of [SendKind.REVOKE] from the owner's account to the token contract, of 0 in the native
  * coin, with approve(spender, 0) as its only data. It moves no coin and no token; it sets what the spender may still take from the account to 0.
- * Lensly reads it as "Approves <spender> to spend 0 <symbol>." with no warning. The revoke of an allowance held inside Permit2 (#3341) is a
+ * Lensly 1.3.0 reads it as "Approves <spender> to spend 0 <symbol>." and later versions as a removal, both with no warning. The revoke of an allowance held inside Permit2 (#3341) is a
  * [SendKind.PERMIT2_REVOKE] instead: it calls Permit2 with approve(token, spender, 0, 0).
  */
 object EvmRevoke {

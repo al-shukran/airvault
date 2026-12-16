@@ -94,6 +94,7 @@ private fun DeviceProtectionEnableScreen(
     if (current is BiometricEnableStep.Password) {
         PasswordStep(
             busy = current.busy,
+            refused = current.refused,
             length = length,
             onKey = { c ->
                 if (awaitingPassword && password.append(c)) length = password.length

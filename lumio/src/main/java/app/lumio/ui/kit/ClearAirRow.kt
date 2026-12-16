@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -78,8 +80,8 @@ private val INDEX = ClearAirType.address.copy(fontSize = 11.5.sp, lineHeight = 1
 
 /**
  * A row of a list: an optional [leading] logo, monogram or glyph disc, a [title], a [description] under it when given, an optional [trailing] value, and a
- * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [descriptionSuffix]
- * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionSpoken] is what a screen reader says for the [description] in its place, such as an address said in full. A [descriptionAddress] is an address drawn after the [description] and a " · ", in the mono face, as the send frames have "Air 1 · 0x1020…122D"; the description keeps its own face. A [descriptionLine] takes the place of the [description] when its parts are
+ * chevron when the row opens something ([onClick]). The row is 62 dp at least and grows with its text, which wraps and is never cut. A [titleSpoken] is what a screen reader says for the [title] in its place. A [titleShown] is what is drawn for the [title], with break opportunities of its own, while the [title] is what is read and found. A [descriptionSuffix]
+ * is drawn in the description's text right after its last word, such as a row of chain logos, so it follows that word when the description wraps. A [descriptionSpoken] is what a screen reader says for the [description] in its place, such as an address said in full. A [descriptionAddress] is an address drawn after the [description] and a " · ", in the mono face, as the send frames have "Air 1 · 0x1020…122D"; the description keeps its own face. An [onLongClick] is what a held press does on a row that opens something. An [alignTop] row keeps its leading mark and its chevron on the first line, for a row of many lines. A [descriptionLine] takes the place of the [description] when its parts are
  * separate elements, such as a status glyph, its word and a note. A [tag] and an [index] follow the title. A [divider] is a hairline on the
  * row's top edge, which starts at the text when the row has a [leading] mark and at the gutter when it has none, so a list sets it on every row but the
  * first. A [lineBox] row sets its title and description in the line box of the mock's browser, centred as its flex row centres them, as the approved
@@ -115,6 +117,13 @@ fun ClearAirRow(
     dividerFromEdge: Boolean = false,
     valueLayout: ValueLayout? = null,
     descriptionRun: AnnotatedString? = null,
+    onLongClick: (() -> Unit)? = null,
+    alignTop: Boolean = false,
+    titleSpoken: String? = null,
+    titleShown: String? = null,
+    selected: Boolean? = null,
+    checked: Boolean? = null,
+    expanded: Boolean? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -122,7 +131,8 @@ fun ClearAirRow(
     val inset = if (leading != null) ClearAirSpacing.gutter + DISC + ClearAirSpacing.sm else ClearAirSpacing.gutter
     val footer = address != null && (description != null || descriptionLine != null)
     val minHeight = if (compact) COMPACT_HEIGHT else ROW_HEIGHT
-    val shownTitle = if (valueLayout != null) keepNumbersWithWords(title) else title
+    val shownTitle = titleShown ?: if (valueLayout != null) keepNumbersWithWords(title) else title
+    val wholeTitle = if (titleShown != null) Modifier.saysWhole(title) else Modifier
     val shownDescription = if (valueLayout != null) description?.let(::keepNumbersWithWords) else description
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
@@ -166,13 +176,15 @@ fun ClearAirRow(
         }
     }
     val pressed = if (onClick != null) {
-        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+        // The state comes before the press: Compose keeps the first Role set on a node, so the press Button role would win if it came first.
+        rowState(selected = selected, checked = checked, expanded = expanded)
+            .then(Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick, onLongClick = onLongClick))
     } else {
         Modifier
     }
     val content: @Composable RowScope.() -> Unit = {
         if (leading != null) {
-            leading()
+            if (alignTop) Box(Modifier.align(Alignment.Top)) { leading() } else leading()
             Spacer(Modifier.width(ClearAirSpacing.sm))
         }
         Column(modifier = Modifier.weight(1f).then(if (lineBox) Modifier.align(CssCentre) else Modifier)) {
@@ -182,14 +194,14 @@ fun ClearAirRow(
                         text = inlineIndex,
                         style = titleStyle,
                         color = if (destructive) palette.rose else palette.ink,
-                        modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
+                        modifier = Modifier.weight(1f, fill = false).spokenMint(title).spokenAs(titleSpoken).offset(y = -titleLift),
                     )
                 } else {
                     Text(
                         text = shownTitle,
                         style = titleStyle,
                         color = if (destructive) palette.rose else palette.ink,
-                        modifier = Modifier.weight(1f, fill = false).spokenMint(title).offset(y = -titleLift),
+                        modifier = Modifier.weight(1f, fill = false).then(wholeTitle).spokenMint(title).spokenAs(titleSpoken).offset(y = -titleLift),
                     )
                     if (index != null) {
                         Text(text = index, style = INDEX, color = palette.ink2, maxLines = 1, modifier = Modifier.padding(start = ClearAirSpacing.xxs).offset(y = -indexLift))
@@ -241,7 +253,8 @@ fun ClearAirRow(
                 glyph = ClearAirGlyph.CHEVRON,
                 color = palette.ink3,
                 size = 16.dp,
-                modifier = Modifier.offset(y = chevronDrop).testTag(ROW_CHEVRON_TAG).graphicsLayer { scaleX = if (mirrored) -1f else 1f },
+                modifier = (if (alignTop) Modifier.align(Alignment.Top).padding(top = 2.dp) else Modifier)
+                    .offset(y = chevronDrop).testTag(ROW_CHEVRON_TAG).graphicsLayer { scaleX = if (mirrored) -1f else 1f },
             )
         }
     }
@@ -366,3 +379,26 @@ fun ClearAirRowValue(value: String, note: String? = null, noteColor: Color = Loc
     }
 }
 
+/**
+ * The state a row that [onClick] opens exposes: [selected] for a choice (RadioButton), [checked] for a box (Checkbox), [expanded] for a toggle.
+ * A null state adds nothing.
+ */
+private fun rowState(selected: Boolean?, checked: Boolean?, expanded: Boolean?): Modifier {
+    if (selected == null && checked == null && expanded == null) return Modifier
+    return Modifier.semantics {
+        if (selected != null) {
+            this[SemanticsProperties.Role] = Role.RadioButton
+            this[SemanticsProperties.Selected] = selected
+        }
+        if (checked != null) {
+            this[SemanticsProperties.Role] = Role.Checkbox
+            this[SemanticsProperties.ToggleableState] = ToggleableState(checked)
+        }
+        if (expanded != null) this[SemanticsProperties.StateDescription] = if (expanded) "Expanded" else "Collapsed"
+    }
+}
+
+/** The state of a toggle that opens and closes its content: a screen reader says Expanded or Collapsed. */
+internal fun Modifier.expandedState(expanded: Boolean): Modifier = semantics {
+    this[SemanticsProperties.StateDescription] = if (expanded) "Expanded" else "Collapsed"
+}

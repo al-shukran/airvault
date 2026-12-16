@@ -18,6 +18,7 @@ import app.lensly.ui.navigation.openHidden
 import app.lumio.data.net.Networks
 import app.lumio.evm.EvmCatalog
 import app.lumio.evm.EvmEdits
+import app.lumio.evm.EvmSettings
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
 import app.lumio.pair.PairedWallet
@@ -33,9 +34,7 @@ import app.lumio.ui.shell.LumioRootScreen
 import app.lumio.ui.shell.offlineBand
 import app.lumio.ui.shell.rememberOnline
 import app.lumio.wallets.WalletAccounts
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** The test networks that have no switch: one each on Bitcoin, Solana and Algorand, which Lumio reads on every build. */
 private const val FIXED_TEST_NETWORKS = 3
@@ -120,8 +119,8 @@ private fun LumioTab.route(): String = when (this) {
 
 
 /**
- * The test networks page: the EVM test networks with a switch each, and the networks that have no switch. The settings are read on the first frame,
- * and each switch is written at once. A refused change says why under the intro.
+ * The test networks page: the EVM test networks with a switch each, and the networks that have no switch. The settings are read once the page is up,
+ * off the main thread, so the first frames list no EVM networks, and each switch is written at once. A refused change says why under the intro.
  */
 @Composable
 internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate, onLock: () -> Unit) {
@@ -131,7 +130,8 @@ internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
     if (session == null) return
-    var settings by remember(session) { mutableStateOf(EvmSettingsStore.read(session)) }
+    var settings by remember(session) { mutableStateOf<EvmSettings?>(null) }
+    LaunchedEffect(session) { settings = screenRead { EvmSettingsStore.read(session) } }
     var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val online = rememberOnline()
@@ -143,15 +143,17 @@ internal fun TestNetworksRoute(navController: NavHostController, gate: VaultGate
         onLock = onLock,
     ) {
         TestNetworksScreen(
-            chains = EvmCatalog.chains(app.registry, settings).filter { it.testnet },
-            enabled = settings.enabled,
+            chains = settings?.let { EvmCatalog.chains(app.registry, it).filter { chain -> chain.testnet } }.orEmpty(),
+            enabled = settings?.enabled.orEmpty(),
             notice = notice,
             onEnabled = { chainId, on ->
                 scope.launch {
-                    notice = withContext(Dispatchers.IO) {
-                        EvmSettingsStore.change(session, app.evmRpc) { current, _ -> EvmEdits.setEnabled(current, chainId, on) }
-                    }
-                    settings = withContext(Dispatchers.IO) { EvmSettingsStore.read(session) }
+                    // A lock during the write or the read ends this quietly: the cover is up, and the next session reads again.
+                    val (refusal, next) = screenRead {
+                        EvmSettingsStore.change(session, app.evmRpc) { current, _ -> EvmEdits.setEnabled(current, chainId, on) } to EvmSettingsStore.read(session)
+                    } ?: return@launch
+                    notice = refusal
+                    settings = next
                 }
             },
             onAddCustom = { navController.navigate(LumioRoute.SETTINGS_ADD_NETWORK) },
@@ -172,6 +174,7 @@ internal fun backLabelOf(route: String?): String = when (route) {
     LumioRoute.WALLETS -> "Accounts"
     LumioRoute.PORTFOLIO -> "Portfolio"
     LumioRoute.EXPLORE -> "Explore"
+    LumioRoute.EXPLORE_MORE -> "More"
     LumioRoute.SETTINGS -> "Settings"
     LumioRoute.SETTINGS_NETWORKS -> "Networks"
     LumioRoute.TEST_NETWORKS -> "Test Networks"
@@ -194,7 +197,7 @@ private fun scanChain(app: LumioApp, gate: VaultGate, mode: NetworkMode, listVer
         value = if (session == null) {
             null
         } else {
-            withContext(Dispatchers.IO) {
+            screenRead {
                 val settings = EvmSettingsStore.read(session)
                 val on = EvmCatalog.chains(app.registry, settings).filter { it.chainId in settings.enabled && mode.holds(it) }
                 ScanChain(scanChainOf(on.map { it.chainId }, mode))
@@ -209,14 +212,14 @@ private fun scanChain(app: LumioApp, gate: VaultGate, mode: NetworkMode, listVer
 private fun testNetworkSummary(app: LumioApp, gate: VaultGate, listVersion: Int): TestNetworkSummary {
     val session = gate.openSession()
     val summary by produceState(initialValue = TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList()), session, listVersion) {
-        value = if (session == null) {
-            TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList())
+        if (session == null) {
+            value = TestNetworkSummary(FIXED_TEST_NETWORKS, emptyList())
         } else {
-            withContext(Dispatchers.IO) {
+            screenRead {
                 val settings = EvmSettingsStore.read(session)
                 val on = EvmCatalog.chains(app.registry, settings).filter { it.testnet && it.chainId in settings.enabled }
                 TestNetworkSummary(on.size + FIXED_TEST_NETWORKS, on.map { it.name })
-            }
+            }?.let { value = it }
         }
     }
     return summary

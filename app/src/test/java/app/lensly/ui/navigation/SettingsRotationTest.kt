@@ -3,6 +3,11 @@ package app.lensly.ui.navigation
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -30,6 +35,7 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
@@ -97,9 +103,7 @@ class SettingsRotationTest {
     fun aRotationDuringTheLastWrongFailureLimitsTryStillLeavesAfterTheErase() {
         oneTryLeft()
         show(FAILURE_CAP)
-        compose.onNodeWithContentDescription("Longest Wait").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        compose.onNodeWithText("Continue").performClick()
-        settle()
+        chooseShortestWait()
 
         submitHeld(WRONG)
         rotate()
@@ -115,15 +119,14 @@ class SettingsRotationTest {
     @Test
     fun aRotationDuringARightFailureLimitsTryStillSavesAndReturns() {
         show(FAILURE_CAP)
-        compose.onNodeWithContentDescription("Longest Wait").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        compose.onNodeWithText("Continue").performClick()
-        settle()
+        chooseShortestWait()
 
         WRONG.forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
         compose.onNodeWithContentDescription("Done").performClick()
         awaitUntil { !showing(CHECKING) }
         assertEquals(FAILURE_CAP, route(), "a wrong password stays on the screen")
         assertFalse(showing(CHECKING), "a wrong password returns to the password step")
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertExists()
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
 
         submitHeld(APP)
@@ -138,9 +141,7 @@ class SettingsRotationTest {
     @Test
     fun aRotationDuringAnUnreadableFailureLimitsCheckStillShowsUnavailable() {
         show(FAILURE_CAP)
-        compose.onNodeWithContentDescription("Longest Wait").performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
-        compose.onNodeWithText("Continue").performClick()
-        settle()
+        chooseShortestWait()
 
         unreadable = true
         submitHeld(APP)
@@ -179,6 +180,22 @@ class SettingsRotationTest {
         assertEquals(ProxyPolicy.REFUSE_ALL_PROXIES, SettingsStore(gate.openSession()!!).load().proxyPolicy)
     }
 
+    @Test
+    fun aWrongProxyPolicyPasswordIsAnnouncedAndTheNextCheckClearsIt() {
+        show(PROXY_POLICY)
+        choosePolicy()
+
+        WRONG.forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
+        compose.onNodeWithContentDescription("Done").performClick()
+        awaitUntil { !showing(CHECKING) }
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertExists()
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+
+        submitHeld(WRONG)
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
+        release()
+    }
+
     /** Sets the fewest wrong tries before the erase, and makes all of them but the last. */
     private fun oneTryLeft() = runBlocking {
         assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
@@ -192,8 +209,26 @@ class SettingsRotationTest {
     private fun choosePolicy() {
         awaitUntil { showing("Refuse All Proxies") }
         compose.onNodeWithText("Refuse All Proxies").performClick()
-        compose.onNodeWithText("Continue").performClick()
+        pressContinue()
+    }
+
+    /** Chooses the shortest wait of Failure Limits and continues to the App Password. A slider is off until its saved value is read. */
+    private fun chooseShortestWait() {
+        awaitEnabled(hasContentDescription("Erase After"))
+        awaitEnabled(hasContentDescription("Longest Wait")).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        pressContinue()
+    }
+
+    /** Taps Continue once it is enabled: until the saved value is read it is disabled and a tap does nothing. */
+    private fun pressContinue() {
+        awaitEnabled(hasText("Continue")).performClick()
         settle()
+    }
+
+    private fun awaitEnabled(matcher: SemanticsMatcher): SemanticsNodeInteraction {
+        val enabled = matcher and isEnabled()
+        awaitUntil { compose.onAllNodes(enabled).fetchSemanticsNodes().isNotEmpty() }
+        return compose.onNode(enabled)
     }
 
     /** Opens [screen] above Settings in a hidden graph. Its routes navigate with the controller of the composition that made them. */

@@ -28,6 +28,8 @@ import app.lumio.data.config.FinishSetupStore
 import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.evm.CustomChainInput
 import app.lumio.evm.EvmSettingsStore
+import app.lumio.market.ConnectionStore
+import app.lumio.market.MARKETPLACE
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.sharedAddressBook
 import app.lumio.ui.kit.LumioTab
@@ -53,6 +55,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 
@@ -111,7 +114,12 @@ private fun SettingsRoute(
     val scope = rememberCoroutineScope()
     TabRoute(tab = LumioTab.SETTINGS, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         LumioSettingsScreen(
-            rows = settingsRows(current, gesture, BuildConfig.VERSION_NAME),
+            rows = settingsRows(
+                current,
+                gesture,
+                BuildConfig.VERSION_NAME,
+                connectedSites = current.connectedSites?.let { counts -> counts.entries.toList().active(selection) { it.key }?.value ?: 0 },
+            ),
             finish = current.finish,
             onFinish = { item -> navController.navigate(LumioRoute.settingsPage(item.page)) },
             onOpen = { page -> navController.navigate(LumioRoute.settingsPage(page)) },
@@ -141,6 +149,11 @@ internal class SettingsFactsHolder(private val vault: LumioVault) {
     }
 }
 
+private fun connectedSiteCounts(vault: LumioVault, walletIds: List<String>): Map<String, Int> {
+    val connections = ConnectionStore(vault.cache)
+    return runBlocking { walletIds.associateWith { connections.list(it).size } }
+}
+
 /** What the list shows, read from the open vault and its session. Runs off the main thread. */
 private fun readFacts(vault: LumioVault, session: VaultSession): SettingsFacts {
     val configs = vault.configs()
@@ -156,6 +169,7 @@ private fun readFacts(vault: LumioVault, session: VaultSession): SettingsFacts {
         wallets = wallets.size,
         addresses = sharedAddressBook(wallets).size,
         finish = FinishSetupStore.read(session),
+        connectedSites = if (MARKETPLACE) connectedSiteCounts(vault, wallets.map { it.id }) else null,
     )
 }
 
@@ -241,6 +255,11 @@ internal fun NavGraphBuilder.settingsPageRoutes(
         )
         LumioBackdrop(selection) { RevokeRoute(navController = navController, gate = gate, mode = selection.mode, key = key, onLock = onLock) }
     }
+    if (MARKETPLACE) {
+        lumioComposable(LumioRoute.SETTINGS_SITES) {
+            LumioBackdrop(selection) { ConnectedSitesRoute(navController = navController, gate = gate, selection = selection, onLock = onLock) }
+        }
+    }
     lumioComposable(LumioRoute.SETTINGS_SECURITY) {
         LumioBackdrop(selection) { SecuritySettingsRoute(navController = navController, gate = gate, lockChoices = lockChoices, onLock = onLock) }
     }
@@ -317,12 +336,19 @@ private fun AddCustomNetworkRoute(navController: NavHostController, gate: VaultG
  * Password step, the Hidden Entry Gesture, whose row opens the choice shared through :shared, and the lock. Each choice applies as the owner makes it.
  */
 @Composable
-private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
-    val session = gate.openSession() ?: return
+internal fun SecuritySettingsRoute(navController: NavHostController, gate: VaultGate, lockChoices: LockSettingsState, onLock: () -> Unit) {
+    val session = gate.openSession()
+    LaunchedEffect(session == null) {
+        if (session == null) navController.openHidden(GateRoutes.GATE)
+    }
+    session ?: return
     val biometric = (LocalContext.current.applicationContext as LumioApp).biometricUnlock
     val top by navController.currentBackStackEntryAsState()
     val scope = rememberCoroutineScope()
     val canEnable = remember { biometric.canEnable() }
+    // The finish-setup record is read off the main thread. A lock during the read ends it quietly, and the row shows "not set" until it lands.
+    var duressSet by remember { mutableStateOf(false) }
+    LaunchedEffect(top) { screenRead { FinishItem.DURESS in FinishSetupStore.read(session).done }?.let { duressSet = it } }
     // Read again each time this page comes back to the top, because the App Password step may have turned the setting on.
     var on by remember(top) { mutableStateOf(biometric.isOn()) }
     SecuritySettingsPage(
@@ -330,7 +356,7 @@ private fun SecuritySettingsRoute(navController: NavHostController, gate: VaultG
         biometric = BiometricSwitch(on = on, canEnable = canEnable),
         offline = rememberSettingsOffline(),
         onChangePassword = { navController.navigate(LumioRoute.CHANGE_PASSWORD) },
-        duressSet = remember(top) { FinishItem.DURESS in FinishSetupStore.read(session).done },
+        duressSet = duressSet,
         onDuress = { navController.navigate(LumioRoute.DURESS_PASSWORD) },
         onBiometric = { want ->
             if (want) {

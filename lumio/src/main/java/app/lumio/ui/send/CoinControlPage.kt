@@ -52,6 +52,7 @@ fun SendCoinControlPage(
             ClearAirRow(
                 title = coin.value,
                 address = coin.address,
+                checked = coin.ticked,
                 trailing = { ClearAirCheckbox(checked = coin.ticked) },
                 onClick = { onToggle(index) },
                 chevron = false,

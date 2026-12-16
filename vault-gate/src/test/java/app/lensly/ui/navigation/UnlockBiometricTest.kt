@@ -26,6 +26,8 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultDeviceLockedException
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.WrappedKey
 import app.lensly.core.vault.testBiometricUnlock
@@ -66,6 +68,8 @@ class UnlockBiometricTest {
     private lateinit var gate: VaultGate
     private lateinit var unlock: BiometricUnlock
     private val biometric = CountingBiometric()
+    @Volatile
+    private var deviceLocked = false
     private lateinit var nav: NavHostController
 
     // While set, keeping an opened session waits for it, so the adoption stays running until the test releases it.
@@ -80,7 +84,12 @@ class UnlockBiometricTest {
     @Before
     fun setUp() {
         layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
-        vault = Vault(layout, MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1), argon2 = { password, salt, params ->
+        val memory = MemoryKeystore()
+        val keys = object : VaultKeys by memory {
+            override fun headerMac(message: ByteArray): ByteArray =
+                if (deviceLocked) throw VaultDeviceLockedException() else memory.headerMac(message)
+        }
+        vault = Vault(layout, keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1), argon2 = { password, salt, params ->
             holdStretch?.await(10, TimeUnit.SECONDS)
             Argon2Kdf.derive(password, salt, params)
         })
@@ -214,6 +223,21 @@ class UnlockBiometricTest {
         compose.waitForIdle()
 
         assertEquals(GateRoutes.UNLOCK, route())
+        assertNull(gate.openSession())
+    }
+
+    /** #3812: a passed prompt on a locked device is not left silent: the page names the way out, and biometric unlock stays on. */
+    @Test
+    fun aPassedPromptOnALockedDeviceShowsTheDeviceLockedPage() {
+        turnBiometricOn()
+        showUnlockPage()
+        deviceLocked = true
+
+        compose.onNodeWithContentDescription("Done").performClick()
+        waitFor { route() == GateRoutes.DEVICE_LOCKED }
+
+        assertTrue(showing(DEVICE_LOCKED_DETAIL))
+        assertTrue(unlock.isOn())
         assertNull(gate.openSession())
     }
 

@@ -37,6 +37,7 @@ import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.VAULT_DAMAGED
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultKeystore
@@ -46,6 +47,8 @@ import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
 import app.lensly.ui.gate.CreateStep
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.PolicyError
+import app.lensly.ui.gate.DURESS_UNFINISHED_MESSAGE
+import app.lensly.ui.gate.DURESS_UNFINISHED_TITLE
 import app.lensly.ui.gate.UnavailableScreen
 import app.lensly.ui.gate.UnlockScreen
 import app.lensly.ui.gate.eraseWarning
@@ -65,12 +68,20 @@ object GateRoutes {
     const val UNLOCK = "unlock"
     const val UNAVAILABLE = "unavailable"
 
+    /** The Keystore refuses the vault's keys until the phone is unlocked with its PIN, pattern or password. */
+    const val DEVICE_LOCKED = "device-locked"
+
+    /** Shown once the vault is open, before home, when a lock cut a Duress setup short (#3820). */
+    const val DURESS_UNFINISHED = "duress-unfinished"
+
     /** Vault files without a whole vault. Nothing is created over them, so the owner clears the app's data. */
     const val DAMAGED = "damaged"
 
     /** The device has no screen lock, and the vault key needs one. Nothing is created until the owner sets one. */
     const val NO_SCREEN_LOCK = "no-screen-lock"
 }
+
+internal const val DEVICE_LOCKED_DETAIL = "Lock the phone, unlock it with its PIN, pattern or password, then try again."
 
 private const val NO_SCREEN_LOCK_DETAIL =
     "Set a screen lock first. The vault is tied to it, so the vault cannot be created without one."
@@ -84,6 +95,8 @@ interface GateLook {
     @Composable fun Unlock(state: UnlockUi)
 
     @Composable fun Unavailable(detail: String?, onClose: () -> Unit)
+
+    @Composable fun DuressUnfinished(onClose: () -> Unit)
 }
 
 /**
@@ -112,6 +125,7 @@ object CoverGateLook : GateLook {
             length = state.length,
             busy = state.busy,
             warning = if (state.biometricOff) BIOMETRIC_OFF_NOTICE else state.triesLeft?.let(::eraseWarning),
+            refused = state.refused,
             onKey = state.onKey,
             onBackspace = state.onBackspace,
             onSubmit = state.onSubmit,
@@ -121,6 +135,11 @@ object CoverGateLook : GateLook {
     @Composable
     override fun Unavailable(detail: String?, onClose: () -> Unit) {
         UnavailableScreen(onClose = onClose, detail = detail)
+    }
+
+    @Composable
+    override fun DuressUnfinished(onClose: () -> Unit) {
+        UnavailableScreen(onClose = onClose, title = DURESS_UNFINISHED_TITLE, message = DURESS_UNFINISHED_MESSAGE)
     }
 }
 
@@ -147,24 +166,40 @@ fun NavGraphBuilder.hiddenArea(
         composable(GateRoutes.GATE) { HiddenBackdrop { GateRoute(navController, gate, home, newVault) } }
         composable(GateRoutes.CREATE_PASSWORD) { HiddenBackdrop { CreatePasswordRoute(navController, gate, home) } }
         composable(GateRoutes.UNLOCK) { HiddenBackdrop { UnlockRoute(navController, gate, home, warmUp, biometric, gateLook) } }
-        composable(GateRoutes.UNAVAILABLE) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.UNAVAILABLE, navController, gate) {
+            gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.DAMAGED) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.DEVICE_LOCKED, navController, gate) {
+            gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
         }
-        composable(GateRoutes.NO_SCREEN_LOCK) {
-            HiddenBackdrop {
-                gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, gate) })
-            }
+        notice(GateRoutes.DAMAGED, navController, gate) {
+            gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
+        }
+        notice(GateRoutes.NO_SCREEN_LOCK, navController, gate) {
+            gateLook.Unavailable(detail = NO_SCREEN_LOCK_DETAIL, onClose = { leaveHidden(navController, gate) })
+        }
+        notice(GateRoutes.DURESS_UNFINISHED, navController, gate) {
+            gateLook.DuressUnfinished(
+                onClose = {
+                    gate.dismissDuressUnfinished()
+                    navController.openHidden(home)
+                },
+            )
         }
         content()
     }
 }
+
+/** A gate page that only states something. A vault can be open behind it, so system Back locks, as leaving any other way does. */
+private fun NavGraphBuilder.notice(route: String, navController: NavHostController, gate: VaultGate, page: @Composable () -> Unit) {
+    composable(route) {
+        BackHandler { leaveHidden(navController, gate) }
+        HiddenBackdrop { page() }
+    }
+}
+
+/** Where an open vault goes: [home], after the notice of a Duress setup that a lock cut short. */
+private fun afterOpen(gate: VaultGate, home: String): String = if (gate.duressUnfinished) GateRoutes.DURESS_UNFINISHED else home
 
 /**
  * Paints an opaque black backdrop behind a hidden screen. The camera stays composed underneath the hidden graph,
@@ -189,8 +224,14 @@ fun leaveHidden(navController: NavHostController, gate: VaultGate) {
     }
 }
 
-/** Moves within the hidden graph. The gate and password screens behind the new screen are removed. */
+/**
+ * Moves within the hidden graph. The gate and password screens behind the new screen are removed.
+ *
+ * From the camera cover this does nothing: a lock has already left the hidden area, and the screen it left, still composed while it
+ * animates out, must not bring the gate back (#3813). Only the Hidden Entry Gesture enters the hidden area from the cover.
+ */
 fun NavHostController.openHidden(route: String) {
+    if (currentBackStackEntry?.destination?.route == LenslyRoute.CAMERA) return
     navigate(route) {
         popUpTo(LenslyRoute.HIDDEN) { inclusive = false }
     }
@@ -200,7 +241,7 @@ fun NavHostController.openHidden(route: String) {
  * The outcome of creating or unlocking the vault from a screen. [Cancelled] is a device check the owner did not pass; nothing
  * is opened or changed, and the owner can try again.
  */
-enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled }
+enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, DeviceLocked }
 
 @Composable
 private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
@@ -210,7 +251,7 @@ private fun GateRoute(navController: NavHostController, gate: VaultGate, home: S
         // every wipe locks the gate first, and the gate never unlocks while the marker exists (see VaultLayout.exists). So nothing
         // is left to finish, and the route does not wait on a background round trip.
         val next = if (gate.openSession() != null) {
-            home
+            afterOpen(gate, home)
         } else {
             // A reset that stopped half way is finished before the vault is looked at. If it fails again, the vault stays hidden (see isPartial).
             withContext(Dispatchers.IO) { gate.vault.finishPendingWipe() }
@@ -226,9 +267,7 @@ private fun GateRoute(navController: NavHostController, gate: VaultGate, home: S
         // The IO hops above may resume this coroutine off Main, and navigation must run on Main. Immediate runs inline on Main, so an
         // open session still navigates within the first pass.
         withContext(Dispatchers.Main.immediate) {
-            navController.navigate(next) {
-                popUpTo(GateRoutes.GATE) { inclusive = true }
-            }
+            navController.openHidden(next)
         }
     }
 }
@@ -391,7 +430,7 @@ private fun UnlockRoute(
     LaunchedEffect(outcome) {
         when (outcome) {
             null -> return@LaunchedEffect
-            GateOutcome.Opened -> navController.openHidden(home)
+            GateOutcome.Opened -> navController.openHidden(afterOpen(gate, home))
             // A wrong password clears the field. Near the erase, the warning is read again, since this try may have counted. The wait
             // is read again too, so a refused try shows the countdown the next try faces.
             GateOutcome.Rejected -> {
@@ -404,6 +443,7 @@ private fun UnlockRoute(
             // The last allowed try erased the vault, so the owner leaves as after any wipe.
             GateOutcome.Erased -> leaveHidden(navController, gate)
             GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
+            GateOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
         }
         work.routed()
     }
@@ -425,6 +465,7 @@ private fun UnlockRoute(
                     }
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
+                    BiometricOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
                 }
             } finally {
                 asking = false
@@ -513,6 +554,8 @@ internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutco
         }
     } catch (e: VaultAuthRequiredException) {
         GateOutcome.Cancelled
+    } catch (e: VaultDeviceLockedException) {
+        GateOutcome.DeviceLocked
     } catch (e: VaultException) {
         GateOutcome.Unavailable
     }

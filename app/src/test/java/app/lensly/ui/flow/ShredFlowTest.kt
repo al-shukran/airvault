@@ -46,7 +46,7 @@ class ShredFlowTest {
         flow.submitPassword(PASSWORD.toCharArray())
         flow.confirm()
 
-        assertEquals(ShredStep.Password(busy = false), flow.state.value)
+        assertEquals(ShredStep.Password(busy = false, refused = true), flow.state.value)
         assertEquals(0, ports.erases)
         // The typed password is zeroed, whether it was right or not.
         assertTrue(ports.checked.single().all { it == '\u0000' })

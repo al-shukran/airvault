@@ -102,7 +102,7 @@ private sealed interface AlgorandCancelLoad {
 /**
  * The cancel of the pending Algorand send [sendId] from [account] of the wallet [walletId] (#2797, flow A): the cancel review, Show This Cancel to
  * Lensly, the scan of Lensly's reply, which sends the cancel at once, and Your Cancel Is on Its Way. It reads the send's attempts from the open vault and
- * the network's funds and landing, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no key: it sends only a signature
+ * the network's funds and landing, and stores the broadcast as the send's next attempt, of kind CANCEL. Lumio holds no wallet key: it sends only a signature
  * that answers its own request from the account that sends. The network is read through [readScheduler] when it is given (tests), else through the
  * app's scheduler of the open vault, and [newRequestId] makes the request's ID.
  */

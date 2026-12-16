@@ -1,5 +1,6 @@
 package app.lumio.data.sched
 
+import app.lensly.core.vault.VaultSessionClosed
 import app.lumio.data.Clock
 import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CachePolicy
@@ -250,10 +251,17 @@ class Scheduler(
      */
     private fun clientFor(req: Request<*>) = if (req is Broadcast) http.client.newBuilder().retryOnConnectionFailure(false).build() else http.client
 
-    /** True when a provider that this call has not tried can serve it now. Router is not asked, since its rotation would move on. */
+    /**
+     * True when a provider that this call has not tried can serve it now. Router is not asked, since its rotation would move on. A locked vault
+     * reads no configs, so the retry goes at once and [pumpLocked] refuses it.
+     */
     private suspend fun untriedLeft(req: Request<*>, tried: Set<String>, excluded: Set<String>): Boolean = mutex.withLock {
         val now = clock.nowMs()
-        val current = configs()
+        val current = try {
+            configs()
+        } catch (e: VaultSessionClosed) {
+            return@withLock true
+        }
         all.any { p ->
             p.id !in tried && p.id !in excluded && isEligible(p, req.net, req.op, current) && state.available(p.id, now)
         }
@@ -352,8 +360,25 @@ class Scheduler(
     /**
      * Gives every waiting call what it can take, most urgent first, and returns the next time a wait could end, or null when only a release
      * can help. A call that no provider can ever serve is completed with null.
+     *
+     * The vault can lock while calls wait: their configs then throw [VaultSessionClosed]. Every caller goes through here (a call that settles, starts
+     * or is cancelled, and the wake timer), so the closed session is handled here once. Each waiting call is refused as a send that never left, so it
+     * ends instead of waiting for a grant that will not come, and null is returned, so no timer is set. Left unhandled, the failure would escape a
+     * wake timer to its scope's handler, or reach the caller of the call that settles.
      */
-    private fun pumpLocked(now: Long): Long? {
+    private fun pumpLocked(now: Long): Long? =
+        try {
+            grantWaitersLocked(now)
+        } catch (e: VaultSessionClosed) {
+            for (w in waiters) {
+                w.refusal = ProviderError.Transient(NotSent("The vault locked while the call waited."))
+                w.wake.complete(null)
+            }
+            waiters.clear()
+            null
+        }
+
+    private fun grantWaitersLocked(now: Long): Long? {
         var wakeAt: Long? = null
         for (w in waiters.sortedWith(compareBy<Waiter>({ it.priority.rank }, { it.seq }))) {
             when (val attempt = tryGrantLocked(w.net, w.op, w.excluded, w.tried, w.priority, now)) {

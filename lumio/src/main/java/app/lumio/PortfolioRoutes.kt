@@ -49,6 +49,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.EmptyCoroutineContext
 
 /** The most recent rows that the Portfolio tab shows under its balances. The activity page shows the rest. */
 private const val RECENT_ROWS = 3
@@ -74,18 +75,22 @@ internal fun PortfolioTab(navController: NavHostController, gate: VaultGate, sel
     val active = wallets.active(selection) { it.id }
     LaunchedEffect(board, mode, active?.id, listVersion, transactions.activityIncludesSpam) {
         // The holdings and the activity are read side by side, so a slow price source holds back neither.
-        coroutineScope {
-            launch { board?.readHoldings(mode, active?.id) }
-            launch { board?.readActivity(mode, active?.id, ActivityFilter(), includeSpam = transactions.activityIncludesSpam) }
+        screenRead(EmptyCoroutineContext) {
+            coroutineScope {
+                launch { board?.readHoldings(mode, active?.id) }
+                launch { board?.readActivity(mode, active?.id, ActivityFilter(), includeSpam = transactions.activityIncludesSpam) }
+            }
         }
     }
     // The first holding with funds on the other side, for the card that an empty side shows. The board keeps only the side it shows.
     LaunchedEffect(board, other, active?.id, listVersion) {
-        otherSide = app.lumioVault()?.let { vault ->
-            // Only the amount is shown, so no price is read.
-            val held = PortfolioReads.holdings(app, vault, other, active?.id, live = false).firstOrNull { it.amount.signum() > 0 } ?: return@let null
-            val icon = AssetRows.nativeIcon(held.network, held.coin, app.registry::network)
-            otherSideOf(held, withContext(Dispatchers.IO) { vaultChains(app, vault) }, other, icon) { selection.choose(other) }
+        screenRead(EmptyCoroutineContext) {
+            otherSide = app.lumioVault()?.let { vault ->
+                // Only the amount is shown, so no price is read.
+                val held = PortfolioReads.holdings(app, vault, other, active?.id, live = false).firstOrNull { it.amount.signum() > 0 } ?: return@let null
+                val icon = AssetRows.nativeIcon(held.network, held.coin, app.registry::network)
+                otherSideOf(held, withContext(Dispatchers.IO) { vaultChains(app, vault) }, other, icon) { selection.choose(other) }
+            }
         }
     }
     val receive = active?.let { wallet -> { navController.navigate(LumioRoute.wallet(wallet.id)) } }
@@ -152,7 +157,9 @@ internal fun ActivityRoute(
     // the chosen wallet, and a coin's activity covers every wallet of the side, as its Asset page's All link opens it.
     var showSpam by remember { mutableStateOf(transactions.activityIncludesSpam) }
     val walletId = if (coin == null) wallets.active(selection) { it.id }?.id else null
-    LaunchedEffect(board, mode, filter, showSpam, walletId) { board?.readActivity(mode, walletId, filter, showSpam) }
+    LaunchedEffect(board, mode, filter, showSpam, walletId) {
+        screenRead(EmptyCoroutineContext) { board?.readActivity(mode, walletId, filter, showSpam) }
+    }
     val page = board?.activity
     LumioPageScreen(
         title = "Activity",
@@ -204,7 +211,8 @@ private fun openTransaction(scope: CoroutineScope, navController: NavHostControl
     val txId = item.tx.id
     val walletId = walletIdOf(wallets, account)
     scope.launch {
-        board?.readTransaction(walletId, account, txId)
+        // A lock that lands during the read ends it quietly, and the page is not pushed for a closed vault.
+        screenRead(EmptyCoroutineContext) { board?.readTransaction(walletId, account, txId) } ?: return@launch
         navController.navigate(LumioRoute.transaction(walletId, account, txId)) { launchSingleTop = true }
     }
 }
@@ -220,6 +228,7 @@ internal fun otherSideOf(held: PortfolioHolding, chains: Map<NetworkId, EvmChain
         testnet = other == NetworkMode.TESTNET,
         icon = icon,
         onSwitch = onSwitch,
+        incomplete = held.incomplete,
     )
 
 /** The number of accounts of each chain family across the wallets, for the chain choices. */

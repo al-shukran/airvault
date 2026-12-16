@@ -2,6 +2,8 @@
 
 AirVault is the project name. Lensly is the offline vault and signer in `app/`. Lumio is the online companion in `lumio/`. Do not use the repository folder name as the project name.
 
+This project follows the [Contributor Covenant](CODE_OF_CONDUCT.md) code of conduct.
+
 ## Contributor License Agreement
 
 Sign the [Contributor License Agreement](CLA.md) on your first pull request. Comment exactly this sentence on the pull request:
@@ -81,7 +83,7 @@ python3 scripts/changelog_fragments.py --check --base origin/master
 ./gradlew :app:testDebugUnitTest :lumio:testDebugUnitTest
 ```
 
-For a single gate step, use `scripts/ci/run-step.sh <step>`. The step names are in [docs/testing/README.md](docs/testing/README.md). Gradle needs a JDK and the Android SDK.
+For a single gate step, use `scripts/ci/run-step.sh <step>`. The step names are in [docs/testing/README.md](docs/testing/README.md). Gradle needs JDK 21 and the Android SDK: the build targets Java 21, CI uses JDK 21, and Gradle reads `JAVA_HOME` and `ANDROID_HOME`. The build commands are in the [Build and Test](README.md#build-and-test) section of README.md.
 
 ## Releasing
 

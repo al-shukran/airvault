@@ -28,6 +28,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -218,6 +223,15 @@ internal fun foldSummary(fold: AccountFold): String = listOfNotNull(
 ).joinToString(", ")
 
 /**
+ * The screen-reader way to refresh a total (#4128): the custom action "Refresh balances" runs the same refresh as the pull. The block is
+ * merged, so the action is offered once for the whole total.
+ */
+internal fun Modifier.refreshBalancesAction(onRefresh: () -> Unit): Modifier =
+    semantics(mergeDescendants = true) {
+        customActions = listOf(CustomAccessibilityAction("Refresh balances") { onRefresh(); true })
+    }
+
+/**
  * The freshness line of a total, which ages once a minute. Its text changes as a read starts and ends, and nothing else on the page moves.
  */
 @Composable
@@ -230,7 +244,7 @@ internal fun FreshnessLine(refreshing: Boolean, updatedAtMs: Long?, clock: Clock
     }
     Text(
         text = freshnessLine(refreshing, updatedAtMs, nowMs),
-        modifier = modifier,
+        modifier = modifier.semantics { if (refreshing) liveRegion = LiveRegionMode.Polite },
         style = ClearAirType.body,
         color = LocalClearAirPalette.current.ink2,
     )

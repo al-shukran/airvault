@@ -118,6 +118,18 @@ class EvmSendPresignedCancelTest {
         assertTrue(EvmCancel.isCancelOf(cancel, rich))
     }
 
+    /** A cancel replaces its send, so the send's amount is still there to pay it: a send of the whole balance keeps a cancel Cancel can use. */
+    @Test
+    fun theCancelOfASendOfTheWholeBalanceIsCoveredByTheBalance() {
+        val whole = PreparedSend(
+            sepolia, 0, from, RECIPIENT, send.balanceWei - send.maxCostWei + send.valueWei, 41, send.gasLimit, send.maxFeePerGas,
+            send.maxPriorityFeePerGas, send.balanceWei,
+        )
+        assertEquals(whole.balanceWei, whole.maxCostWei)
+
+        assertNull(EvmCancel.refusal(assertNotNull(EvmCancel.presigned(whole, suggested, signsCancel = true))))
+    }
+
     @Test
     fun aCancelSignedByTheSendingAccountIsKeptWithTheSend() {
         val cancel = assertNotNull(EvmCancel.presigned(send, suggested, signsCancel = true))

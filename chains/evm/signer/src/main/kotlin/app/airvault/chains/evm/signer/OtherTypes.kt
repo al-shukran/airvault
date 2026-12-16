@@ -20,11 +20,13 @@ private fun unknownText(label: String) = "Lensly does not know this kind of $lab
 /**
  * The warning of a typed message on a domain that [domain] names but whose primary type [primaryType] the product does not label, or null. The
  * field layouts of these types are not settled, so the review cannot explain them: those that grant control or move assets are a DANGER, and
- * any other is a CAUTION. An ApproveAgent is the DANGER of the agent approval that the review gives it on every domain, so it adds none here.
+ * any other is a CAUTION. An ApproveAgent or UpdateAgent is the DANGER of the agent approval that the review gives it on every domain, so it adds none here.
  */
 internal fun otherTypeWarning(domain: OffChainDomain?, primaryType: String): Warning? {
-    if (domain == null || !domain.warnsOtherTypes || primaryType in domain.primaryTypes || primaryType.substringAfterLast(':') == "ApproveAgent") return null
-    return when (domain.grantTypes[primaryType]) {
+    val bare = primaryType.substringAfterLast(':')
+    if (domain == null || !domain.warnsOtherTypes || domain.signs(primaryType) || bare in AGENT_GRANT_TYPES) return null
+    // A namespace prefix does not hide a grant: the type is read by its bare name, as in EvmReview.actionWarning.
+    return when (domain.grantTypes[bare]) {
         Grant.AGENT -> Warning(Danger.DANGER, CODE_OTHER_TYPE, APPROVE_AGENT_TEXT, acknowledge = ACK_APPROVE_AGENT)
         Grant.BUILDER -> Warning(Danger.DANGER, CODE_OTHER_TYPE, BUILDER_TEXT, acknowledge = ACK_BUILDER)
         Grant.ASSET_MIGRATION -> Warning(Danger.DANGER, CODE_OTHER_TYPE, MIGRATION_TEXT, acknowledge = ACK_MIGRATION)

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -19,6 +20,7 @@ import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.ReviewRecord
 import app.lensly.ui.components.groupAddress
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LumenTheme
 import java.time.Instant
 import java.time.ZoneId
@@ -149,6 +151,17 @@ class WalletHistoryScreenTest {
         compose.onNodeWithText("Refused").assertIsDisplayed()
         compose.onAllNodesWithText("Amount").assertCountEquals(0)
         compose.onAllNodesWithText(BITCOIN_AMOUNT).assertCountEquals(0)
+    }
+
+    @Test
+    fun aHistoryRowNamesItsNetworkForScreenReaders() {
+        compose.setContent {
+            LenslyClearTheme {
+                HistoryRow(record = bitcoinRecord(123L), networks = emptyList(), onClick = {})
+            }
+        }
+
+        compose.onNodeWithContentDescription("Bitcoin Testnet4", substring = true).assertExists()
     }
 
     private fun bitcoinRecord(tenths: Long, outcome: ReviewOutcome = ReviewOutcome.SIGNED, refusal: String? = null) = ReviewRecord(

@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lumio.market.RecentSites
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,6 +32,7 @@ import app.lumio.data.price.ChartFrame
 import app.lumio.data.price.PriceSeries
 import app.lumio.data.provider.algorand.ALGORAND_MAINNET
 import app.lumio.data.provider.algorand.ALGORAND_TESTNET
+import app.lumio.market.ConnectionStore
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.pair.PairedWallet
@@ -109,18 +111,17 @@ internal fun rememberWalletsBoard(app: LumioApp, mode: NetworkMode, listVersion:
 }
 
 /**
- * Reads the side the owner chose from [session], off the main thread, and says when it is read. A screen that shows networks waits for it, so the
- * default side never shows first. Null while the vault is locked, and nothing is read then.
+ * Reads the side the owner chose from [session], off the main thread, once for each session, and says when it is read. A screen that shows networks
+ * waits for it, so the default side never shows first. Null while the vault is locked, and nothing is read then.
  */
 @Composable
 internal fun rememberSideRead(session: VaultSession?, selection: NetworkSelection): Boolean {
-    var read by remember(session) { mutableStateOf(false) }
     LaunchedEffect(session) {
-        if (session == null) return@LaunchedEffect
-        selection.mode = withContext(Dispatchers.IO) { NetworkModeStore.read(session) }
-        read = true
+        if (session == null || selection.sideReadFor === session) return@LaunchedEffect
+        selection.mode = screenRead { NetworkModeStore.read(session) } ?: return@LaunchedEffect
+        selection.sideReadFor = session
     }
-    return read
+    return session != null && selection.sideReadFor === session
 }
 
 /** The Wallets start screen: one row per paired wallet, with its total in dollars or its count of accounts per chain. */
@@ -152,6 +153,7 @@ internal fun WalletsRoute(
             rows = view?.let { shown -> walletRows(shown, selection) }.orEmpty(),
             loading = view == null,
             totalUsd = view?.let(::allWalletsUsd),
+            incomplete = view?.incomplete() == true,
             showTotal = display.showTotal,
             refreshing = board.refreshing,
             refreshByPull = board.refreshByPull,
@@ -472,7 +474,7 @@ private fun rememberAssetRows(app: LumioApp, account: WalletAccount, reads: Acco
  * The activity of an account: its rows ([items], null until the first page is read), whether its network reads are still running ([reading]), whether an
  * Algorand history read [failed], and a [retry] that reads again.
  */
-private class AccountActivityState(val items: List<TxFeedItem>?, val reading: Boolean, val failed: Boolean, val retry: () -> Unit)
+internal class AccountActivityState(val items: List<TxFeedItem>?, val reading: Boolean, val failed: Boolean, val retry: () -> Unit)
 
 /**
  * The newest rows of [account] on [mode]'s side, from [reads] and then as they land. The board reads the rows as the vault opens, so they show on the first
@@ -481,7 +483,7 @@ private class AccountActivityState(val items: List<TxFeedItem>?, val reading: Bo
  * history provider yet, so it shows none. An Algorand read that fails is reported, so the tab says so rather than that there is no activity.
  */
 @Composable
-private fun rememberAccountActivity(
+internal fun rememberAccountActivity(
     app: LumioApp,
     session: VaultSession,
     mode: NetworkMode,
@@ -490,7 +492,7 @@ private fun rememberAccountActivity(
 ): AccountActivityState {
     val vault = app.lumioVault()
     val plan by produceState<TxSyncPlan?>(null, session, mode, account.walletId, account.id) {
-        value = withContext(Dispatchers.IO) { AccountReadsLoader.planOf(app, session, mode, account) }
+        value = screenRead { AccountReadsLoader.planOf(app, session, mode, account) }
     }
     // A count of the reads that have landed. Each read adds the Bitcoin addresses it turns up to the reads, which the board keeps for the next visit.
     val landed = remember(session, mode, account.walletId, account.id) { MutableStateFlow(0) }
@@ -503,9 +505,9 @@ private fun rememberAccountActivity(
         val current = plan ?: return@LaunchedEffect
         val open = vault ?: return@LaunchedEffect
         reading = true
-        val failedNets = withContext(Dispatchers.IO) {
+        val failedNets = screenRead {
             TxSync.run(app, open, current, onStored = { landed.update { it + 1 } }, onAddress = { address -> reads.addresses.update { it + address } })
-        }
+        } ?: return@LaunchedEffect
         failed = AccountActivity.failed(failedNets)
         reading = false
     }
@@ -519,7 +521,7 @@ private fun rememberAccountActivity(
         val open = vault ?: return@produceState
         // A Bitcoin account with no address known yet has no rows to show: its rows wait for its scan, rather than show none.
         if (addresses.isEmpty()) return@produceState
-        val page = withContext(Dispatchers.IO) { AccountReadsLoader.activityOf(app, open, addresses, current.networks) }
+        val page = screenRead { AccountReadsLoader.activityOf(app, open, addresses, current.networks) } ?: return@produceState
         reads.activity = page
         value = page
     }
@@ -570,6 +572,7 @@ private fun walletRow(view: WalletsView, wallet: PairedWallet, active: Boolean, 
         changePct = total.changePct,
         active = active,
         tone = WalletEmblemTone.at(position),
+        incomplete = total.incomplete,
     )
 }
 
@@ -593,8 +596,8 @@ internal fun pairedWallets(navController: NavHostController, gate: VaultGate, li
 
 /**
  * Removes the cached transactions, comments and send attempts of [wallet]: those of its Ethereum accounts, of the Bitcoin addresses its last scans found, and
- * the attempts of its Bitcoin, Solana and Algorand accounts, and the approvals scan's entries of its Ethereum accounts. The watchlist belongs to the app and
- * stays.
+ * the attempts of its Bitcoin, Solana and Algorand accounts, and the approvals scan's entries of its Ethereum accounts, and the wallet's connected sites. The
+ * watchlist belongs to the app and stays.
  */
 internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet) {
     // The addresses are read even from a stored scan whose amounts fail the checks, so its rows go too.
@@ -606,6 +609,17 @@ internal suspend fun removeWalletHistory(vault: LumioVault, wallet: PairedWallet
         wallet.algorand.map { AlgorandWallet.addresses.fromPublicKey(Networks.ALGO_MAINNET, it) }
     vault.attempts.removeAccounts(sending)
     ApprovalCache(vault.cache).removeOwners(wallet.evmAddresses)
+    ConnectionStore(vault.cache).removeWallet(wallet.id)
+    RecentSites.drop(vault.cache, wallet.id)
+}
+
+/**
+ * Removes the paired wallet [walletId]. The in-app browser has one store for all wallets, so its website data goes with any of them, first: a
+ * removal that stops half way leaves no site signed in to the wallet.
+ */
+internal fun removePairedWallet(session: VaultSession, walletId: String, clearWebsiteData: () -> Unit) {
+    clearWebsiteData()
+    PairedWallets.delete(session, walletId)
 }
 
 /** The Wallets page of Settings: the paired wallets, each opening its own settings, and the pairing of one more. [selection] says which wallet is the active one. */
@@ -635,6 +649,7 @@ internal fun WalletSettingsRoute(
 ) {
     val session = gate.openSession()
     val scope = rememberCoroutineScope()
+    val websiteData = (LocalContext.current.applicationContext as LumioApp).websiteData
     val wallets = pairedWallets(navController = navController, gate = gate, listVersion = listVersion)
     val wallet = wallets.firstOrNull { it.id == walletId } ?: return
     WalletSettingsPage(
@@ -645,7 +660,7 @@ internal fun WalletSettingsRoute(
         onRemove = {
             if (session != null) {
                 scope.launch {
-                    onVault(Unit) { PairedWallets.delete(session, wallet.id) }
+                    onVault(Unit) { removePairedWallet(session, wallet.id, websiteData::clear) }
                     (gate.sessionAttachment() as? LumioVault)?.let { vault -> onVault(Unit) { removeWalletHistory(vault, wallet) } }
                     onChanged()
                     navController.popBackStack()

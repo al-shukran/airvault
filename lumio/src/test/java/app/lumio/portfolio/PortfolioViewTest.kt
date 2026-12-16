@@ -202,4 +202,18 @@ class PortfolioViewTest {
         assertEquals(listOf(false, true), PortfolioView.rows(listOf(whole, partial), PortfolioFilter(grouped = false)).map { it.incomplete }.sorted())
         assertEquals(listOf(false), PortfolioView.rows(listOf(whole), PortfolioFilter()).map { it.incomplete })
     }
+
+    @Test
+    fun aTotalWithAnIncompleteHoldingIsIncompletePricedOrNot() {
+        val whole = native(ethereum, "ETH", "1", 4_000.0, change = 1.0)
+        val partial = holdingOf(NativeAsset(id = "b3", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE, usd = 100_000.0, change24h = 2.0, incomplete = true))
+        val unpriced = holdingOf(NativeAsset(id = "b4", symbol = "BTC", name = "x", network = bitcoin, balance = BigDecimal.ONE, incomplete = true))
+
+        assertEquals(true, PortfolioView.total(listOf(whole, partial)).incomplete)
+        // A holding with no price adds no dollars, and the total that leaves it out is still not the whole balance.
+        assertEquals(true, PortfolioView.total(listOf(whole, unpriced)).incomplete)
+        assertEquals(true, PortfolioView.total(listOf(unpriced)).incomplete)
+        assertEquals(false, PortfolioView.total(listOf(whole)).incomplete)
+        assertEquals(false, PortfolioView.total(emptyList()).incomplete)
+    }
 }

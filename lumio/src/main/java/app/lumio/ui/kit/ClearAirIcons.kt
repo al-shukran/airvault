@@ -29,6 +29,7 @@ enum class ClearAirGlyph(private val data: List<String>) {
     EXPLORE(listOf(circle(12f, 12f, 8.5f), "M15.2 8.8l-1.8 4.6-4.6 1.8 1.8-4.6z")),
     SETTINGS(listOf("M4 7.5h9M18 7.5h2M4 16.5h2M11 16.5h9", circle(15.5f, 7.5f, 2.4f), circle(8.5f, 16.5f, 2.4f))),
     SEARCH(listOf(circle(11f, 11f, 6.5f), "M16 16l4.5 4.5")),
+    GLOBE(listOf(circle(12f, 12f, 8.5f), "M3.5 12h17M12 3.5c2.6 2.5 2.6 14.5 0 17M12 3.5c-2.6 2.5-2.6 14.5 0 17")),
     LOCK(listOf("M7.6 10.5h8.8a2.6 2.6 0 0 1 2.6 2.6v4.8a2.6 2.6 0 0 1-2.6 2.6H7.6a2.6 2.6 0 0 1-2.6-2.6v-4.8a2.6 2.6 0 0 1 2.6-2.6z", "M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5")),
     BACK(listOf("M19.5 12H5M11 6l-6 6 6 6")),
     DOWN(listOf("M6 9.5l6 6 6-6")),
@@ -72,6 +73,19 @@ enum class ClearAirGlyph(private val data: List<String>) {
             "M7.5 8h.5M7.5 16h.5",
         ),
     ),
+    TREND(listOf("M4 18l5-6 4 3 7-9M15 6h5v5")),
+    SWAP(listOf("M5 8h13l-3-3M19 16H6l3 3")),
+    BANK(listOf("M4 10l8-6 8 6M6 10v8M10 10v8M14 10v8M18 10v8M4 20h16")),
+    GRID(listOf(tile(4f, 4f), tile(13.5f, 4f), tile(4f, 13.5f), tile(13.5f, 13.5f))),
+    NETWORK(listOf(circle(12f, 5.5f, 2.5f), circle(5.5f, 17.5f, 2.5f), circle(18.5f, 17.5f, 2.5f), "M10.8 7.7l-4 7.6M13.2 7.7l4 7.6M8 17.5h8")),
+    NOTEBOOK(listOf("M7 4h10a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M9 4v16")),
+    SPROUT(listOf("M12 20V9M12 9c0-3-2-5-6-5 0 3 2 5 6 5zm0 3c0-3 2-5 6-5 0 3-2 5-6 5zM7 20h10")),
+    RESTAKE(listOf("M19 8a8 8 0 0 0-14-1M5 3v4h4M5 16a8 8 0 0 0 14 1M19 21v-4h-4M12 9l3 3-3 3-3-3z")),
+    BRIDGE(listOf("M3 17h18M4 17v-4c4 0 6-5 8-5s4 5 8 5v4M8 17v-6M16 17v-6M12 17V8")),
+    PICTURE(listOf("M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01")),
+    NAME_TAG(listOf("M3 12V4h8l10 10-8 7zM7.5 8h.01")),
+    BALLOT(listOf("M4 4h16v16H4zM8 12l3 3 5-6")),
+    BUILDINGS(listOf("M4 20V8l7-4v16M11 10h9v10M4 20h16M7 11h1M7 15h1M15 14h1")),
     PHONE(listOf("M9.1 3h5.8a2.6 2.6 0 0 1 2.6 2.6v12.8a2.6 2.6 0 0 1-2.6 2.6H9.1a2.6 2.6 0 0 1-2.6-2.6V5.6A2.6 2.6 0 0 1 9.1 3z", "M10.5 18h3")),
     DOC(listOf("M7 3.5h7l4.5 4.5v12.5H7zM14 3.5V8h4.5M9.5 12.5h6M9.5 16h6")),
     REFRESH(listOf("M19.5 12a7.5 7.5 0 1 1-2.3-5.4M19.5 4.5V9H15")),
@@ -99,6 +113,10 @@ enum class ClearAirGlyph(private val data: List<String>) {
 /** A circle of [radius] at ([cx], [cy]), as two half arcs of path data. */
 private fun circle(cx: Float, cy: Float, radius: Float): String =
     "M${cx - radius} ${cy}a$radius $radius 0 1 0 ${2 * radius} 0a$radius $radius 0 1 0 ${-2 * radius} 0"
+
+/** A rounded square of side 6.5 with its top left corner at ([x], [y]), as path data. */
+private fun tile(x: Float, y: Float): String =
+    "M${x + 1.5f} ${y}h3.5a1.5 1.5 0 0 1 1.5 1.5v3.5a1.5 1.5 0 0 1-1.5 1.5h-3.5a1.5 1.5 0 0 1-1.5-1.5v-3.5a1.5 1.5 0 0 1 1.5-1.5z"
 
 /** The stroke width of a glyph, in its 24 unit grid. The proposal draws every icon at 1.6. */
 private const val GLYPH_STROKE = 1.6f

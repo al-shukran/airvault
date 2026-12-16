@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -159,7 +160,7 @@ internal fun SendHeading(
     Text(
         text = text,
         textAlign = textAlign,
-        modifier = modifier.padding(top = top, bottom = bottom).spokenMint(text.text),
+        modifier = modifier.padding(top = top, bottom = bottom).spokenMint(text.text).semantics { heading() },
         style = if (small) ClearAirType.titleXL.copy(fontSize = 22.sp, lineHeight = 27.sp) else if (fontSize.isSpecified) ClearAirType.titleXL.copy(fontSize = fontSize, lineHeight = fontSize * 1.25f) else ClearAirType.titleXL,
         color = LocalClearAirPalette.current.ink,
     )

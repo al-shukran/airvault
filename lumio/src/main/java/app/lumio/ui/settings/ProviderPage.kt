@@ -41,6 +41,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -254,7 +255,10 @@ private val FULL_LINE = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHe
 @Composable
 private fun FactRow(fact: Fact, divider: Boolean) {
     val palette = LocalClearAirPalette.current
-    val tap = fact.onClick?.let { Modifier.testTag(PROVIDER_WEBSITE_TAG).clickable(onClickLabel = "Open in browser", role = Role.Button, onClick = it) } ?: Modifier
+    val tap = fact.onClick?.let {
+        // The row keeps its 40 dp frame; the tap area is 4 dp taller on each side, so it is 48 dp.
+        Modifier.testTag(PROVIDER_WEBSITE_TAG).pressOutset(Modifier.clickable(onClickLabel = "Open in browser", role = Role.Button, onClick = it), vertical = 4.dp)
+    } ?: Modifier
     Row(
         modifier = Modifier
             .fillMaxWidth()

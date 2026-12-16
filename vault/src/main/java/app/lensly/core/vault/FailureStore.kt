@@ -432,7 +432,7 @@ internal class FailureStore(
         // A Keystore error reading the key, or making the MAC, leaves the copy unverified. It does not fail the load. The key is named by
         // its sequence number, which is read before the MAC is checked. A wrong number names no key, or another one, so the MAC fails.
         val key = keystoreOrNull { keys.failureMacKey(ByteBuffer.wrap(payload).getLong(MAGIC.size + 1)) } ?: return null
-        val expected = keystoreOrNull { macOf(key, payload) } ?: return null
+        val expected = keystoreOrNull { refusingWhileLocked { macOf(key, payload) } } ?: return null
         if (!MessageDigest.isEqual(mac, expected)) return null
         if (version == VERSION) return parse(payload, hasRebootFlag = true)
         return parse(payload, hasRebootFlag = false)?.let { it.copy(rebootSeen = FailureDelay.rebootLatch(it, clock)) }
@@ -504,7 +504,7 @@ internal class FailureStore(
             .put(if (state.rebootSeen) TRUE_ON_DISK else FALSE_ON_DISK)
             .put(if (state.keyFileDigest.isEmpty()) ByteArray(DIGEST_BYTES) else state.keyFileDigest.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
             .array()
-        return payload + keystore(STATE_UNAVAILABLE) { macOf(key, payload) }
+        return payload + keystore(STATE_UNAVAILABLE) { refusingWhileLocked { macOf(key, payload) } }
     }
 
     companion object {

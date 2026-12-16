@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.camera.EntryGesturePad
@@ -233,10 +235,14 @@ fun EntryGesturePracticeStep(
         Spacer(Modifier.height(if (clear) 20.dp else LenslySpacing.lg))
         ScreenHeadline(text = "Practice")
         Spacer(Modifier.height(if (clear) LenslySpacing.xs else LenslySpacing.sm))
+        val practice = "Do this once: ${gesture.description} The gesture is saved only after it works."
         Text(
-            text = "Do this once: ${gesture.description} The gesture is saved only after it works.",
+            text = practice,
             style = if (clear) MaterialTheme.typography.bodyMedium.fullLine() else MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics {
+                contentDescription = "$practice With a screen reader, use the action Camera options on the viewfinder."
+            },
         )
         // The camera bar of the pad carries its own 12 dp under LenslyClearTheme.
         Spacer(Modifier.height(if (clear) 0.dp else LenslySpacing.md))

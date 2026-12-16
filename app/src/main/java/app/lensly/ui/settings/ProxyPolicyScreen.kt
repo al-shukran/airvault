@@ -26,7 +26,7 @@ sealed interface ProxyPolicyStep {
     data object Choose : ProxyPolicyStep
 
     /** The owner continued with [policy]. The App Password is asked, and [busy] while it is checked. */
-    data class Password(val policy: ProxyPolicy, val busy: Boolean) : ProxyPolicyStep
+    data class Password(val policy: ProxyPolicy, val busy: Boolean, val refused: Boolean = false) : ProxyPolicyStep
 }
 
 /** The policy's name, as the Settings row and the choice show it. */
@@ -41,12 +41,12 @@ internal val ProxyPolicy.title: String
 internal val ProxyPolicy.explanation: String
     get() = when (this) {
         ProxyPolicy.BIND_TO_IMPLEMENTATION ->
-            "The default. Lensly refuses a whitelisted proxy, because a phone with no network cannot check that the proxy " +
+            "Lensly refuses a whitelisted proxy, because a phone with no network cannot check that the proxy " +
                 "still runs the code you approved. The refusal names the approved implementation."
         ProxyPolicy.REFUSE_ALL_PROXIES ->
             "Lensly refuses every whitelisted proxy. Choose this if you never want to sign through a proxy."
         ProxyPolicy.WARN_AND_CONFIRM ->
-            "Lensly reviews a whitelisted proxy with its approved meaning under a red warning. The contract could have been " +
+            "The default. Lensly reviews a whitelisted proxy with its approved meaning under a red warning. The contract could have been " +
                 "upgraded since you approved it, and Lensly cannot check that offline. You confirm twice before you sign."
     }
 
@@ -82,6 +82,7 @@ fun ProxyPolicyScreen(
         )
         is ProxyPolicyStep.Password -> PasswordStep(
             busy = step.busy,
+            refused = step.refused,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,
