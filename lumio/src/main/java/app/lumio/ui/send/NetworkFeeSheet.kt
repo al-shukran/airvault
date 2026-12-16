@@ -24,7 +24,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -142,7 +144,8 @@ fun SendFeeSheet(
                 onClick = { advanced = !advanced },
                 expanded = advanced,
             )
-            if (advanced) {
+            // The revealed fields are a polite live region, so a screen reader announces them when Advanced opens (#4127).
+            if (advanced) Column(modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
                 ClearAirField(
                     label = "Nonce",
                     value = fields.nonce,
