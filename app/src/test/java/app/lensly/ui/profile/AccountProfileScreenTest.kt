@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -50,7 +52,7 @@ class AccountProfileScreenTest {
     fun aTapOnAFieldShowsTheKeyboardAndATapOutsideHidesIt() {
         setEditor()
 
-        compose.onNodeWithText("No label").performClick()
+        compose.onNodeWithContentDescription("Label").performClick()
         compose.onNodeWithContentDescription("Done").assertExists()
 
         compose.onNodeWithText("Account Profile").performClick()
@@ -61,7 +63,7 @@ class AccountProfileScreenTest {
     @Test
     fun backHidesTheKeyboardBeforeItLeavesTheEditor() {
         setEditor()
-        compose.onNodeWithText("No label").performClick()
+        compose.onNodeWithContentDescription("Label").performClick()
         // The keyboard's Back handler is added once the screen has settled, so let it settle before the press.
         compose.waitForIdle()
 
@@ -78,10 +80,10 @@ class AccountProfileScreenTest {
     @Test
     fun typingGoesToTheTappedFieldAndDoneHidesTheKeyboardWithoutSaving() {
         setEditor()
-        compose.onNodeWithText("No label").performClick()
+        compose.onNodeWithContentDescription("Label").performClick()
 
         compose.onNodeWithContentDescription("x").performClick()
-        compose.onNodeWithText("x_").assertExists()
+        compose.onNode(hasContentDescription("Label") and hasStateDescription("x")).assertExists()
 
         compose.onNodeWithContentDescription("Done").performClick()
         compose.waitUntilKeyboardHidden()

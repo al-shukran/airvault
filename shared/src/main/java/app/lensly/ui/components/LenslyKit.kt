@@ -45,9 +45,12 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -329,6 +332,11 @@ fun LenslyTextField(
                 .clip(FieldShape)
                 .border(if (focused || error.isNotEmpty()) 2.dp else 1.dp, edge, FieldShape)
                 .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+                // One field for a screen reader: the label is its name and the value its state. The cursor is not spoken.
+                .clearAndSetSemantics {
+                    if (label.isNotEmpty()) contentDescription = label
+                    if (value.isNotEmpty()) stateDescription = "$value $suffix".trim()
+                }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xs),
