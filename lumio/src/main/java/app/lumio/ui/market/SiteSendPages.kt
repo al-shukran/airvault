@@ -85,7 +85,7 @@ internal fun SiteSendFailedPage(
                 ClearAirPrimaryButton(text = "Try Again", onClick = onTryAgain)
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { ClearAirTextAction(text = back, onClick = onDone) }
             } else {
-                ClearAirPrimaryButton(text = back, onClick = onDone, wraps = true)
+                ClearAirPrimaryButton(text = back, onClick = onDone)
             }
         },
     ) {

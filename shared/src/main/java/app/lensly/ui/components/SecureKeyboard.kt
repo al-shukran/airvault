@@ -490,6 +490,13 @@ private fun RowScope.Key(
     val place = remember { KeyPlace() }
     val cell = with(LocalDensity.current) { ALTERNATE_CELL.toPx() }
     val fill = if (pressed && enabled) lerp(background, Color.Black, PRESSED_DARKEN) else background
+    // The ring sits on the key face, so it takes the colour that reads on that fill: onPrimary on a primary fill, the surface on an onSurface fill.
+    val palette = MaterialTheme.colorScheme
+    val ring = when (background) {
+        palette.primary, LocalLenslyClearPalette.current?.primary -> palette.onPrimary
+        palette.onSurface -> palette.surface
+        else -> palette.onSurface
+    }
     val withAlternates = picker != null && alternates.isNotEmpty()
     val press = when {
         repeating -> Modifier.repeatWhileHeld(interactionSource, enabled, onClick)
@@ -541,6 +548,7 @@ private fun RowScope.Key(
                 .fillMaxHeight()
                 .padding(horizontal = KEY_GAP / 2, vertical = ROW_GAP / 2)
                 .alpha(if (enabled) 1f else disabledAlpha)
+                .focusRing(interactionSource, KEY_SHAPE, ring)
                 .clip(KEY_SHAPE)
                 .background(fill, KEY_SHAPE)
                 .onGloballyPositioned { place.face = it },

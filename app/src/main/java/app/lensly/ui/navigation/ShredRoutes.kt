@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -38,6 +39,7 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun DeleteWalletRoute(navController: NavHostController, gate: VaultGate, walletId: String) {
     rememberOpenSession(navController, gate) ?: return
+    val view = LocalView.current
     ShredRoute(
         navController = navController,
         gate = gate,
@@ -47,6 +49,9 @@ internal fun DeleteWalletRoute(navController: NavHostController, gate: VaultGate
             // A pending key is still a deleted wallet, so Home shows the same way out, with a note about the key.
             if (outcome == ShredOutcome.ERASED_KEY_PENDING) {
                 navController.getBackStackEntry(LenslyRoute.HIDDEN).savedStateHandle[HiddenRoute.NOTICE] = KEY_CLEANUP_NOTICE
+            } else {
+                // Home shows no notice after a plain delete, so the result is spoken (#4118).
+                view.announceForAccessibility(WALLET_DELETED_ANNOUNCEMENT)
             }
             navController.popBackStack(HiddenRoute.HOME, inclusive = false)
         },
@@ -179,6 +184,9 @@ internal class ShredWork(val flow: ShredFlow) : ViewModel() {
         viewModelScope.launch { flow.confirm() }
     }
 }
+
+/** Spoken when a wallet is deleted and Home shows no notice. */
+private const val WALLET_DELETED_ANNOUNCEMENT = "Wallet deleted"
 
 /** What Home says after a wallet was deleted but its Keystore key was not. Short, and not an error. */
 private const val KEY_CLEANUP_NOTICE = "Wallet deleted. Key cleanup at next unlock."

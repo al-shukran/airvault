@@ -101,11 +101,11 @@ import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LocalValueStacked
 import app.lumio.ui.kit.ROW_DESCRIPTION
 import app.lumio.ui.kit.RowStack
-import app.lumio.ui.kit.TESTNET_HATCH_HEIGHT
 import app.lumio.ui.kit.ValueLayout
 import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.designedHeight
 import app.lumio.ui.kit.inLineBox
+import app.lumio.ui.kit.testnetHatchHeight
 import app.lumio.ui.kit.valueWidthPx
 import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.transactions.ActivityRowItem
@@ -335,7 +335,7 @@ private fun EmptyBalances(walletName: String, testnet: Boolean, showBalance: Boo
         )
         otherSide?.let {
             Gap(CARD_TOP)
-            Block(CARD_BORDER * 2 + (if (it.testnet) TESTNET_HATCH_HEIGHT else 0.dp) + CARD_ROW) { OtherSideCard(other = it, shown = showBalance) }
+            Block(CARD_BORDER * 2 + (if (it.testnet) testnetHatchHeight() else 0.dp) + CARD_ROW) { OtherSideCard(other = it, shown = showBalance) }
         }
         onReceive?.let { receive ->
             Gap(ClearAirSpacing.lg)

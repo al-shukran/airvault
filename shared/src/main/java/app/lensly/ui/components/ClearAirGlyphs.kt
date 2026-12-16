@@ -14,8 +14,8 @@ import androidx.compose.ui.unit.dp
  * LenslyClearTheme only.
  */
 object ClearAirGlyphs {
-    private fun outline(name: String, path: String): ImageVector =
-        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
+    private fun outline(name: String, path: String, mirror: Boolean = false): ImageVector =
+        ImageVector.Builder(name = name, defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f, autoMirror = mirror)
             .addPath(
                 pathData = addPathNodes(path),
                 stroke = SolidColor(Color.Black),
@@ -26,7 +26,7 @@ object ClearAirGlyphs {
             .build()
 
     /** The arrow of the top bar's Back button. */
-    val Back: ImageVector by lazy { outline("ClearBack", "M19.5 12H5M11 6l-6 6 6 6") }
+    val Back: ImageVector by lazy { outline("ClearBack", "M19.5 12H5M11 6l-6 6 6 6", mirror = true) }
 
     /** The padlock of the top bar's lock action. */
     val Lock: ImageVector by lazy {
@@ -34,7 +34,7 @@ object ClearAirGlyphs {
     }
 
     /** The arrow that marks a row that opens another screen. */
-    val Arrow: ImageVector by lazy { outline("ClearArrow", "M5 12h14M13 6l6 6-6 6") }
+    val Arrow: ImageVector by lazy { outline("ClearArrow", "M5 12h14M13 6l6 6-6 6", mirror = true) }
 
     /** Two overlapping sheets, for the copy action of an address. */
     val Copy: ImageVector by lazy {

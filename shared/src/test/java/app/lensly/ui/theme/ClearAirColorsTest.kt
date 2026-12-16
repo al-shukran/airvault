@@ -29,6 +29,13 @@ class ClearAirColorsTest {
     fun paperPrimaryLabelReads() = assertTrue(contrast(ClearAirPaperPalette.onPrimary, ClearAirPaperPalette.primary) >= MIN_TEXT_CONTRAST)
 
     @Test
+    fun selectedSegmentOutlineReadsOnTheTrack() {
+        for (palette in listOf(ClearAirPaperPalette, ClearAirInkPalette)) {
+            assertTrue(contrast(palette.ink3, palette.raised) >= 3.0)
+        }
+    }
+
+    @Test
     fun inkPrimaryLabelReads() = assertTrue(contrast(ClearAirInkPalette.onPrimary, ClearAirInkPalette.primary) >= MIN_TEXT_CONTRAST)
 
     private fun assertText(palette: ClearAirPalette) {
