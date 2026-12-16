@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
@@ -114,7 +115,7 @@ private fun Sites(sites: List<ConnectedSite>, onOpen: (ConnectedSite) -> Unit) {
 private fun SiteDisc(site: ConnectedSite) {
     val mark = if (site.app != null) markOf(site.origin.shown, site.family) else null
     ClearAirDisc {
-        if (mark != null) mark() else Text(text = site.origin.host.take(1).uppercase(), style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink)
+        if (mark != null) mark() else Text(text = site.origin.host.take(1).uppercase(), style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink, modifier = Modifier.clearAndSetSemantics {})
     }
 }
 

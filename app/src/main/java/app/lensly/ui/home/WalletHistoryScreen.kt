@@ -30,6 +30,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
@@ -196,7 +197,10 @@ internal fun HistoryRow(
         Box(modifier = Modifier.width(22.dp), contentAlignment = Alignment.Center) {
             Icon(imageVector = markIcon, contentDescription = outcomeLabel(record.outcome), tint = markTint, modifier = Modifier.size(20.dp))
         }
-        ChainNetworkLogo(chain = recordChainOf(record), networkName = record.networkName, networks = networks, size = 18.dp)
+        // The row is read as one item and no text beside the logo names the network, so the logo carries the name.
+        Box(modifier = record.networkName?.let { name -> Modifier.semantics { contentDescription = name } } ?: Modifier) {
+            ChainNetworkLogo(chain = recordChainOf(record), networkName = record.networkName, networks = networks, size = 18.dp)
+        }
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = record.function ?: record.refusal ?: requestLabel(record),

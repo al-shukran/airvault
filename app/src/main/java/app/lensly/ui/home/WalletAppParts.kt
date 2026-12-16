@@ -23,6 +23,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.WalletApp
@@ -146,6 +153,17 @@ internal fun AccountRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            // Before lumioPress, which sets the button role first in the chain and would keep it.
+            .then(
+                if (checked != null) {
+                    Modifier.semantics {
+                        role = Role.Checkbox
+                        toggleableState = ToggleableState(checked)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .then(
                 if (onClick != null) {
                     Modifier.lumioPress(scale = ACCOUNT_PRESS_SCALE, onClick = onClick, onLongClick = onLongClick)
@@ -217,7 +235,12 @@ internal fun SelectionBar(count: Int, onDone: () -> Unit) {
     val palette = lenslyClearPalette()
     val haptics = rememberKeyHaptics()
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$count selected".uppercase(), style = ClearText.eyebrow, color = palette.ink2)
+        Text(
+            text = "$count selected".uppercase(),
+            style = ClearText.eyebrow,
+            color = palette.ink2,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
         Box(
             modifier = Modifier
                 .heightIn(min = 40.dp)

@@ -92,7 +92,7 @@ fun ClearAirRootTopBar(
         Row(
             modifier = Modifier
                 .weight(1f)
-                .then(if (switcher) Modifier.pressable(onClick = onPanel, label = "Open the profile panel") else Modifier)
+                .then(if (switcher) Modifier.pressable(onClick = onPanel, label = "$title, switch wallet") else Modifier)
                 .padding(start = TITLE_START),
             verticalAlignment = Alignment.CenterVertically,
         ) {

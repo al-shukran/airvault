@@ -196,11 +196,10 @@ fun ProfilePanel(
                     title = "Scan to Pay",
                     description = scanNote ?: "Send to a scanned address",
                     leading = { GlyphDisc(ClearAirGlyph.SCAN, glyphSize = DISC_GLYPH) },
+                    enabled = scanReady && scanNote == null,
                     onClick = {
-                        if (scanReady && scanNote == null) {
-                            onDismiss()
-                            onScan()
-                        }
+                        onDismiss()
+                        onScan()
                     },
                 )
                 Designed(NETWORKS_EYEBROW_HEIGHT) { PanelEyebrow("Networks", top = 14.dp) }
@@ -322,10 +321,11 @@ private fun PanelRow(
     divider: Boolean = false,
     titleStyle: TextStyle = ROW_TITLE,
     minHeight: Dp = ROW_MIN_HEIGHT,
+    enabled: Boolean = true,
 ) {
     val palette = LocalClearAirPalette.current
     val tap = if (selected == null) {
-        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, enabled = enabled, releaseSpring = ClearAirMotion.press, onClick = onClick)
     } else {
         Modifier.selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
     }
