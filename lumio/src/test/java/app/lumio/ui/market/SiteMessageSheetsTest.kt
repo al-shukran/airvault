@@ -36,6 +36,7 @@ import app.lumio.market.provider.SiteReads
 import app.lumio.market.provider.SiteRequest
 import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SignPage
+import app.lumio.tokens.Permit2
 import app.lumio.ui.home.AssetIconSpec
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
@@ -381,6 +382,42 @@ class SiteMessageSheetsTest {
         answered("4200")
 
         compose.runOnIdle { assertNull(site.signing.open) }
+    }
+
+    /** A permit of 0 removes an allowance, so it goes to Lensly on the typed data sheet, which words it as no grant. */
+    @Test
+    fun aPermitOfZeroIsShownToLensly() {
+        val origin = browse("app.uniswap.org")
+
+        val permit = document(
+            chain = 1,
+            primary = "Permit",
+            members = """{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},""" +
+                """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}""",
+            message = """{"owner":"$address","spender":"$address","value":"0","nonce":"0","deadline":"1797244200"}""",
+        )
+        typedData(origin, permit)
+
+        assertShownForLensly()
+    }
+
+    @Test
+    fun aPermit2PermitOfZeroIsShownToLensly() {
+        val origin = browse("app.uniswap.org")
+        val details = """[{"name":"token","type":"address"},{"name":"amount","type":"uint160"},{"name":"expiration","type":"uint48"},{"name":"nonce","type":"uint48"}]"""
+        val permit = """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],""" +
+            """"PermitSingle":[{"name":"details","type":"PermitDetails"},{"name":"spender","type":"address"},{"name":"sigDeadline","type":"uint256"}],""" +
+            """"PermitDetails":$details},"primaryType":"PermitSingle","domain":{"name":"Permit2","chainId":1,"verifyingContract":"${Permit2.ADDRESS}"},""" +
+            """"message":{"details":{"token":"$address","amount":"0","expiration":"0","nonce":"0"},"spender":"$address","sigDeadline":"1797244200"}}"""
+        typedData(origin, permit)
+
+        assertShownForLensly()
+    }
+
+    private fun assertShownForLensly() {
+        await { shows("Sign a Request from app.uniswap.org?") }
+        assertEquals(true, shows("Show to Lensly"))
+        assertEquals(emptyList<String>(), sent)
     }
 
     @Test
