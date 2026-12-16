@@ -37,8 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -250,6 +252,9 @@ private fun Stat(label: String, value: String) {
     }
 }
 
+/** The entry status is a polite live region, so a screen reader hears what the entry needs next and when Done is enabled (#4118). */
+private val LIVE_STATUS_MODIFIER = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+
 /** What the entry needs next: how many more symbols reach DONE, or that it is full strength. */
 @Composable
 private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) {
@@ -259,12 +264,12 @@ private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) 
         horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
     ) {
         when (status) {
-            EntropyStatus.BelowMinimum -> FlowEyebrow("At least $minimumCount $unit")
+            EntropyStatus.BelowMinimum -> FlowEyebrow("At least $minimumCount $unit", modifier = LIVE_STATUS_MODIFIER)
             EntropyStatus.MinimumReached ->
-                FlowEyebrow("Minimum reached · keep going for $FULL_STRENGTH_BITS bits")
+                FlowEyebrow("Minimum reached · keep going for $FULL_STRENGTH_BITS bits", modifier = LIVE_STATUS_MODIFIER)
             EntropyStatus.FullStrength -> {
                 FullStrengthChip()
-                FlowEyebrow("You may continue or tap done")
+                FlowEyebrow("You may continue or tap done", modifier = LIVE_STATUS_MODIFIER)
             }
         }
     }
