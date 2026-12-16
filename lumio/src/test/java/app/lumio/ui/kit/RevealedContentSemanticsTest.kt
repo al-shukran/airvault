@@ -21,7 +21,6 @@ import app.lumio.network.NetworkMode
 import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairWithLensly
 import app.lumio.ui.send.SendOutcomePage
-import app.lumio.ui.wallets.moreAccountsTitle
 import app.lumio.ui.wallets.WalletScreen
 import app.lumio.wallets.AccountCoin
 import app.lumio.wallets.WalletAccount
@@ -52,15 +51,15 @@ class RevealedContentSemanticsTest {
     @Test
     fun theFoldRowOfTheWalletExposesItsExpandedState() {
         setWallet()
-        compose.onNodeWithText(moreAccountsTitle(2), substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
-        compose.onNodeWithText(moreAccountsTitle(2), substring = true).performClick()
-        compose.onNodeWithText(moreAccountsTitle(2), substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        compose.onNodeWithText("More Accounts", substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        compose.onNodeWithText("More Accounts", substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
     }
 
     @Test
     fun theAccountsTheFoldRowRevealsAreAPoliteLiveRegion() {
         setWallet()
-        compose.onNodeWithText(moreAccountsTitle(2), substring = true).performClick()
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
         compose.onNode(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertExists()
     }
 
