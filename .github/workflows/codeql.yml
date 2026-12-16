@@ -174,14 +174,14 @@ jobs:
       # compiled extractor path, trace-command --use-build-mode, for no reason.
       - name: Initialize CodeQL (compiled)
         if: matrix.languages == 'java-kotlin'
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.languages }}
           build-mode: manual
 
       - name: Initialize CodeQL
         if: matrix.languages != 'java-kotlin'
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.languages }}
 
