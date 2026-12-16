@@ -194,7 +194,7 @@ private fun AddNetworkAction(enabled: Boolean, onClick: () -> Unit) {
     ) {
         ClearAirIcon(glyph = ClearAirGlyph.PLUS, color = palette.ink, size = 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(text = "Add Custom Network", modifier = Modifier.offset(y = (-2).dp), style = ClearAirType.rowTitle, color = palette.ink, maxLines = 1)
+        Text(text = "Add Custom Network", modifier = Modifier.offset(y = (-2).dp), style = ClearAirType.rowTitle, color = palette.ink)
     }
 }
 

@@ -1,5 +1,6 @@
 package app.lumio.ui.settings
 
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +65,7 @@ internal fun ProviderOrderRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
-            .padding(vertical = 8.dp)
+            .padding(vertical = if (LocalDensity.current.fontScale > 1f) 8.dp else 0.dp)
             .padding(horizontal = ClearAirSpacing.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
