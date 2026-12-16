@@ -8,6 +8,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
@@ -286,6 +288,20 @@ class WalletHomeScreenTest {
         settle()
 
         compose.onNodeWithTag(READINESS_CATALOG_TAG).assertTextContains("Built-in")
+    }
+
+    @Test
+    fun readinessRowsSayReadyOrWarning() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                Home(wallets = wallets(2), readiness = READINESS.copy(networkCount = 0))
+            }
+        }
+        settle()
+
+        compose.onNodeWithTag(READINESS_NETWORKS_TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Warning"))
+        compose.onNodeWithTag(READINESS_TOKENS_TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready"))
     }
 
     @Test

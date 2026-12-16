@@ -1,6 +1,7 @@
 package app.lensly.ui.camera
 
 import androidx.compose.foundation.layout.heightIn
+import app.lensly.ui.components.focusRing
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -591,6 +592,7 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
                         .heightIn(min = 36.dp)
                         .clip(LenslyPillShape)
                         .background(if (selected) clear.sheet else Color.Transparent)
+                        .border(1.dp, if (selected) clear.ink3 else Color.Transparent, LenslyPillShape)
                         .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) })
                         .padding(horizontal = LenslySpacing.sm),
                     contentAlignment = Alignment.Center,
@@ -618,7 +620,7 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
             Text(
                 text = option.name,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .clip(LenslyPillShape)
                     .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
@@ -701,6 +703,7 @@ private fun GalleryThumbnail(onClick: () -> Unit, onPlaced: (LayoutCoordinates) 
             .size(56.dp)
             .onGloballyPositioned(onPlaced)
             .pressFeedback(interaction, enabled = true)
+            .focusRing(interaction, CircleShape, MaterialTheme.colorScheme.onSurface)
             .clip(CircleShape)
             .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
             .tapHaptic(haptics)
@@ -743,6 +746,7 @@ private fun ShutterButton(
             .size(80.dp)
             .onGloballyPositioned(onPlaced)
             .pressFeedback(interaction, enabled = true)
+            .focusRing(interaction, CircleShape, MaterialTheme.colorScheme.background, inset = 4.dp)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onSurface)
             .tapHaptic(haptics)
@@ -777,6 +781,7 @@ private fun RoundControl(
         modifier = Modifier
             .size(size)
             .pressFeedback(interaction, enabled = true)
+            .focusRing(interaction, CircleShape, MaterialTheme.colorScheme.onSurface)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .tapHaptic(haptics)

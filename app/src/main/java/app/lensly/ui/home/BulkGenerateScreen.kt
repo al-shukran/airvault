@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Box
@@ -198,7 +200,7 @@ private fun CountField(text: String, onText: (String) -> Unit, enabled: Boolean,
     val edge = when {
         error != null -> palette.rose
         focused -> palette.ink
-        else -> palette.hairline
+        else -> palette.ink3
     }
     val shape = RoundedCornerShape(16.dp)
     BasicTextField(
@@ -260,7 +262,7 @@ private fun BulkProgress(derived: Int, count: Int) {
         text = "Deriving $derived of $count",
         style = ClearText.caption,
         color = palette.ink2,
-        modifier = Modifier.padding(top = ClearAirSpacing.xs),
+        modifier = Modifier.padding(top = ClearAirSpacing.xs).semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 
@@ -287,6 +289,7 @@ private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> 
                     .heightIn(min = 44.dp)
                     .clip(LenslyPillShape)
                     .background(if (chosen) palette.sheet else Color.Transparent)
+                    .border(1.dp, if (chosen) palette.ink3 else Color.Transparent, LenslyPillShape)
                     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
                     .padding(horizontal = ClearAirSpacing.sm, vertical = ClearAirSpacing.xxs),
                 contentAlignment = Alignment.Center,

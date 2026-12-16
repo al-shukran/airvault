@@ -1,0 +1,1 @@
+TalkBack reads Lumio's warning and site rows without decorative marks or initials, names the wallet switcher and the profile button apart, does not offer rows that do nothing as buttons, and says "Copied ✓" on the Pending Send copy button after a tap.
