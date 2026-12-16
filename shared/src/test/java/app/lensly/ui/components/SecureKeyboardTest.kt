@@ -1,5 +1,8 @@
 package app.lensly.ui.components
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
@@ -422,5 +425,81 @@ class SecureKeyboardTest {
         val after = letterCentre('A')
         assertNear(before.x, after.x, "x of a and A")
         assertNear(before.y, after.y, "y of a and A")
+    }
+
+    private fun moveFocusDown() {
+        compose.onRoot().performKeyInput {
+            keyDown(Key.DirectionDown)
+            keyUp(Key.DirectionDown)
+        }
+        settle()
+    }
+
+    @Test
+    fun movingFocusWithTheStripOpenTypesNothingAndClosesIt() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("e")
+        compose.onRoot().performKeyInput { keyDown(Key.Enter) }
+        advanceBy(ALTERNATES_LONG_PRESS_MS + 20)
+        moveFocusDown()
+        compose.onRoot().performKeyInput { keyUp(Key.Enter) }
+        settle()
+
+        assertEquals("", typed.toString())
+        compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun movingFocusBeforeTheStripOpensTypesNothingAndOpensNothing() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("e")
+        compose.onRoot().performKeyInput { keyDown(Key.Enter) }
+        moveFocusDown()
+        compose.onRoot().performKeyInput { keyUp(Key.Enter) }
+        advanceBy(ALTERNATES_LONG_PRESS_MS + 20)
+        settle()
+
+        assertEquals("", typed.toString())
+        compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aKeyHeldWhileTheKeyboardIsDisabledOpensNoStrip() {
+        var enabled by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent { LumenTheme { SecureKeyboard(onKey = {}, onBackspace = {}, onDone = {}, enabled = enabled) } }
+
+        focusKey("e")
+        compose.onRoot().performKeyInput { keyDown(Key.Enter) }
+        enabled = false
+        settle()
+        advanceBy(ALTERNATES_LONG_PRESS_MS + 20)
+        settle()
+
+        compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aPlainKeyHeldThroughARecompositionStillTypes() {
+        val typed = StringBuilder()
+        var version by mutableStateOf(0)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val at = version
+            LumenTheme { SecureKeyboard(onKey = { if (at >= 0) typed.append(it) }, onBackspace = {}, onDone = {}) }
+        }
+
+        compose.onNodeWithContentDescription("1").performTouchInput { down(center) }
+        settle()
+        version = 1
+        settle()
+        compose.onNodeWithContentDescription("1").performTouchInput { up() }
+        settle()
+
+        assertEquals("1", typed.toString())
     }
 }

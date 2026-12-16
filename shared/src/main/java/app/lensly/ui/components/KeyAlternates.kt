@@ -167,9 +167,25 @@ internal class KeyPlace {
     var face: LayoutCoordinates? = null
 }
 
-/** The long-press timer of a key held from the keyboard, so a repeat of its key down does not start another press. */
+/**
+ * The keyboard press of one key. It starts with a key down on that key and ends with the key up there. A key that loses focus first gets no
+ * press, so the key up that reaches the newly focused key does nothing.
+ */
 internal class KeyboardHold {
+    var down = false
+
+    /** True once this press has opened the alternates strip, so a release never takes a strip that a touch opened. */
+    var opened = false
     var timer: Job? = null
+
+    /** Ends the press without typing, and closes the strip it opened. */
+    fun cancel(picker: AlternatesPicker?) {
+        timer?.cancel()
+        timer = null
+        if (opened) picker?.end()
+        opened = false
+        down = false
+    }
 }
 
 /**
@@ -197,20 +213,25 @@ internal fun Modifier.alternatesOnKey(
         !enabled -> false
         event.key in ACTIVATE_KEYS -> {
             if (event.type == KeyEventType.KeyDown) {
-                if (hold.timer == null) {
+                if (!hold.down && event.nativeKeyEvent.repeatCount == 0) {
+                    hold.down = true
                     hold.timer = scope.launch {
                         delay(ALTERNATES_LONG_PRESS_MS)
-                        place.face?.let { picker.begin(it, alternates, cell, selected = 0) }
+                        place.face?.let {
+                            picker.begin(it, alternates, cell, selected = 0)
+                            hold.opened = true
+                        }
                     }
                 }
-            } else {
-                hold.timer?.cancel()
-                hold.timer = null
-                if (picker.open != null) picker.end()?.let(onChoose) else onTap()
+            } else if (hold.down) {
+                val opened = hold.opened
+                hold.opened = false
+                hold.cancel(picker)
+                if (opened) picker.end()?.let(onChoose) else onTap()
             }
             true
         }
-        step != 0 && event.type == KeyEventType.KeyDown && picker.open != null -> {
+        step != 0 && event.type == KeyEventType.KeyDown && hold.opened -> {
             picker.step(step)
             true
         }

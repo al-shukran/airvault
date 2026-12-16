@@ -27,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -504,12 +506,17 @@ private fun RowScope.Key(
     }
     val keyScope = rememberCoroutineScope()
     val keyHold = remember { KeyboardHold() }
-    // A focused key takes Enter, Space and the D-pad centre as a tap does.
+    // The gestures keep one callback: a new one from a recomposition would restart them and drop the press under the finger.
+    val currentClick by rememberUpdatedState(onClick)
+    val tap = remember { { currentClick() } }
+    // A focused key takes Enter, Space and the D-pad centre as a tap does. Losing focus ends a keyboard press.
+    val focused = Modifier.onFocusChanged { if (!it.isFocused) keyHold.cancel(picker) }
     val press = when {
         repeating -> Modifier
-            .repeatWhileHeld(interactionSource, enabled, onClick)
+            .repeatWhileHeld(interactionSource, enabled, tap)
+            .then(focused)
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .activateOnKey(enabled, repeats = true, onClick)
+            .activateOnKey(enabled, keyHold, repeats = true, onClick)
         picker != null && alternates.isNotEmpty() -> Modifier
             .alternatesGesture(
                 interactionSource = interactionSource,
@@ -518,15 +525,17 @@ private fun RowScope.Key(
                 picker = picker,
                 alternates = alternates,
                 cell = cell,
-                onTap = onClick,
+                onTap = tap,
                 onChoose = onChoose,
             )
+            .then(focused)
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .alternatesOnKey(enabled, place, picker, alternates, cell, keyHold, keyScope, onTap = onClick, onChoose = onChoose)
         else -> Modifier
-            .tapOnPress(interactionSource, enabled, onClick)
+            .tapOnPress(interactionSource, enabled, tap)
+            .then(focused)
             .focusable(enabled = enabled, interactionSource = interactionSource)
-            .activateOnKey(enabled, repeats = false, onClick)
+            .activateOnKey(enabled, keyHold, repeats = false, onClick)
     }
 
     Row(
@@ -573,9 +582,15 @@ private fun RowScope.Key(
  * Enter, Space or the D-pad centre on a focused key runs [fire]. A repeating key fires on each key down, so a held key repeats as the pointer
  * does. Any other key fires once, on the key up, as a tap does.
  */
-private fun Modifier.activateOnKey(enabled: Boolean, repeats: Boolean, fire: () -> Unit): Modifier = onKeyEvent { event ->
+private fun Modifier.activateOnKey(enabled: Boolean, hold: KeyboardHold, repeats: Boolean, fire: () -> Unit): Modifier = onKeyEvent { event ->
     if (enabled && event.key in ACTIVATE_KEYS) {
-        if (event.type == if (repeats) KeyEventType.KeyDown else KeyEventType.KeyUp) fire()
+        if (event.type == KeyEventType.KeyDown) {
+            if (event.nativeKeyEvent.repeatCount == 0) hold.down = true
+            if (repeats && hold.down) fire()
+        } else if (hold.down) {
+            hold.down = false
+            if (!repeats) fire()
+        }
         true
     } else {
         false
