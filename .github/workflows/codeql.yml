@@ -191,13 +191,16 @@ jobs:
       # Run 48602136682 stalled in this step for 35 minutes (its job log was not kept) and was cancelled at the job
       # timeout before Analyze ran. A stalled attempt is stopped after 12 minutes and the build runs once more in a
       # fresh Gradle process. A build that fails by itself is not retried.
+      # The Kotlin compiler runs in-process (kotlin.compiler.execution.strategy), not in a separate Kotlin daemon JVM. CodeQL's
+      # tracer is preloaded into this whole step (LD_PRELOAD), and the separate daemon failed here: run 49755237560 reported
+      # "Compilation in Kotlin daemon has failed" for :core:islands and :tools:registry-pack (the daemon log was not kept).
       - name: Build the Kotlin and Java sources
         if: matrix.languages == 'java-kotlin'
         shell: bash
         run: |
           for attempt in 1 2; do
             status=0
-            timeout -k 60 12m ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
+            timeout -k 60 12m ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
             if [ "$status" -eq 0 ]; then exit 0; fi
             if [ "$status" -ne 124 ]; then exit "$status"; fi
             echo "::warning::build attempt $attempt stalled for 12 minutes and was stopped"
