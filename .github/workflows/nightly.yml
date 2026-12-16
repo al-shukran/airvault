@@ -230,7 +230,8 @@ jobs:
       # keeps the job going when NVD stays down; step 2 decides what that means.
       # The update runs with --no-configuration-cache: gradle.properties enables the configuration cache, and the
       # plugin's Update task cannot be stored in it (dependency-check-gradle 13.0.0 serializes DefaultProject, which
-      # Gradle rejects), so the task fails at configuration time. Analyze is unaffected.
+      # Gradle rejects), so the task fails at configuration time. Step 2 (Analyze) has the same problem, so it runs
+      # with --no-configuration-cache too (run 49821206064: 389 configuration cache problems).
       #
       # NVD_API_KEY lifts the NVD API rate limit. It is a secret of the nvd environment; without it the update still runs,
       # just slower (one NVD call every 8 seconds), so a missing secret never fails the build.
@@ -272,7 +273,7 @@ jobs:
             fi
             echo "::warning::OWASP: the NVD update did not succeed ($UPDATE_OUTCOME); evaluating CVEs against the cached database."
           fi
-          ./gradlew --no-parallel --continue :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
+          ./gradlew --no-configuration-cache --no-parallel --continue :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
 
   # Records the Roborazzi goldens on the Linux runner (record-goldens.yml does the same by hand). A pixel change does not fail
   # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that
