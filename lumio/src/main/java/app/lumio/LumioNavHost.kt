@@ -58,6 +58,7 @@ import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.ThemeMode
 import app.lumio.data.config.fiatRateOf
+import app.lumio.market.MARKETPLACE
 import app.lumio.market.MarketCategory
 import app.lumio.market.MarketChip
 import app.lumio.network.NetworkMode
@@ -111,7 +112,7 @@ internal object LumioRoute {
     const val PORTFOLIO = "portfolio"
     const val EXPLORE = "explore"
 
-    /** The in-app browser, registered in debug builds only until the marketplace is switched on. */
+    /** The in-app browser of the marketplace. */
     const val BROWSER_URL_ARG = "url"
     const val BROWSER = "market/browser?$BROWSER_URL_ARG={$BROWSER_URL_ARG}"
 
@@ -166,7 +167,7 @@ internal object LumioRoute {
     /** The Token Approvals page (#2762). Nothing opens it yet: its Settings row comes with the revoke flow. */
     const val SETTINGS_APPROVALS = "settings/approvals"
 
-    /** The Connected Sites page. Debug builds only, as the marketplace is. */
+    /** The Connected Sites page of the marketplace. */
     const val SETTINGS_SITES = "settings/sites"
 
     /**
@@ -716,7 +717,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
-            if (BuildConfig.DEBUG) {
+            if (MARKETPLACE) {
                 lumioComposable(
                     route = LumioRoute.BROWSER,
                     arguments = listOf(
@@ -733,6 +734,8 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         )
                     }
                 }
+            }
+            if (BuildConfig.DEBUG) {
                 lumioComposable(LumioRoute.SOLANA_TIMING) {
                     LumioBackdrop(selection) {
                         SolanaTimingRoute(selection = selection, backLabel = navController.backLabel(), onBack = { navController.popBackStack() }, onLock = { lock() })
@@ -754,7 +757,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     ExploreRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
-            if (BuildConfig.DEBUG) {
+            if (MARKETPLACE) {
                 lumioComposable(LumioRoute.EXPLORE_NETWORK) {
                     LumioBackdrop(selection) {
                         NetworkRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })

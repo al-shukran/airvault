@@ -104,11 +104,11 @@ For most people, a hardware wallet is safer and simpler. AirVault is a poor fit 
 
 ## Lumio's Marketplace
 
-Lumio's Explore page opens trading, swap, lending and staking sites in a browser inside Lumio. The marketplace is switched off in release builds until its listed sites have passed a test on two real phones.
+Lumio's Explore page opens trading, swap, lending and staking sites in a browser inside Lumio. A site is listed only after it passed Lumio's automated tests. The tests use requests written for them, not the live site, and send nothing to a network.
 
 - Except for what an allowed trading key signs, a payment or message that you approve is signed on Lensly. Lumio shows the request that it can read and passes it to Lensly.
 - A listed trading site that you allow may keep a limited trading key in Lumio's browser. That key can trade for your account without Lensly, and those trades can lose your funds. Lumio does not allow a trading key for a site that is not in its list.
-- When the marketplace is switched on in a build, opening Explore sends every account address to Hyperliquid and Lighter, so that Lumio can read your positions there. Release builds keep it off for now.
+- Opening Explore sends every account address to Hyperliquid and Lighter, so that Lumio can read your positions there.
 - A listing is not a safety check. It says that a site passed Lumio's test, not that the site is safe.
 - Ethereum and Solana sites are reached through a browser inside Lumio, which gives each site a wallet provider.
 

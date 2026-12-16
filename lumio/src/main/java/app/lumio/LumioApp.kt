@@ -24,6 +24,7 @@ import app.lumio.btc.scanJob
 import app.lumio.chains.NativeBalances
 import app.lumio.data.MonotonicClock
 import app.lumio.data.WallClock
+import app.lumio.market.MARKETPLACE
 import app.lumio.market.WebsiteData
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.data.config.PreferRpcStore
@@ -80,7 +81,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import app.lumio.market.positions.PositionReader
 import app.lumio.market.positions.positionReaders
-import app.lumio.ui.market.exploreShowsMarket
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
@@ -130,7 +130,7 @@ class LumioApp : Application(), VaultApplication {
     }
 
     /** The position readers of a session. Tests put fake readers here. */
-    internal var positionReadersOf: (VaultSession) -> List<PositionReader> = { positionReaders(this, it, exploreShowsMarket(BuildConfig.DEBUG)) }
+    internal var positionReadersOf: (VaultSession) -> List<PositionReader> = { positionReaders(this, it, MARKETPLACE) }
 
     private var nativeScheduler: Pair<VaultSession, Scheduler>? = null
 

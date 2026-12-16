@@ -1,1 +1,0 @@
-Lumio has the marketplace built in, with an in-app browser, signing on Lensly, positions and a note that Explore sends your account addresses to Hyperliquid and Lighter. It stays off in this release until its apps pass a test on two phones.
