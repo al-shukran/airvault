@@ -177,6 +177,6 @@ private fun ChangeLink(text: String, onClick: () -> Unit, modifier: Modifier = M
         text = text,
         style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
         color = LocalClearAirPalette.current.ink,
-        modifier = modifier.pressOutset(Modifier.clickable(role = Role.Button, onClick = onClick), vertical = 15.dp),
+        modifier = modifier.pressOutset(Modifier.clickable(role = Role.Button, onClick = onClick), vertical = 16.dp),
     )
 }

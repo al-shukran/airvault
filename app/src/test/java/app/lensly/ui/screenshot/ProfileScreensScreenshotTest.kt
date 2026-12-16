@@ -131,7 +131,7 @@ class ProfileScreensScreenshotTest {
 /** Scrolls the page until the node with [text] is in view, as it is when the keyboard comes up for that field (the field scrolls itself into view). */
 private fun ComposeContentTestRule.scrollTo(text: String) {
     mainClock.autoAdvance = true
-    onNodeWithText(text).performScrollTo()
+    onNodeWithText(text, useUnmergedTree = true).performScrollTo()
     waitForIdle()
     mainClock.autoAdvance = false
 }

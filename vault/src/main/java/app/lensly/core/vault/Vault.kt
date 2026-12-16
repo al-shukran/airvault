@@ -1127,6 +1127,7 @@ class Vault constructor(
     private fun finishPromotionLocked(session: VaultSession) {
         if (promotionOf(session) == PromotionMarker.NONE) return
         purgeOldVault(session)
+        session.withKeyLocked { key -> withPadOf(key, session.side) { it.trim() } }
         shredTwinlessPhotos(layout, session.side)
         overwritePromotionMarker()
         session.promotionPending = false
@@ -2208,6 +2209,7 @@ class Vault constructor(
         listOf<() -> Unit>(
             { ReviewPool(layout.reviewPool, key).use { pool -> pool.ownedNames().toList().forEachThenRethrow { overwriteInPlace(File(layout.reviewPool, it)) } } },
             { pad.release(owned) },
+            { pad.trim() },
             { retireRecordFiles(VaultRecordNames.KNOWN.map { File(layout.vaultRecords, VaultRecordNames.fileName(key, it)) }.filter { it.isFile }) },
         ).forEachThenRethrow { it() }
     }
@@ -2345,6 +2347,7 @@ class Vault constructor(
                         id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
                     }.orEmpty()
                     pad.release(dropped)
+                    pad.trim()
                 }
             },
             // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.
@@ -2815,6 +2818,7 @@ private fun resealTwin(source: File, realPhotoKey: ByteArray, publicKey: ByteArr
     } finally {
         // Nothing is left after the rename; a copy that threw anything else must not leave its temp file, which shows a Duress Password.
         temp?.delete()
+        target.parentFile?.setLastModified(0L)
     }
 }
 
@@ -2860,6 +2864,7 @@ private fun writeRandomTwin(source: File, target: File) {
         // The twin is left as it was.
     } finally {
         temp?.delete()
+        target.parentFile?.setLastModified(0L)
     }
 }
 
@@ -2870,9 +2875,14 @@ private fun writeRandomTwin(source: File, target: File) {
  */
 internal fun repairPhotoFolders(layout: VaultLayout) {
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
-    folders.withIndex().forEachThenRethrow { (side, files) ->
-        val others = folders[1 - side].map { it.name }.toSet()
-        files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+    try {
+        folders.withIndex().forEachThenRethrow { (side, files) ->
+            val others = folders[1 - side].map { it.name }.toSet()
+            files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+        }
+    } finally {
+        // A kill between a write and the clearing of its folder's time leaves that time, so it is cleared here too.
+        (0..1).forEach { layout.photoDir(it).setLastModified(0L) }
     }
 }
 
@@ -2898,5 +2908,6 @@ internal fun shredPhotoFile(file: File, overwrite: (File) -> Unit = ::overwriteF
         overwrite(file)
     } finally {
         file.deleteRecursively()
+        file.parentFile?.setLastModified(0L)
     }
 }

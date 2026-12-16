@@ -2581,7 +2581,7 @@ manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
-    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$work/mf/scripts/ci/"
+    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
     printf '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/gradlew-args"\nexit 0\n' >"$work/mf/gradlew"
     chmod +x "$work/mf/gradlew"
     local module variant task extra backup
@@ -2629,6 +2629,19 @@ expect_fail "allowBackup missing in the :lumio release manifest" "$manifest_guar
 manifest_tree none "$off" "$off" "$off"
 rm "$work/mf/lumio/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
 expect_fail "a missing :lumio release manifest" "$manifest_guard"
+
+# --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
+net_tree() {
+    # net_tree <path>: a tree holding a copy of the guard and one Kotlin file with a network reference at <path>.
+    rm -rf "$work/net"
+    mkdir -p "$work/net/scripts/ci" "$work/net/$(dirname "$1")"
+    cp "$root/scripts/ci/check-test-network.sh" "$work/net/scripts/ci/"
+    printf 'val u = java.net.URL("https://example.com/x")\n' >"$work/net/$1"
+}
+net_tree chains/evm/signer/src/testFixtures/kotlin/p/Probe.kt
+bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain testFixtures source set was accepted"
+net_tree chains/evm/signer/src/test/kotlin/p/Probe.kt
+bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain test source set was accepted"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

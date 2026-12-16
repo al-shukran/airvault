@@ -273,8 +273,8 @@ class WalletPad(
     fun ensure(owned: Set<String>): Unit = locked {
         try {
             val free = freeSlots()
-            val used = folderDirs().size - free.size
-            padTo(roundUp(maxOf(WALLET_SLOT_STEP, used)))
+            // Rounded up from the folders there are, so a trim that a kill cut short does not leave an odd folder count.
+            padTo(roundUp(maxOf(WALLET_SLOT_STEP, folderDirs().size)))
             val live = mutableSetOf<String>()
             for (id in freeSlots()) {
                 val dir = layout.walletDir(id)
@@ -401,6 +401,28 @@ class WalletPad(
             added += id
         }
         write(free + added)
+    }
+
+    /**
+     * Removes unused slots of this vault until the store is back at its size for the folders in use. A Duress Password that was set
+     * with every slot taken grows the store, so this runs once the other vault's folders are released: the folder and key counts are then
+     * those of a vault that never had one. A listed slot that this vault's key still opens, or that cannot be checked, is kept.
+     */
+    fun trim(): Unit = locked {
+        val free = freeSlots()
+        val dirs = folderDirs()
+        val live = mutableSetOf<String>()
+        // Only slots that can be removed count against the size, so a listed slot that is kept does not leave an odd folder count.
+        val removable = notOwned(free, free.size, live, mutableSetOf())
+        val excess = dirs.size - roundUp(maxOf(WALLET_SLOT_STEP, dirs.size - removable.size))
+        if (excess <= 0) return
+        removable.take(excess).forEachThenRethrow { id ->
+            val dir = layout.walletDir(id)
+            // The key goes first. A key that could not be deleted is named by no folder afterwards, so the next unlock deletes it.
+            WalletFolder.retireKey(dir, keys)
+            dir.deleteRecursively()
+        }
+        write(freeSlots() - live)
     }
 
     /**

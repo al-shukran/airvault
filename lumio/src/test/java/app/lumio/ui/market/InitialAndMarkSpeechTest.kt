@@ -33,7 +33,7 @@ class InitialAndMarkSpeechTest {
         compose.setContent {
             LumenTheme {
                 ClearAirTheme {
-                    SolanaSignSheet("example.org", "Demo 0", SolanaSheet(listOf("Check the address letter by letter."), emptyList(), "0.000005 SOL", listOf("Demo note.")), onShow = {}, onRefuse = {})
+                    SolanaSignSheet("example.org", "Demo 0", "11111111111111111111111111111111", SolanaSheet(listOf("Check the address letter by letter."), emptyList(), "0.000005 SOL", listOf("Demo note.")), onShow = {}, onRefuse = {})
                 }
             }
         }

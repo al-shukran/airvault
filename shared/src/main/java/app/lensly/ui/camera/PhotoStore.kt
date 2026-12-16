@@ -110,7 +110,11 @@ class PhotoStore(
     fun delete(file: File): Boolean = whileNoSaveRuns {
         val twinGone = twinDirectory?.let { shredFile(File(it, file.name)) } ?: true
         betweenDeleteStepsForTesting?.invoke()
-        twinGone && shredFile(file)
+        val gone = twinGone && shredFile(file)
+        // The folders' modification times would show when a shot was last deleted.
+        twinDirectory?.setLastModified(0L)
+        directory.setLastModified(0L)
+        gone
     }
 
     /** Zeroes the private key, so that no key outlives the gallery that held it. */
@@ -131,6 +135,7 @@ class PhotoStore(
         if (!seal(kind, nowMs, name, open)) return false
         if (copyTo != null && !copyTo.seal(kind, nowMs, name, open)) {
             shredFile(File(directory, name))
+            directory.setLastModified(0L)
             return false
         }
         return true
@@ -161,6 +166,9 @@ class PhotoStore(
             true
         } catch (e: IOException) {
             false
+        } finally {
+            // A file made or removed here changes the folder's own modification time, which would show the same.
+            directory.setLastModified(0L)
         }
     }
 

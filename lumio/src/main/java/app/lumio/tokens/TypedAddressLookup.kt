@@ -1,6 +1,7 @@
 package app.lumio.tokens
 
 import app.lumio.evm.RpcFailure
+import app.lumio.ui.kit.insertedAtOnce
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -10,8 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The lookup of a contract address the owner types or pastes on Add Token. It starts once the text is a valid address: after [PAUSE_MS] without a
- * change, or at once when the owner leaves the field ([commit]). A change of the text cancels a lookup that waits or runs. A lookup that does not
+ * The lookup of a contract address the owner types or pastes on Add Token. It starts once a typed text is a valid address, after [PAUSE_MS] without a
+ * change, or when the owner leaves the field or presses Done ([commit]), which is the only way a pasted address is looked up. A change of the text cancels a lookup that waits or runs. A lookup that does not
  * answer within [TIMEOUT_MS] fails as an unreachable endpoint, because the read queue has no timeout of its own. [onState] reports each step.
  */
 internal class TypedAddressLookup(
@@ -36,15 +37,16 @@ internal class TypedAddressLookup(
     /** The contract the lookup of the current text answered. An unreachable endpoint answers nothing, so leaving the field tries it again. */
     private var answered: String? = null
 
-    /** The owner's text changed, by typing or by a paste. A lookup of the old text is cancelled. */
+    /** The owner's text changed, by typing or by a paste. A lookup of the old text is cancelled, and a paste starts none: [commit] does. */
     fun changed(next: String) {
         if (next == text) return
+        val pasted = insertedAtOnce(text, next)
         text = next
         job?.cancel()
         job = null
         answered = null
         onState(State.Idle)
-        validContract(next)?.let { start(it, PAUSE_MS) }
+        if (!pasted) validContract(next)?.let { start(it, PAUSE_MS) }
     }
 
     /**

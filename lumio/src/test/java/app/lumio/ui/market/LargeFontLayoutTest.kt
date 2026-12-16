@@ -40,6 +40,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val LONG_NAME = "Family savings for the long term"
+private const val ACCOUNT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
 /** The marketplace's pages at 200% font on a short phone (#3889): nothing hides behind a button that the approved frames show. */
 @RunWith(RobolectricTestRunner::class)
@@ -121,7 +122,7 @@ class LargeFontLayoutTest {
     @Test
     fun aLongValueOfAnApprovalGoesUnderItsName() {
         val draft = ApprovalFixture.draft(BigInteger.valueOf(100_000_000))
-        val facts = approvalFactsOf(draft.approval, "app.aave.com", LONG_NAME, "Ethereum", emptyList(), AssetIconSpec.Letter("U"), ZoneOffset.UTC)
+        val facts = approvalFactsOf(draft.approval, "app.aave.com", LONG_NAME, ACCOUNT, "Ethereum", emptyList(), AssetIconSpec.Letter("U"), ZoneOffset.UTC)
         show { ApprovalSheet(draft, facts, {}, {}) }
 
         assertUnderItsName(LONG_NAME)
@@ -129,7 +130,7 @@ class LargeFontLayoutTest {
 
     @Test
     fun aLongValueOfASolanaSheetGoesUnderItsName() {
-        show { SolanaSignSheet("jup.ag", LONG_NAME, SolanaSheet(emptyList(), emptyList(), "0.000005 SOL", emptyList()), {}, {}) }
+        show { SolanaSignSheet("jup.ag", LONG_NAME, ACCOUNT, SolanaSheet(emptyList(), emptyList(), "0.000005 SOL", emptyList()), {}, {}) }
 
         assertUnderItsName(LONG_NAME)
     }
@@ -145,7 +146,7 @@ class LargeFontLayoutTest {
         val registry = RegistryLoader.load { path -> File("../shared/src/main/assets/$path").takeIf { it.isFile }?.readText() }
         val read = SiteTransactions.read(registry, chain, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "app.aave.com", 0, 1L, tx, 1L, BigInteger.TEN.pow(18))
         val transaction = (read as SiteTransactionResult.Ready).transaction
-        show { SiteTransactionSheet("app.aave.com", LONG_NAME, transaction, null, null, {}, {}) }
+        show { SiteTransactionSheet("app.aave.com", LONG_NAME, ACCOUNT, transaction, null, null, {}, {}) }
 
         assertUnderItsName(LONG_NAME)
     }

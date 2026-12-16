@@ -51,11 +51,11 @@ private val SHEET_TOP_LARGE_TEXT = 40.dp
 private const val LARGE_TEXT = 1.5f
 
 /**
- * The sheet of a message or typed data request: its warnings first, then the account called [account], what is signed, and the two answers. Closing
+ * The sheet of a message or typed data request: its warnings first, then the account called [account] at [accountAddress], what is signed, and the two answers. Closing
  * the sheet refuses. [mark] is the listed app's logo.
  */
 @Composable
-fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefuse: () -> Unit, mark: (@Composable () -> Unit)? = null) {
+fun SiteSignSheet(sheet: SignSheet, account: String, accountAddress: String, onShow: () -> Unit, onRefuse: () -> Unit, mark: (@Composable () -> Unit)? = null) {
     RequestSheet(onClose = onRefuse) {
         val palette = LocalClearAirPalette.current
         // At large text the footer note scrolls with the body, so the buttons leave room for what is signed.
@@ -73,6 +73,7 @@ fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefus
             }
             sheet.warnings.forEachIndexed { index, warning -> Warning(warning, first = index == 0) }
             Fact("Account", account, ClearAirType.rowTitle)
+            Block("Account Address") { GroupedAddress(accountAddress, Modifier) }
             when (sheet) {
                 is MessageSheet -> Message(sheet)
                 is TypedDataSheet -> TypedData(sheet)
@@ -96,6 +97,7 @@ fun SiteSignSheet(sheet: SignSheet, account: String, onShow: () -> Unit, onRefus
 @Composable
 fun TradingKeySheet(
     warning: TradingKeyWarning,
+    accountAddress: String,
     onShow: () -> Unit,
     onRefuse: () -> Unit,
     mark: (@Composable () -> Unit)? = null,
@@ -118,6 +120,7 @@ fun TradingKeySheet(
             Warning(warning.warning, first = true)
             more.forEach { Warning(it, first = false) }
             Fact(warning.accountLabel, warning.accountName, ClearAirType.rowTitle)
+            Block("Account Address") { GroupedAddress(accountAddress, Modifier) }
             Block(warning.keyLabel) { GroupedAddress(warning.key, Modifier) }
             rows()
             Text(text = warning.notes.first(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))

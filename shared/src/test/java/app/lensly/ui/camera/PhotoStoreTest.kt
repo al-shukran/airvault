@@ -2,6 +2,7 @@ package app.lensly.ui.camera
 
 import app.lensly.core.vault.MediaEnvelope
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.PhotoKeyFile
 import app.lensly.core.vault.VaultLayout
 import java.io.File
 import java.nio.file.Files
@@ -36,6 +37,54 @@ class PhotoStoreTest {
         val saved = store.list().single()
         assertFalse(saved.isVideo)
         assertContentEquals(photo, store.photoBytes(saved.file))
+    }
+
+    @Test
+    fun theFolderTimesDoNotShowWhenAShotWasSavedOrDeleted() {
+        val layout = layout()
+        val keys = MemoryKeystore()
+        layout.photos.mkdirs()
+        (0..1).forEach { PhotoKeyFile.write(layout, it, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys) }
+        fun assertNoFolderTime(step: String) = (0..1).forEach {
+            assertEquals(0L, layout.photoDir(it).lastModified(), "side $it after $step")
+        }
+
+        val cover = PhotoStore.forCover(layout, keys)
+        assertTrue(cover.savePhoto(jpeg(1), nowMs = 1_000L))
+        assertNoFolderTime("a save")
+
+        assertFalse(cover.saveVideo(File(folder.root, "missing.mp4"), nowMs = 2_000L))
+        assertNoFolderTime("a failed save")
+
+        (0..1).forEach { layout.photoDir(it).setLastModified(5_000L) }
+        assertTrue(PhotoStore.of(layout, side = 0).delete(layout.photoDir(0).listFiles()!!.single()))
+        assertNoFolderTime("a delete")
+    }
+
+    @Test
+    fun aSaveWhoseSecondCopyFailsLeavesNoFolderTime() {
+        val layout = layout()
+        val keys = MemoryKeystore()
+        layout.photos.mkdirs()
+        (0..1).forEach { PhotoKeyFile.write(layout, it, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys) }
+        val cover = PhotoStore.forCover(layout, keys)
+        layout.photoKeyFile(1).delete()
+
+        assertFalse(cover.savePhoto(jpeg(1), nowMs = 1_000L))
+
+        assertEquals(0L, layout.photoDir(0).lastModified())
+    }
+
+    @Test
+    fun aKeyFileWrittenAgainLeavesNoFileOrFolderTime() {
+        val layout = layout()
+        val keys = MemoryKeystore()
+        layout.photos.mkdirs()
+
+        PhotoKeyFile.write(layout, 1, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys)
+
+        assertEquals(0L, layout.photoKeyFile(1).lastModified())
+        assertEquals(0L, layout.photos.lastModified())
     }
 
     @Test

@@ -4,12 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertContentDescriptionContains
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.core.model.AddressGroups
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.SolSignatureEncoder
@@ -40,14 +42,6 @@ import app.lumio.tokens.Permit2
 import app.lumio.ui.home.AssetIconSpec
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
-import java.io.File
-import java.math.BigInteger
-import java.util.Base64
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -66,6 +60,14 @@ import org.web3j.crypto.ECKeyPair
 import org.web3j.crypto.Keys
 import org.web3j.crypto.Sign
 import org.web3j.utils.Numeric
+import java.io.File
+import java.math.BigInteger
+import java.util.Base64
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 
 /** A page's message and typed data requests from the provider to the sheet, to Lensly and back, or to the refusal that stops them. */
 @RunWith(CborRobolectricRunner::class)
@@ -198,6 +200,8 @@ class SiteMessageSheetsTest {
         await { shows("Sign a Message from app.uniswap.org?") }
         assertEquals(true, shows(text))
         assertEquals(true, shows("Demo 0"))
+        // #4169: the signing account's whole address stands on the sheet.
+        assertEquals(true, shows(AddressGroups.group(Keys.toChecksumAddress(Keys.getAddress(key)))))
         assertEquals(true, shows("Sign only a message from a site you trust."))
 
         compose.onNodeWithText("Show to Lensly").performClick()
@@ -361,7 +365,10 @@ class SiteMessageSheetsTest {
         )) {
             assertEquals(true, shows(text), text)
         }
-        compose.onNodeWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true).assertContentDescriptionContains("5FbD", substring = true)
+        // The account's address (#4169), then the key.
+        val addresses = compose.onAllNodesWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true)
+        addresses.assertCountEquals(2)
+        addresses[1].assertContentDescriptionContains("5FbD", substring = true)
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.onNodeWithText("Refuse").performClick()
         compose.runOnIdle { assertEquals(1 to 1, shown to refused) }

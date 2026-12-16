@@ -11,12 +11,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT"
 
-# The permissions Lumio may request. Any other permission in its merged manifest fails the check. USE_BIOMETRIC is the device
+# The permissions Lumio may request, listed in lumio-permissions.txt (the release workflow reads that file too, #4176). Any other permission in its merged manifest fails the check. USE_BIOMETRIC is the device
 # credential prompt that the shared vault shows before its hardware key is used; it has no network access. POST_NOTIFICATIONS
 # is the arrival notice of a send (#698); Lumio only posts it when the owner has allowed notifications. HIDE_OVERLAY_WINDOWS lets
 # Lumio's window hide other apps' overlay windows (#3653); it grants no access to data or the network. app.lumio.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 # is AndroidX's own-package permission for unexported receivers; no other app can hold it.
-LUMIO_ALLOWED_PERMISSIONS="android.permission.INTERNET android.permission.ACCESS_NETWORK_STATE android.permission.CAMERA android.permission.VIBRATE android.permission.USE_BIOMETRIC android.permission.POST_NOTIFICATIONS android.permission.HIDE_OVERLAY_WINDOWS app.lumio.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+LUMIO_ALLOWED_PERMISSIONS="$(grep -v '^#' "$ROOT/scripts/ci/lumio-permissions.txt" | tr '\n' ' ')"
 
 # Prints the merged manifest of one module and variant (debug or release), or nothing. AGP has moved this intermediate before, so a search is the fallback.
 merged_manifest() {
@@ -38,6 +38,23 @@ requested_permissions() {
         inside && />/ {
             inside = 0
             if (match(text, /android:name="[^"]*"/)) {
+                name = substr(text, RSTART, RLENGTH)
+                sub(/^android:name="/, "", name)
+                sub(/"$/, "", name)
+                print name
+            }
+        }
+    ' "$1" | sort -u
+}
+
+# Prints the name of every component (activity, activity-alias, service, receiver, provider) that a merged manifest exports, one per line.
+exported_components() {
+    awk '
+        /^[ \t]*<(activity|activity-alias|service|receiver|provider)([ \t]|$)/ { inside = 1; text = "" }
+        inside { text = text " " $0 }
+        inside && />/ {
+            inside = 0
+            if (text ~ /android:exported="true"/ && match(text, /android:name="[^"]*"/)) {
                 name = substr(text, RSTART, RLENGTH)
                 sub(/^android:name="/, "", name)
                 sub(/"$/, "", name)
@@ -105,6 +122,21 @@ for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
         esac
     done
     check_allow_backup "$lumio_manifest" ":lumio ($lumio_manifest)" || status=1
+done
+
+# A debug build exports no component that the release build does not export (#4175), except the DUMP-guarded debug entries named here.
+DEBUG_ONLY_EXPORTED="app.lumio.DebugEntry app.lumio.DebugDemoActivity"
+release_exported="$(exported_components "$LUMIO_RELEASE_MERGED")"
+for component in $(exported_components "$LUMIO_MERGED"); do
+    if ! grep -qxF "$component" <<<"$release_exported"; then
+        case " $DEBUG_ONLY_EXPORTED " in
+            *" $component "*) ;;
+            *)
+                echo "check-manifest: error: $component is exported in the debug manifest of :lumio but not in the release one ($LUMIO_MERGED)" >&2
+                status=1
+                ;;
+        esac
+    fi
 done
 
 echo "check-manifest: checking cleartext allowances in every module's src"

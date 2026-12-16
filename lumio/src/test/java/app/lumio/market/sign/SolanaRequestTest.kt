@@ -694,6 +694,42 @@ class SolanaRequestTest {
         page.solana.leaveSend()
     }
 
+    /** #4172: a lookup-table account is shown with the table's whole address and the account's index in it. */
+    @Test
+    fun aLookupTableAccountIsShownByItsTableAndIndex() {
+        val table = ByteArray(32) { 5 }
+        // A TransferChecked whose mint is slot 7 of a lookup table: the mint is no recipient, so Lensly accepts the request.
+        val message = byteArrayOf(0x80.toByte(), 1, 0, 1, 4) +
+            listOf(key, ByteArray(32) { 0x11 }, other, Base58.decode(TOKEN_PROGRAM)).fold(ByteArray(0), ByteArray::plus) +
+            blockhash + byteArrayOf(1, 3, 4, 1, 4, 2, 0, 10, 12) + ByteArray(8) { (2_500_000L ushr (8 * it)).toByte() } + byteArrayOf(6) +
+            byteArrayOf(1) + table + byteArrayOf(0, 1, 7)
+
+        val lines = sheetOf(message).blocks.single().lines
+
+        assertTrue(SolanaLine.Lookup("Token Mint", Base58.encode(table), 7) in lines, "$lines")
+    }
+
+    /** #4173: with no Try Again left after an unknown outcome, the site is told that the send is not confirmed. */
+    @Test
+    fun anUnknownSendThatIsThenRefusedForGoodIsAnsweredNotConfirmed() = runBlocking {
+        network = { throw ProviderError.Transient() }
+        val page = Page(this)
+        val call = page.call(transactionOf(transfer), "signAndSendTransaction")
+        signOnLensly()
+        until { page.solana.sending?.machine?.state?.value is SubmitState.Failed }
+
+        network = { throw ProviderError.Fatal(JsonRpc.BLOCKHASH_REFUSED_MESSAGE) }
+        page.solana.tryAgain()
+        withTimeout(5_000) { call.join() }
+
+        assertEquals(
+            "Lumio could not confirm that the transaction was sent. It may have reached Solana.",
+            sent.single().getValue("error").jsonObject.getValue("message").jsonPrimitive.content,
+        )
+        page.solana.leaveSend()
+        assertFalse(page.solana.busy)
+    }
+
     @Test
     fun aTokenInTheBundledListIsNamedAndOnlyAnUnlistedOneIsWarnedAbout() {
         val tokens = ChainHoldings.solanaNames(RuntimeEnvironment.getApplication())

@@ -1560,6 +1560,8 @@ internal fun algorandRows(
     } else {
         add(SummaryRow("Amount", AlgorandAssets.amountText(plan, symbol, decimals)))
         AlgorandAssets.baseUnitsText(plan)?.let { add(SummaryRow("Base Units", it)) }
+        // A symbol does not identify an asset, so the review names it by its ID, as Lensly's does (#4179).
+        if (plan is AsaSendPlan) add(SummaryRow("Asset ID", plan.assetId.toString()))
     }
     add(SummaryRow("Network Fee", AlgorandFormat.amount(plan.fee), onClick = onFee))
     slot?.let {

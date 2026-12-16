@@ -144,9 +144,9 @@ internal class SolanaSiteSigning(
                 sheet = { show, refuse ->
                     val warning = read.keyWarning
                     if (warning == null) {
-                        SolanaSignSheet(host, account, reading.sheet, show, refuse)
+                        SolanaSignSheet(host, account, request.account, reading.sheet, show, refuse)
                     } else {
-                        TradingKeySheet(warning, show, refuse, markOf(host, MarketChainFamily.SOLANA))
+                        TradingKeySheet(warning, request.account, show, refuse, markOf(host, MarketChainFamily.SOLANA))
                     }
                 },
             ),
@@ -213,7 +213,7 @@ internal class SolanaSiteSigning(
                     open.answer.complete(output("signature", SolanaTransaction.firstSignature(open.machine.signed)))
                 }
                 // While Try Again is offered the send can still happen, so the site waits. With none, its page says that the site was told.
-                is SubmitState.Failed -> if (!state.unknown && !state.retryable) fail(open, NOT_TAKEN)
+                is SubmitState.Failed -> if (!state.retryable) fail(open, if (state.unknown) NOT_CONFIRMED else NOT_TAKEN)
                 else -> Unit
             }
         }

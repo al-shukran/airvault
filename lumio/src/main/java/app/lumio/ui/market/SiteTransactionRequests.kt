@@ -143,10 +143,10 @@ internal class SiteTransactionRequests(
             },
             sheet = { show, refuse ->
                 if (keyWarning == null) {
-                    SiteTransactionSheet(host, signer.name, transaction, ownPending, token, onShow = show, onRefuse = refuse)
+                    SiteTransactionSheet(host, signer.name, request.account, transaction, ownPending, token, onShow = show, onRefuse = refuse)
                 } else {
                     val warnings = transactionWarnings(transaction, ownPending)
-                    TradingKeySheet(keyWarning.copy(accountName = signer.name), show, refuse, markOf(host), warnings) {
+                    TradingKeySheet(keyWarning.copy(accountName = signer.name), request.account, show, refuse, markOf(host), warnings) {
                         TransactionRows(transaction, token)
                     }
                 }

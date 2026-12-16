@@ -20,6 +20,7 @@ import app.airvault.chains.evm.signer.TxType
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.encodeMulticall
 import app.airvault.chains.evm.wallet.EvmWallet
+import app.airvault.core.model.AddressGroups
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.vault.MemoryKeystore
@@ -56,15 +57,7 @@ import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.TransactionDetails
 import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.ui.home.AssetIconSpec
-import java.io.File
-import java.math.BigInteger
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import app.lumio.ui.kit.canonicalAddress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -95,6 +88,15 @@ import org.web3j.crypto.Hash
 import org.web3j.crypto.Keys
 import org.web3j.crypto.Sign
 import org.web3j.utils.Numeric
+import java.io.File
+import java.math.BigInteger
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 /** A site's transaction on screen (#3871): what each sheet shows, what a refused request shows, and what the site is answered. */
 @RunWith(RobolectricTestRunner::class)
@@ -313,6 +315,8 @@ class SiteTransactionSheetTest {
             "These come from the transaction itself, not from the page.", "Check the address and the amount on Lensly before you sign.", "Show to Lensly", "Refuse",
         )
         assertHides("Contract", "Unknown Contract Calls")
+        // #4169: the signing account's whole address stands on the sheet.
+        assertShows("Account Address", AddressGroups.group(canonicalAddress(from)))
         val answer = job.answer(signed(request.signData)) as SiteAnswer.Signed
         val raw = Numeric.hexStringToByteArray((answer.result as JsonPrimitive).content)
         assertEquals(2, raw[0].toInt())
@@ -358,7 +362,7 @@ class SiteTransactionSheetTest {
             listOf("Lensly cannot read this call."), null,
         )
 
-        show { SiteTransactionSheet("app.aave.com", "Demo 0", partly, null, null, {}, {}) }
+        show { SiteTransactionSheet("app.aave.com", "Demo 0", from, partly, null, null, {}, {}) }
 
         assertShows("Data · 228 bytes", "Lensly cannot read this call.")
         assertHides("Unknown Contract Calls")

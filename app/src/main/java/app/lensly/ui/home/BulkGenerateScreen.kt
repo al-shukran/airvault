@@ -293,6 +293,7 @@ private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> 
                 Box(
                     modifier = Modifier
                         .padding(vertical = 2.dp)
+                        .fillMaxWidth()
                         .heightIn(min = 44.dp)
                         .clip(LenslyPillShape)
                         .background(if (chosen) palette.sheet else Color.Transparent)
