@@ -224,6 +224,8 @@ def sites : List Site := [
   collateral,
   ⟨registryKt "ProtocolSteps", "    private val EMODE_OFF = ", [("BigInteger.ZERO", .lit "Turn off")], ""⟩,
   ⟨registryKt "UniversalRouterSteps", "        ", [("type.peekWord()", .other "COMMAND_VERBS.getValue(type.peekWord().toInt())")], ""⟩,
+  ⟨registryKt "UniversalRouterSteps", "            shown(part, if (removes) ", [("part.peekWord()", .lit "Remove the approval of ")],
+    ") else commandVerb(part))"⟩,
   ⟨registryKt "UniversalRouterSteps", "    private fun numbered(type: StepValue): Display.Identifying = ",
     [("type.peekWord()", .other "hexOf(type.peekWord().toInt())")], ""⟩,
   ⟨registryKt "BulkerSteps", "        ", [("BigInteger(1, name.toByteArray(Charsets.US_ASCII).copyOf(WORD_BYTES))", .other "text")], ""⟩,
