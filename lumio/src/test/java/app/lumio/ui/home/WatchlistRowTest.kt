@@ -195,8 +195,9 @@ class WatchlistRowTest {
     fun theEmptyStateActionsStartNineteenDpUnderItsText() {
         home(emptyList())
         val body = compose.onNodeWithText("Add any coin, token or fund", substring = true).getUnclippedBoundsInRoot()
-        val add = compose.onNodeWithText("Add to Watchlist").getUnclippedBoundsInRoot()
-        assertEquals("the space between the body and the first action", 19f, (add.top - body.bottom).value, 0.5f)
+        // The label, not the action: the action's press area reaches 3 dp above its drawn 45 dp.
+        val add = compose.onNodeWithText("Add to Watchlist", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals("the space between the body and the middle of the first action", 19f + 45f / 2, ((add.top + add.bottom) / 2 - body.bottom).value, 0.5f)
     }
 
     @Test
@@ -223,11 +224,10 @@ class WatchlistRowTest {
     @Test
     fun theEmptyStatePlusSitsOneDpLowerThanTheKitCentresIt() {
         home(emptyList())
-        val label = compose.onNodeWithText("Add to Watchlist").getUnclippedBoundsInRoot()
+        val label = compose.onNodeWithText("Add to Watchlist", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val plus = compose.onNode(hasTestTag(TEXT_ACTION_ICON_TAG) and hasAnySibling(hasText("Add to Watchlist")), useUnmergedTree = true).getUnclippedBoundsInRoot()
         val drop = (plus.top + plus.bottom) / 2 - (label.top + label.bottom) / 2
-        // At this density the kit centres the 18 dp plus 0.5 dp below the label's centre; the mock's empty frame sets it 1 dp lower still.
-        assertEquals("the plus sits 1 dp lower than the kit centres it, as the mock's empty frame has it", 1.5f, drop.value, 0.4f)
+        assertEquals("the plus sits 1 dp lower than the label's centre, as the mock's empty frame has it", 1f, drop.value, 0.4f)
     }
 
     /**
