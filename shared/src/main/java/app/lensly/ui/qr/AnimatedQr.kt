@@ -38,7 +38,6 @@ import app.lensly.ui.components.PillChip
 import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
-import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.fullLine
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import kotlinx.coroutines.delay
@@ -61,8 +60,8 @@ const val CENTRE_LOGO_TAG = "qr-centre-logo"
 /**
  * Shows one or more QR codes as a black-on-white card, the layout scanners expect.
  *
- * With more than one part, the parts cycle every [frameMillis] (under reduced motion they hold on the first part) and a "PART 3 OF 12"
- * chip sits under the card. Each part is encoded and rendered once per [parts] value and kept in memory.
+ * With more than one part, the parts cycle every [frameMillis] and a "PART 3 OF 12" chip sits under the card. They cycle under reduced
+ * motion too: a scanner needs every part. Each part is encoded and rendered once per [parts] value and kept in memory.
  * The screen stays awake while this composable is shown. [keepCase] encodes the parts as written, see
  * [QrMatrix.encode]. [centreLogo], when set, draws a logo on a white disc at the centre of every part, at [CENTRE_LOGO]; the parts
  * then carry error correction H, so the logo hides some modules and the code still scans.
@@ -82,11 +81,9 @@ fun AnimatedQr(
         parts.map { part -> QrMatrix.toPixels(QrMatrix.encode(part, keepCase, level)).toImageBitmap() }
     }
     var index by remember(parts) { mutableIntStateOf(0) }
-    val reduced = LocalReducedMotion.current
 
-    // Under reduced motion the parts hold on the first one, so the code does not move.
-    LaunchedEffect(parts, frameMillis, reduced) {
-        if (parts.size > 1 && !reduced) {
+    LaunchedEffect(parts, frameMillis) {
+        if (parts.size > 1) {
             while (true) {
                 delay(frameMillis)
                 index = (index + 1) % parts.size

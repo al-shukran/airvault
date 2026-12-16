@@ -1,5 +1,6 @@
 package app.lensly.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -12,12 +13,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
@@ -27,12 +33,14 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * Reduced motion (the system "Remove animations" setting) stops three motions: the press scale of [pressFeedback], the press scale of
  * [lumioPress] and the slide of the in-app keyboard slot [BottomSlot]. A press still shows, so a pressed control is checked by its size.
  */
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReducedMotionComponentsTest {
 
     @get:Rule
@@ -82,6 +90,55 @@ class ReducedMotionComponentsTest {
     fun keyboardSlotSlidesWithoutReducedMotion() {
         val (shown, settled) = slotTopsAfterShowing(reduced = false)
         assertNotEquals(settled, shown, "the keyboard slot did not slide in")
+    }
+
+    @Test
+    fun keyboardSlotLeavesAtOnceWhenReduced() {
+        assertEquals(0, slotNodesAfterHiding(reduced = true), "the keyboard slot animated out while reduced motion is on")
+    }
+
+    @Test
+    fun keyboardSlotAnimatesOutWithoutReducedMotion() {
+        assertEquals(1, slotNodesAfterHiding(reduced = false), "the keyboard slot did not animate out")
+    }
+
+    /** Under the Clear Air look a press shows only as scale, so with the scale held the control must dim. */
+    @Test
+    fun aClearAirPressDimsWhenReduced() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LenslyClearTheme {
+                CompositionLocalProvider(LocalReducedMotion provides true) {
+                    val source = remember { MutableInteractionSource() }
+                    Box(Modifier.background(Color.White)) {
+                        Box(
+                            Modifier.size(PRESS_SIZE).testTag(TAG)
+                                .pressFeedback(source, enabled = true)
+                                .background(Color.Black)
+                                .clickable(interactionSource = source, indication = null) {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val rest = centreRed()
+        pressAndSettle()
+        assertTrue(centreRed() > rest, "the press did not dim the control")
+    }
+
+    private fun centreRed(): Float {
+        val pixels = compose.onNodeWithTag(TAG).captureToImage().toPixelMap()
+        return pixels[pixels.width / 2, pixels.height / 2].red
+    }
+
+    /** How many slot nodes are left a few frames after the shown slot is hidden. */
+    private fun slotNodesAfterHiding(reduced: Boolean): Int {
+        slotTopsAfterShowing(reduced)
+        compose.runOnIdle { slotVisible = false }
+        compose.waitForIdle()
+        repeat(FRAMES_INTO_EXIT) { compose.mainClock.advanceTimeByFrame() }
+        return compose.onAllNodesWithTag(TAG).fetchSemanticsNodes().size
     }
 
     private fun showPressFeedback(reduced: Boolean) {
@@ -148,6 +205,7 @@ class ReducedMotionComponentsTest {
         const val TAG = "motion-target"
         const val PRESS_SCALE = 0.5f
         const val SETTLE_MS = 1_000L
+        const val FRAMES_INTO_EXIT = 3
         val PRESS_SIZE: Dp = 100.dp
         val SLOT_SIZE: Dp = 40.dp
     }

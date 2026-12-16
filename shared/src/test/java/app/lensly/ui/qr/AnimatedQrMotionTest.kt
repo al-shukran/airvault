@@ -13,8 +13,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The signing and pairing QR cycles its parts for a scanner. Under reduced motion the first part holds, and the image keeps one label
- * for the whole code instead of naming a new part every frame.
+ * The signing and pairing QR cycles its parts for a scanner. The cycling carries the payload, so it goes on under reduced motion, and the
+ * image keeps one label for the whole code instead of naming a new part every frame.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -24,10 +24,10 @@ class AnimatedQrMotionTest {
     val compose = createComposeRule()
 
     @Test
-    fun reducedMotionHoldsTheFirstPart() {
+    fun reducedMotionKeepsThePartsCycling() {
         show(reduced = true)
-        advanceFrames(5)
-        compose.onNodeWithText("Part 1 of 3", ignoreCase = true).assertExists()
+        advanceFrames(2)
+        compose.onNodeWithText("Part 3 of 3", ignoreCase = true).assertExists()
     }
 
     @Test
