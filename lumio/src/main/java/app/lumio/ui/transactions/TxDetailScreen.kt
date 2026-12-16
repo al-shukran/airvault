@@ -472,7 +472,7 @@ private fun Details(detail: TxDetail) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pressOutset(Modifier.clickable(onClick = copy.copy), vertical = 6.dp)
+            .pressOutset(Modifier.clickable(onClick = copy.copy), vertical = 7.dp)
             .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

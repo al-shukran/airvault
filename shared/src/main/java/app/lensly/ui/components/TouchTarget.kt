@@ -13,18 +13,22 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Lays the control out [horizontal] and [vertical] smaller on each side than it is measured, so the page does not move. */
-fun Modifier.touchOutset(horizontal: Dp = 0.dp, vertical: Dp = 0.dp): Modifier = layout { measurable, constraints ->
+/**
+ * Lays the control out [horizontal] and [vertical] smaller on each side than it is measured, so the page does not move. [top] and
+ * [bottom] set one vertical side alone, for a control whose neighbour takes the other side.
+ */
+fun Modifier.touchOutset(horizontal: Dp = 0.dp, vertical: Dp = 0.dp, top: Dp = vertical, bottom: Dp = vertical): Modifier = layout { measurable, constraints ->
     val x = horizontal.roundToPx()
-    val y = vertical.roundToPx()
+    val above = top.roundToPx()
+    val extra = above + bottom.roundToPx()
     val inner = Constraints(
         minWidth = constraints.minWidth + 2 * x,
         maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 * x else Constraints.Infinity,
-        minHeight = constraints.minHeight + 2 * y,
-        maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + 2 * y else Constraints.Infinity,
+        minHeight = constraints.minHeight + extra,
+        maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + extra else Constraints.Infinity,
     )
     val placeable = measurable.measure(inner)
-    layout(placeable.width - 2 * x, placeable.height - 2 * y) { placeable.place(-x, -y) }
+    layout(placeable.width - 2 * x, placeable.height - extra) { placeable.place(-x, -above) }
 }
 
 /** [press] (the clickable) gets bounds larger than the drawn control by [horizontal] and [vertical] on each side. */

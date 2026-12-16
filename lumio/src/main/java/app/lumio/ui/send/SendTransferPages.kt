@@ -469,7 +469,7 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
                     .pressOutset(
                         Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide technical details" else "Show technical details") { open = !open }
                             .expandedState(open),
-                        vertical = 15.dp,
+                        vertical = 16.dp,
                     ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,

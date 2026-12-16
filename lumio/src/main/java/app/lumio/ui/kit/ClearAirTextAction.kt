@@ -1,6 +1,8 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -27,7 +29,8 @@ internal const val TEXT_ACTION_ICON_TAG = "text-action-icon"
 /**
  * The one secondary action of a screen: a text label in ink with no fill, and an optional [icon] before it or [trailingIcon] after it, 18 dp unless [iconSize] says otherwise. It is at least 48 dp square and
  * scales to 0.98 while pressed. A mock that sets its label at another size passes it as [style], and one that sets the leading icon lower than the label's centre passes the
- * distance as [iconDrop], and one that sets its ink higher than Compose does passes the distance as [labelLift].
+ * distance as [iconDrop], and one that sets its ink higher than Compose does passes the distance as [labelLift]. [contentPadding] keeps the
+ * label off one side of a press area that reaches past its drawn height.
  */
 @Composable
 fun ClearAirTextAction(
@@ -41,6 +44,7 @@ fun ClearAirTextAction(
     iconDrop: Dp = 0.dp,
     labelLift: Dp = 0.dp,
     trailingIcon: ClearAirGlyph? = null,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val palette = LocalClearAirPalette.current
     Box(
@@ -51,7 +55,8 @@ fun ClearAirTextAction(
                 enabled = enabled,
                 releaseSpring = ClearAirMotion.press,
                 onClick = onClick,
-            ),
+            )
+            .padding(contentPadding),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
