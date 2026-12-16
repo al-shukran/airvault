@@ -22,6 +22,9 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
@@ -171,7 +174,7 @@ fun PairReviewScreen(
                 if (needsTick) SendConfirmRow(SendConfirm(REPAIR_CHECK, REPAIR_TICK, REPAIR_HINT, ticked, onTick))
                 error?.let {
                     Spacer(Modifier.height(ClearAirSpacing.md))
-                    Text(text = it, style = ClearAirType.body, color = palette.rose)
+                    Text(text = it, style = ClearAirType.body, color = palette.rose, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 }
             }
         }

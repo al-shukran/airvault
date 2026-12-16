@@ -35,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -167,7 +169,7 @@ fun WatchlistPicker(
     Column(modifier = Modifier.fillMaxSize()) {
         ClearAirPageTopBar(title = "Add to Watchlist", backLabel = "Home", onBack = onBack, onLock = onLock)
         SearchField(query = query, onQuery = onQuery, placeholder = "Name or ticker")
-        notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
+        notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).semantics { liveRegion = LiveRegionMode.Polite }, style = ClearAirType.body, color = palette.rose) }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val loadingRows = if (loading) LOADING_ROWS else 0
             val designs = rememberRowDesigns(rows, loadingRows, measured = query.isNotBlank(), width = maxWidth)
