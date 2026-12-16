@@ -43,7 +43,6 @@ import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
-import app.lumio.BuildConfig
 import app.lumio.R
 import app.lumio.market.FieldInput
 import app.lumio.market.ListedOrigins
@@ -66,9 +65,6 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RestoreScroll
 import app.lumio.ui.kit.RowStack
-
-/** Whether Explore shows the marketplace: in debug builds only, until the switch-on issue merges. */
-internal fun exploreShowsMarket(debug: Boolean): Boolean = debug
 
 /** The categories of the four task rows, in the order the page lists them. */
 private val TASKS = listOf(MarketCategory.TRADE_PERPS, MarketCategory.SWAP, MarketCategory.LEND_AND_BORROW, MarketCategory.STAKE)

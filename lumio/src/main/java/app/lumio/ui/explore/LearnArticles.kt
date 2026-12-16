@@ -11,8 +11,7 @@ import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
-import app.lumio.BuildConfig
-import app.lumio.ui.market.exploreShowsMarket
+import app.lumio.market.MARKETPLACE
 import app.lumio.ui.settings.SettingsFrame
 import kotlin.math.ceil
 
@@ -32,7 +31,7 @@ private const val WORDS_PER_MINUTE = 200.0
  * words an owner uses, with no term left unexplained.
  */
 internal object LearnArticles {
-    val ALL: List<LearnArticle> = articles(market = exploreShowsMarket(BuildConfig.DEBUG))
+    val ALL: List<LearnArticle> = articles(market = MARKETPLACE)
 
     /** The articles for a build: the trading-key sentence of the air-gap article shows only where [market] says the marketplace is reachable. */
     internal fun articles(market: Boolean): List<LearnArticle> = listOf(

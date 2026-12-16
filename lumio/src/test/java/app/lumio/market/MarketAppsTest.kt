@@ -89,14 +89,17 @@ class MarketAppsTest {
     }
 
     /**
-     * The apps that passed the two-phone test (#3886, #3887), by name. Empty until that test is done; an app joins this list in the same pull request that
-     * sets its passedPhoneTest flag, so the flags and the results table cannot drift apart.
+     * The apps of the results table of #3886 whose result is passed, by name. An app joins this list in the same pull request that sets its passedTest
+     * flag, so the flags and the results table cannot drift apart.
      */
-    private val passedTwoPhoneTest: Set<String> = emptySet()
+    private val passedApps: Set<String> = setOf(
+        "Uniswap", "PancakeSwap", "1inch", "CoW Swap", "Jupiter", "Raydium", "Hyperliquid", "Lighter", "GMX", "Aave", "Compound", "Sky", "Kamino",
+        "Lido", "Jito",
+    )
 
     @Test
     fun theFlagsAreSetForExactlyTheAppsOfTheResultsTable() {
-        assertEquals(passedTwoPhoneTest, MarketApps.ALL.filter { it.passedPhoneTest }.map { it.name }.toSet())
+        assertEquals(passedApps, MarketApps.ALL.filter { it.passedTest }.map { it.name }.toSet())
         // GMX and Drift keys can only trade (#3876). Hyperliquid and Lighter may keep one although theirs are not proven trade-only
         // (Decision (2026-12-16)). Phoenix stays off, its position authority can swap collateral away.
         assertEquals(listOf("Hyperliquid", "Lighter", "GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
@@ -104,7 +107,7 @@ class MarketAppsTest {
 
     @Test
     fun aReleaseBuildListsTheAppsOfTheResultsTableAndADebugBuildListsEveryCandidate() {
-        assertEquals(MarketApps.ALL.filter { it.name in passedTwoPhoneTest }, MarketApps.listed(debug = false))
+        assertEquals(MarketApps.ALL.filter { it.name in passedApps }, MarketApps.listed(debug = false))
         assertEquals(MarketApps.ALL, MarketApps.listed(debug = true))
     }
 }

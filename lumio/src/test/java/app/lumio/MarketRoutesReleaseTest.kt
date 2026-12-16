@@ -5,30 +5,30 @@ import kotlin.test.assertTrue
 import org.junit.Test
 
 /**
- * The marketplace routes (Network, category, More and Position Details) are registered in debug builds only. LumioNavHost registers them
- * inside the BuildConfig.DEBUG block, so a release build has no marketplace route to open. Unit tests run as debug, so this reads the source.
+ * A release build reaches the marketplace: its routes (browser, Network, category, More and Position Details, Connected Sites) hang on the
+ * MARKETPLACE switch, never on the build type. The Solana scan timing stays a debug page. Unit tests run as debug, so this reads the source.
  */
 class MarketRoutesReleaseTest {
 
     @Test
-    fun marketRoutesAreRegisteredInsideTheDebugBlockOnly() {
-        val lines = File(NAV_HOST).readLines()
-        val call = lines.indexOfFirst { it.trim().startsWith("marketRoutes(") }
-        assertTrue(call >= 0, "$NAV_HOST calls marketRoutes")
-        assertInsideDebugBlock(lines, call, "marketRoutes")
+    fun theMarketplaceRoutesHangOnTheSwitch() {
+        assertInside(NAV_HOST, "marketRoutes(navController", SWITCH)
+        assertInside(NAV_HOST, "lumioComposable(LumioRoute.EXPLORE_NETWORK)", SWITCH)
+        assertInside(NAV_HOST, "route = LumioRoute.BROWSER,", SWITCH)
+        assertInside(SETTINGS, "lumioComposable(LumioRoute.SETTINGS_SITES)", SWITCH)
     }
 
     @Test
-    fun networkRouteIsRegisteredInsideTheDebugBlockOnly() {
-        val lines = File(NAV_HOST).readLines()
-        val route = lines.indexOfFirst { it.contains("lumioComposable(LumioRoute.EXPLORE_NETWORK)") }
-        assertTrue(route >= 0, "$NAV_HOST registers LumioRoute.EXPLORE_NETWORK")
-        assertInsideDebugBlock(lines, route, "the EXPLORE_NETWORK registration")
+    fun theSolanaTimingPageIsRegisteredInDebugBuildsOnly() {
+        assertInside(NAV_HOST, "lumioComposable(LumioRoute.SOLANA_TIMING)", "if (BuildConfig.DEBUG) {")
     }
 
-    private fun assertInsideDebugBlock(lines: List<String>, index: Int, what: String) {
-        val debugBlocks = lines.indices.filter { lines[it].trim() == "if (BuildConfig.DEBUG) {" }.map { it to blockEnd(lines, it) }
-        assertTrue(debugBlocks.any { (start, end) -> index in start..end }, "$what at line ${index + 1} is outside if (BuildConfig.DEBUG), so a release build registers it")
+    private fun assertInside(path: String, statement: String, opening: String) {
+        val lines = File(path).readLines()
+        val index = lines.indexOfFirst { it.contains(statement) }
+        assertTrue(index >= 0, "$path holds $statement")
+        val blocks = lines.indices.filter { lines[it].trim() == opening }.map { it to blockEnd(lines, it) }
+        assertTrue(blocks.any { (start, end) -> index in start..end }, "$statement at $path:${index + 1} is outside $opening")
     }
 
     /** The index of the line that closes the block opened on [start], by counting braces. */
@@ -45,5 +45,7 @@ class MarketRoutesReleaseTest {
 
     private companion object {
         const val NAV_HOST = "src/main/java/app/lumio/LumioNavHost.kt"
+        const val SETTINGS = "src/main/java/app/lumio/SettingsRoutes.kt"
+        const val SWITCH = "if (MARKETPLACE) {"
     }
 }

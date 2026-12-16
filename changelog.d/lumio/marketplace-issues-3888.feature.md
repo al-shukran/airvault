@@ -1,0 +1,1 @@
+Lumio has a marketplace in Explore: listed sites open in a browser inside Lumio, their requests are signed on Lensly and positions show. Opening Explore sends your account addresses to Hyperliquid and Lighter.

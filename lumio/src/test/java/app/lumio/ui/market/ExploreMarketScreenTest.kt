@@ -2,6 +2,7 @@ package app.lumio.ui.market
 
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import app.lumio.market.MARKETPLACE
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -59,7 +60,6 @@ import app.lumio.pair.PairedWallets
 import app.lumio.portfolio.ChainFamily
 import java.math.BigDecimal
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -321,6 +321,16 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText("Lend and Borrow").fetchSemanticsNode()
     }
 
+    /** The list of a release build holds the apps that passed the tests: a category with none of them is not offered. */
+    @Test
+    fun theReleaseListShowsItsFourTasksAndNoMoreRow() {
+        show(apps = MarketApps.listed(debug = false))
+
+        compose.onNodeWithText("Hyperliquid, Lighter, GMX").fetchSemanticsNode()
+        listOf("Swap", "Lend and Borrow", "Stake").forEach { compose.onNodeWithText(it).fetchSemanticsNode() }
+        compose.onAllNodesWithText("More").assertCountEquals(0)
+    }
+
     @Test
     fun theBlocksAreInTheDesignOrder() {
         show(recent = listOf(RecentSite("beefy.finance", 1L)))
@@ -367,15 +377,14 @@ class ExploreMarketScreenTest {
     }
 
     @Test
-    fun theMarketIsOnlyInDebugBuilds() {
-        assertTrue(exploreShowsMarket(debug = true))
-        assertFalse(exploreShowsMarket(debug = false))
+    fun theMarketplaceSwitchIsOn() {
+        assertTrue(MARKETPLACE)
     }
 
     @Test
-    fun aReleaseBuildDrawsTheOldExplorePage() {
+    fun withTheSwitchOffExploreDrawsThePlainPage() {
         openVault()
-        showRoute(market = exploreShowsMarket(debug = false))
+        showRoute(market = false)
 
         compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Data Providers", ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
 

@@ -9,6 +9,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.navArgument
+import app.lumio.market.MARKETPLACE
 import app.lumio.ui.kit.lumioComposable
 import app.lensly.app.VaultGate
 import app.lensly.core.registry.Registry
@@ -41,7 +42,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.market.ExploreMarketScreen
-import app.lumio.ui.market.exploreShowsMarket
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.openHidden
@@ -102,7 +102,7 @@ internal fun ExploreRoute(
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
-    market: Boolean = exploreShowsMarket(BuildConfig.DEBUG),
+    market: Boolean = MARKETPLACE,
 ) {
     if (market) {
         ExploreMarketRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock)
@@ -128,7 +128,7 @@ internal fun ExploreRoute(
 private fun walletIdsOf(session: VaultSession): List<String> = PairedWallets.list(session).map { it.id }
 
 /**
- * The marketplace's Explore tab, in debug builds. Recent is read from the vault's cache, which is local, so the page shows without waiting for any
+ * The marketplace's Explore tab. Recent is read from the vault's cache, which is local, so the page shows without waiting for any
  * network call. Clear empties every wallet's Recent list at once.
  */
 @Composable

@@ -29,6 +29,7 @@ import app.lumio.data.config.TransactionSettingsStore
 import app.lumio.evm.CustomChainInput
 import app.lumio.evm.EvmSettingsStore
 import app.lumio.market.ConnectionStore
+import app.lumio.market.MARKETPLACE
 import app.lumio.pair.PairedWallets
 import app.lumio.pair.sharedAddressBook
 import app.lumio.ui.kit.LumioTab
@@ -168,8 +169,7 @@ private fun readFacts(vault: LumioVault, session: VaultSession): SettingsFacts {
         wallets = wallets.size,
         addresses = sharedAddressBook(wallets).size,
         finish = FinishSetupStore.read(session),
-        // The marketplace is reachable in debug builds only.
-        connectedSites = if (BuildConfig.DEBUG) connectedSiteCounts(vault, wallets.map { it.id }) else null,
+        connectedSites = if (MARKETPLACE) connectedSiteCounts(vault, wallets.map { it.id }) else null,
     )
 }
 
@@ -255,7 +255,7 @@ internal fun NavGraphBuilder.settingsPageRoutes(
         )
         LumioBackdrop(selection) { RevokeRoute(navController = navController, gate = gate, mode = selection.mode, key = key, onLock = onLock) }
     }
-    if (BuildConfig.DEBUG) {
+    if (MARKETPLACE) {
         lumioComposable(LumioRoute.SETTINGS_SITES) {
             LumioBackdrop(selection) { ConnectedSitesRoute(navController = navController, gate = gate, selection = selection, onLock = onLock) }
         }

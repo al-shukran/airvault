@@ -4,8 +4,8 @@ import androidx.annotation.DrawableRes
 
 /**
  * An app of the marketplace: its [name], its [category], the [domain] it opens on, its chain family and [network] (the chain's name, such as "Ethereum" or
- * "Avalanche"), its [note], its [logo] (null when no official logo is bundled, and the app shows its initial), and whether it [passedPhoneTest] on two real
- * phones and may be given a [tradingKeyAllowed] trading key.
+ * "Avalanche"), its [note], its [logo] (null when no official logo is bundled, and the app shows its initial), whether it [passedTest] (Lumio's automated tests of its
+ * requests, which use stand-in pages and no network) and whether it may be given a trading key ([tradingKeyAllowed]).
  */
 data class MarketApp(
     val name: String,
@@ -15,7 +15,7 @@ data class MarketApp(
     val network: String,
     val note: String?,
     @DrawableRes val logo: Int?,
-    val passedPhoneTest: Boolean = false,
+    val passedTest: Boolean = false,
     val tradingKeyAllowed: Boolean = false,
 )
 
