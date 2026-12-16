@@ -240,6 +240,54 @@ class WalletPadTest {
     }
 
     @Test
+    fun trimDeletesTheKeyOfEveryFolderItRemoves() {
+        create()
+        val real = unlock()
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        pad.padTo(WALLET_SLOT_STEP * 2)
+
+        pad.trim()
+
+        assertEquals(WALLET_SLOT_STEP, folderCount())
+        assertEquals(WALLET_SLOT_STEP, keys.folderKeyIds().size)
+        pad.close()
+        real.close()
+    }
+
+    @Test
+    fun trimKeepsAFullStepWhenALiveWalletIsLeftOnTheFreeList() {
+        create()
+        val real = unlock()
+        val wallet = real.createWallet()
+        // Wallets until the store takes its second step, so one folder more than a step holds is in use.
+        while (folderCount() == WALLET_SLOT_STEP) real.createWallet()
+        real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        pad.write(pad.freeSlots() + wallet)
+
+        pad.trim()
+
+        assertEquals(WALLET_SLOT_STEP * 2, folderCount())
+        assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
+        pad.close()
+        real.close()
+    }
+
+    @Test
+    fun anUnlockPassFillsAStoreThatACutTrimLeftToAFullStep() {
+        create()
+        val real = unlock()
+        val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
+        pad.padTo(WALLET_SLOT_STEP + 1)
+
+        pad.ensure(emptySet())
+
+        assertEquals(WALLET_SLOT_STEP * 2, folderCount())
+        pad.close()
+        real.close()
+    }
+
+    @Test
     fun padWritesOfTheTwoSidesShareOneLockSoNeitherDropsTheOther() {
         create()
         val real = unlock()
