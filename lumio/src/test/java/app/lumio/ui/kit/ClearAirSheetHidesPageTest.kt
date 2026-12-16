@@ -1,0 +1,58 @@
+package app.lumio.ui.kit
+
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import app.lensly.ui.theme.ClearAirTheme
+import app.lensly.ui.theme.LumenTheme
+import app.lumio.ui.shell.LumioPageScreen
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** While a sheet is open over a page, the page is hidden from accessibility, and it is reachable again once the sheet closes. */
+@RunWith(RobolectricTestRunner::class)
+class ClearAirSheetHidesPageTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun thePageIsHiddenWhileASheetIsOpenOverIt() {
+        var sheetOpen by mutableStateOf(true)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    LumioPageScreen(
+                        title = "Page",
+                        backLabel = null,
+                        offline = null,
+                        onBack = {},
+                        onLock = {},
+                        sheet = { ClearAirSheet(visible = sheetOpen, onClose = { sheetOpen = false }) { Text("Sheet body") } },
+                    ) { Text("Page body") }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(hiddenNodes() > 0)
+
+        sheetOpen = false
+        compose.waitForIdle()
+        assertEquals(0, hiddenNodes())
+    }
+
+    private fun hiddenNodes(): Int = countHidden(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+
+    private fun countHidden(node: SemanticsNode): Int =
+        (if (node.config.contains(SemanticsProperties.HideFromAccessibility)) 1 else 0) + node.children.sumOf { countHidden(it) }
+}

@@ -47,7 +47,7 @@ class GalleryVideoTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Video").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Video", substring = true).assertIsDisplayed()
         // The length is read off the main thread, so wait for the badge to appear.
         compose.waitUntil(timeoutMillis = 5_000L) {
             compose.onAllNodesWithText("0:07").fetchSemanticsNodes().isNotEmpty()

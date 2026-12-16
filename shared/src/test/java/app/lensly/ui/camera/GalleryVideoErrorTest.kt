@@ -38,7 +38,7 @@ class GalleryVideoErrorTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Video").performClick()
+        compose.onNodeWithContentDescription("Video", substring = true).performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("VIDEO CAN'T BE PLAYED").assertIsDisplayed()

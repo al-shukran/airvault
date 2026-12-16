@@ -22,12 +22,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -55,6 +61,11 @@ private val sheetShape = RoundedCornerShape(topStart = SHEET_CORNER, topEnd = SH
 fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Modifier, top: Dp = SHEET_TOP, fill: Boolean = false, content: @Composable () -> Unit) {
     val palette = LocalClearAirPalette.current
     val reduced = LocalReducedMotion.current
+    val openSheets = LocalOpenSheets.current
+    DisposableEffect(visible, openSheets) {
+        if (visible) openSheets?.let { it.intValue++ }
+        onDispose { if (visible) openSheets?.let { it.intValue-- } }
+    }
     val transition = updateTransition(visible, label = "ClearAirSheet")
     // Back stays consumed until the exit animation ends, so a second Back during it does not reach the page behind. It closes the sheet only while it is open.
     BackHandler(enabled = transition.currentState || transition.targetState) { if (visible) onClose() }
@@ -64,7 +75,7 @@ fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Mo
             enter = fadeIn(tween(ClearAirMotion.SCRIM_MS)),
             exit = fadeOut(tween(ClearAirMotion.SCRIM_MS)),
         ) {
-            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).clickable(onClick = onClose))
+            Box(modifier = Modifier.fillMaxSize().background(palette.scrim).semantics { contentDescription = "Close" }.clickable(onClick = onClose))
         }
         // The sheet sits at the bottom and is as tall as its content, up to the gap [top] below the page's top, as the mock draws it.
         transition.AnimatedVisibility(
@@ -101,3 +112,13 @@ fun ClearAirSheet(visible: Boolean, onClose: () -> Unit, modifier: Modifier = Mo
 
 /** The sheet's rise: spring ζ0.9, k520, the values of [ClearAirMotion.sheet], for the offset the slide animates. */
 private val sheetOffset = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 520f)
+
+/**
+ * The number of sheets open over the page that provides it. A scaffold provides one counter to the sheets in its sheet slot, and the page is hidden
+ * from accessibility while the count is above zero. Null outside a scaffold, where a sheet counts for nothing.
+ */
+internal val LocalOpenSheets = compositionLocalOf<MutableIntState?> { null }
+
+/** Hides a page from accessibility while an overlay is open above it, so a screen reader reaches only the overlay. */
+internal fun Modifier.hiddenFromAccessibilityWhen(overlayOpen: Boolean): Modifier =
+    if (overlayOpen) semantics { hideFromAccessibility() } else this
