@@ -107,6 +107,8 @@ import app.lensly.ui.wallet.effectiveWalletName
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1254,7 +1256,8 @@ internal fun RequireDraft(navController: NavHostController, ready: Boolean) {
 
 /**
  * Runs [block]. If the vault was locked while it ran, the owner is returned to the camera. A wallet whose stored secret or other records
- * cannot be read leads to the notice that the wallet could not be read, as the reveal path does. Cancellation passes through.
+ * cannot be read leads to the notice that the wallet could not be read, as the reveal path does. Cancellation passes through, also when
+ * [block] then fails: a screen that has left does not navigate, since its activity may be destroyed (#4086).
  */
 internal suspend fun whileUnlocked(
     navController: NavHostController,
@@ -1267,12 +1270,15 @@ internal suspend fun whileUnlocked(
         throw e
     } catch (e: IllegalStateException) {
         // A closed session throws IllegalStateException, and so does a damaged vault.
+        currentCoroutineContext().ensureActive()
         leaveHidden(navController, gate)
     } catch (e: UnreadableSecret) {
         // A wallet whose stored secret cannot be read derives and saves nothing.
+        currentCoroutineContext().ensureActive()
         navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
     } catch (e: UnreadableWallet) {
         // A wallet whose metadata or App records cannot be read saves nothing, so no write replaces them (#3043).
+        currentCoroutineContext().ensureActive()
         navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
     }
 }
