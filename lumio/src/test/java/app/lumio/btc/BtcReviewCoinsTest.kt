@@ -22,6 +22,7 @@ import app.lumio.COINS_HINT
 import app.lumio.COINS_TICK
 import app.lumio.btcMayShow
 import app.lumio.btcRows
+import app.lensly.ui.components.groupAddress
 import app.lumio.coinsConfirm
 import app.lumio.pair.PairFixtures
 import app.lumio.ui.send.SendReviewPage
@@ -67,6 +68,15 @@ class BtcReviewCoinsTest {
     )
 
     private fun rowsOf(plan: BtcSendPlan) = btcRows(plan, "Native SegWit", "m/84'/1'/0'")
+
+    /** #4171: the From row shows the sending account's full address under its script type and path. */
+    @Test
+    fun theFromRowShowsTheAccountsFullAddress() {
+        val row = rowsOf(BtcSend.plan(watch, spendable, other, 10_000, 1.0)).single { it.label == "From" }
+
+        assertEquals("Native SegWit, m/84'/1'/0'", row.value)
+        assertEquals(groupAddress(account.receiveAddress(0)), row.detail)
+    }
 
     @Test
     fun aSendOfPlainCoinsShowsNoCoinsRow() {

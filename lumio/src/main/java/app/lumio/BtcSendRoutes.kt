@@ -1036,7 +1036,8 @@ internal fun btcNetworkName(network: BtcNetwork): String = if (network == BtcNet
 
 /**
  * The rows under the recipient on the Review page: the amount's fee, the effective fee rate when the fee is above the rate (a remainder went to the
- * fee, or a replacement pays its minimum, #3127), the inputs the send spends, the change when there is some, the network, and the account. */
+ * fee, or a replacement pays its minimum, #3127), the inputs the send spends, the change when there is some, the network, and the account with the
+ * full address of its first receive address, the one Lumio names the account by (#4171). */
 @VisibleForTesting
 internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", btcText(plan.amountSats)))
@@ -1050,7 +1051,9 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
     coinsRowText(plan.heldSpent)?.let { add(SummaryRow("Coins", it)) }
     if (plan.changeSats > 0) add(SummaryRow("Change", btcText(plan.changeSats)))
     add(SummaryRow("Network", btcNetworkName(plan.network)))
-    add(SummaryRow("From", "$fromName, $fromPath"))
+    val line = "$fromName, $fromPath"
+    val address = groupAddress(plan.account.receiveAddress(0))
+    add(SummaryRow("From", line, detail = address, detailAddress = true, spoken = AnnotatedString("$line, $address")))
 }
 
 /** The value of the review's Effective Rate row: the rate in tenths of a sat/vB, with one decimal, as "12.1 sat/vB". */

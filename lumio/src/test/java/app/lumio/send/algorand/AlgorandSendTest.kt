@@ -773,13 +773,13 @@ class AlgorandSendTest {
         algodWithAsset(777UL, decimals = 6)
         val plan = reviewAsset(this, AlgorandAsset(777UL, "TKN", decimals = 6, held = BigInteger.valueOf(5_000_000L)))
         assertEquals(
-            listOf("Amount" to "1.5 TKN", "Base Units" to "1500000 base units"),
-            algorandRows(plan, "TKN", 6, "Algorand Testnet").map { it.label to it.value }.take(2),
+            listOf("Amount" to "1.5 TKN", "Base Units" to "1500000 base units", "Asset ID" to "777"),
+            algorandRows(plan, "TKN", 6, "Algorand Testnet").map { it.label to it.value }.take(3),
         )
 
         algodWithAsset(10_458_941UL, decimals = 6)
         val usdc = reviewAsset(this, AlgorandAsset(10_458_941UL, "USDC", decimals = 6, held = BigInteger.valueOf(5_000_000L)))
-        assertEquals(listOf("Amount", "Network Fee", "Network", "From"), algorandRows(usdc, "USDC", 6, "Algorand Testnet").map { it.label })
+        assertEquals(listOf("Amount", "Asset ID", "Network Fee", "Network", "From"), algorandRows(usdc, "USDC", 6, "Algorand Testnet").map { it.label })
     }
 
     /** A pending send of [amount] base units of the asset 777 to the recipient, in a lease, planned with [decimals] places. */

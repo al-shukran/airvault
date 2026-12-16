@@ -1037,12 +1037,12 @@ internal fun nameWithAddress(notes: AddressNotes?, address: String): String =
     notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "${isolated(it)} (${groupAddress(address)})" } ?: groupAddress(address)
 
 /**
- * The On Its Way line of an Ethereum send: the amount to the name the notes give, then the short form of the recipient's address, as the frame writes
- * it, "0.25 MON to Name · 0x1020…122D". With no name, the amount to the short form alone.
+ * The On Its Way line of an Ethereum send: the amount to the name the notes give, then the recipient's full address in groups of four, as
+ * "0.25 MON to Name · 0x1020 … 122D". With no name, the amount to the address alone. A status page that names a party shows its address in full (#4178).
  */
 internal fun sendSummary(amount: String, notes: AddressNotes?, address: String): String {
-    val short = AddressGroups.compact(canonicalAddress(address))
-    return notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "$amount to ${isolated(it)} · $short" } ?: "$amount to $short"
+    val full = groupAddress(canonicalAddress(address))
+    return notes?.let(::notesName)?.takeIf { it.isNotEmpty() }?.let { "$amount to ${isolated(it)} · $full" } ?: "$amount to $full"
 }
 
 /**
