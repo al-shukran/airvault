@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -114,7 +115,8 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  *
  * A hardware keyboard or a D-pad reaches the control by focus. Enter, the NumPad Enter, Space or the D-pad centre key held down
  * fills the bar as a touch hold does: the first key down starts it, a repeat of a held key starts none, and letting go before the
- * bar is full cancels it. A focus loss or a pause ends a key hold too. The click action stays empty (#4103).
+ * bar is full cancels it. Focus moving to another control, a window focus loss or
+ * a pause ends a key hold too. The click action stays empty (#4103).
  *
  * Under LenslyClearTheme it takes the 2026-12-11 Lensly look: a capsule at least 52 dp high in the primary colour (the raised fill with
  * secondary text while disabled), and the bar fills in amber with the label dark over it. Its timing is unchanged, and it has no press scale.
@@ -238,6 +240,14 @@ internal fun HoldToSignButton(
                         true
                     }
                     else -> false
+                }
+            }
+            // Focus that moves away, by Tab or an arrow key, takes the key up with it, so it ends a key hold.
+            .onFocusChanged {
+                if (!it.isFocused && keyHold != null) {
+                    keyHold?.cancel()
+                    keyHold = null
+                    scope.launch { fill.snapTo(0f) }
                 }
             }
             .focusable(enabled = enabled)

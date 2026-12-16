@@ -4,6 +4,13 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
@@ -569,6 +576,19 @@ class HoldToSignTest {
     }
 
     @Test
+    fun aRepeatOfAKeyStillHeldAfterTheSigningStartsNoSecondHold() {
+        showControl(enabled = true)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed)
+        // The input clock moves with the key still down, so the key repeats.
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { advanceEventTime(HOLD_TO_SIGN_MILLIS.toLong()) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(1, signed, "a repeat starts no hold")
+    }
+
+    @Test
     fun eachOtherHoldKeySignsOnceAfterTheFullTime() {
         showControl(enabled = true)
         compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
@@ -621,6 +641,30 @@ class HoldToSignTest {
     }
 
     @Test
+    fun movingFocusDuringAKeyHoldSignsNothing() {
+        signed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                Column {
+                    HoldToSignButton(enabled = true, onSign = { signed++ })
+                    Box(Modifier.size(48.dp).testTag(OTHER_TAG).focusable())
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.DirectionCenter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        // Focus moves, as with Tab or an arrow key, so the key up goes to the other control.
+        compose.onNodeWithTag(OTHER_TAG).requestFocus()
+        compose.onNodeWithTag(OTHER_TAG).performKeyInput { keyUp(Key.DirectionCenter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a key let go after focus left signs nothing")
+        assertEquals(0, fillWidth(), "no bar is left behind")
+    }
+
+    @Test
     fun aDisabledControlHasNoAction() {
         showControl(enabled = false)
 
@@ -669,6 +713,8 @@ class HoldToSignTest {
         assertEquals(0, signed)
     }
 }
+
+private const val OTHER_TAG = "other"
 
 /** A lifecycle owner the test moves itself, so a pause reaches the control while its composition stays up. */
 private class TestLifecycleOwner : LifecycleOwner {
