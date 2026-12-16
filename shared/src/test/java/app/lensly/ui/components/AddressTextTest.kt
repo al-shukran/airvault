@@ -3,7 +3,14 @@ package app.lensly.ui.components
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -100,6 +107,29 @@ class AddressTextTest {
 
         assertTrue(tapped)
         assertEquals("unchanged", clipboardText())
+    }
+
+    @Test
+    fun anAddressWithNoOnClickHasNoClickActionAndNoButtonRole() {
+        setAddress()
+
+        compose.onNodeWithTag(ADDRESS_TEXT_TAG).assert(hasNoClickAction()).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Role))
+    }
+
+    @Test
+    fun aTapOnAnAddressWithNoOnClickReachesTheRowItSitsIn() {
+        var rowTapped = false
+        compose.setContent {
+            LumenTheme {
+                Box(modifier = Modifier.clickable { rowTapped = true }) {
+                    AddressText(address = ADDRESS, shown = SHORT)
+                }
+            }
+        }
+
+        compose.onNodeWithTag(ADDRESS_TEXT_TAG, useUnmergedTree = true).performClick()
+
+        assertTrue(rowTapped)
     }
 
     @Test

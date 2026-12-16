@@ -3,6 +3,8 @@ package app.lensly.ui.components
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,14 +28,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.platform.ViewConfiguration
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.withTimeoutOrNull
 import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -82,6 +89,10 @@ fun AddressText(
     val textConfiguration = remember(viewConfiguration, tightText) {
         if (tightText) NoTouchSlop(viewConfiguration) else viewConfiguration
     }
+    val copyOnLongPress: () -> Unit = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        copyAddress(context, address)
+    }
     val text: @Composable (Modifier) -> Unit = { textModifier ->
         CompositionLocalProvider(LocalViewConfiguration provides textConfiguration) {
             Text(
@@ -89,17 +100,21 @@ fun AddressText(
                 style = style,
                 color = color,
                 textAlign = textAlign,
-                modifier = textModifier
-                    .testTag(ADDRESS_TEXT_TAG)
-                    .combinedClickable(
-                        role = if (onClick != null) Role.Button else null,
-                        onClick = onClick ?: {},
-                        onLongClickLabel = COPY_ADDRESS_LABEL,
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            copyAddress(context, address)
-                        },
-                    ),
+                modifier = textModifier.testTag(ADDRESS_TEXT_TAG).then(
+                    if (onClick != null) {
+                        Modifier.combinedClickable(
+                            role = Role.Button,
+                            onClick = onClick,
+                            onLongClickLabel = COPY_ADDRESS_LABEL,
+                            onLongClick = copyOnLongPress,
+                        )
+                    } else {
+                        // Without onClick the text has no click action and no Button role, so TalkBack does not offer a tap that does nothing
+                        // and a tap reaches the row the text sits in. A long press still copies.
+                        Modifier.longPressNoConsume(viewConfiguration, copyOnLongPress)
+                            .semantics { onLongClick(label = COPY_ADDRESS_LABEL, action = { copyOnLongPress(); true }) }
+                    },
+                ),
             )
         }
     }
@@ -137,6 +152,25 @@ fun AddressText(
             if (clear) Spacer(Modifier.width(8.dp))
             copy()
         }
+    }
+}
+
+/**
+ * A long press that runs [onLongPress] and takes no press from the row the text sits in. It watches the pointer in the initial pass and
+ * consumes nothing, so a press that is not held reaches the parent; a gesture detector would consume the press and the row would never see it.
+ */
+private fun Modifier.longPressNoConsume(config: ViewConfiguration, onLongPress: () -> Unit): Modifier = pointerInput(config, onLongPress) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val releasedOrMoved = withTimeoutOrNull(config.longPressTimeoutMillis) {
+            var held = true
+            while (held) {
+                val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id }
+                held = change != null && change.pressed && (change.position - down.position).getDistance() <= config.touchSlop
+            }
+            true
+        }
+        if (releasedOrMoved == null) onLongPress()
     }
 }
 
