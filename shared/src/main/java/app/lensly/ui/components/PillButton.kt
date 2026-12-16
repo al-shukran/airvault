@@ -90,6 +90,7 @@ private fun Capsule(text: String, onClick: () -> Unit, modifier: Modifier, enabl
             .then(if (busy) Modifier.alpha(BUSY_ALPHA) else Modifier)
             .then(if (clear != null) Modifier.heightIn(min = 52.dp) else Modifier.height(56.dp))
             .pressFeedback(interaction, enabled = enabled || clear != null)
+            .focusRing(interaction, LenslyPillShape, label)
             .clip(LenslyPillShape)
             .background(off?.raised ?: fill)
             .tapHaptic(haptics, live)
