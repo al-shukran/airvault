@@ -1236,6 +1236,60 @@ class OffChainSignatureReviewTest {
         assertNoStoppingWarning(review)
     }
 
+    private val compressedKey = "02" + (1..32).joinToString("") { "%02x".format(it) }
+
+    /** TemplateChangeECDSAPubKey of utils.go: a 33-byte compressed key, an expiry and a chain ID, and no closing sentence. */
+    private fun lighterEcdsaRegister(key: String) = "Register Lighter Account\n\npubkey: 0x$key\nnonce: ${hex10(5)}\naccount index: ${hex10(3)}\n" +
+        "api key index: ${hex10(2)}\nexpired at: ${hex10(1800000000000)}\nchainId: ${hex10(304)}"
+
+    @Test
+    fun aLighterEcdsaRegisterMessageIsLabelledAndADanger() {
+        val message = lighterEcdsaRegister(compressedKey)
+        val review = lighterReviewOf(message)
+
+        val rows = lighterRows(review)
+        assertEquals("Register an API key for a Lighter account", rows["Action"])
+        assertEquals("0x$compressedKey", rows["Public key"])
+        assertEquals("5", rows["Nonce"])
+        assertEquals("3", rows["Account index"])
+        assertEquals("2", rows["API key index"])
+        assertEquals("1800000000000", rows["Expired at"])
+        assertEquals("304", rows["Chain ID"])
+        assertEquals(dangersOf(lighterReviewOf(LIGHTER_MESSAGE)), dangersOf(review))
+        assertShownWhole(review, message)
+        assertNoStoppingWarning(review)
+    }
+
+    @Test
+    fun aLighterZeroKeyRegistrationIsWordedAsARemovalAndNotAsAGrant() {
+        val schnorr = LIGHTER_MESSAGE.replace(Regex("pubkey: 0x[0-9a-f]+"), "pubkey: 0x" + "0".repeat(80))
+        for (message in listOf(schnorr, lighterEcdsaRegister("02" + "0".repeat(64)))) {
+            val review = lighterReviewOf(message)
+
+            assertEquals("Remove an API key from a Lighter account", lighterRows(review)["Action"], message)
+            assertTrue(dangersOf(review).isEmpty(), message)
+            assertTrue(cautionsOf(review).any { it.message.contains("removes any key there") }, message)
+            assertShownWhole(review, message)
+        }
+    }
+
+    @Test
+    fun aLighterEcdsaRegisterMessageThatDoesNotFitItsTemplateIsWarned() {
+        val message = lighterEcdsaRegister(compressedKey)
+        val variants = listOf(
+            lighterEcdsaRegister("04" + compressedKey.drop(2)),
+            lighterEcdsaRegister(compressedKey.dropLast(2)),
+            "$message\nOnly sign this message for a trusted client!",
+            message.substringBefore("\nchainId"),
+        )
+        for (text in variants) {
+            val review = lighterReviewOf(text)
+
+            assertTrue(cautionsOf(review).any { it.message.contains("does not match the format") }, "no warning for: $text")
+            assertTrue(rowsOf(review).none { it.label == "Action" }, "a malformed message is labelled: $text")
+        }
+    }
+
     @Test
     fun aLighterApproveIntegratorMessageIsLabelledAndADanger() {
         val review = lighterReviewOf(lighterIntegrator)
