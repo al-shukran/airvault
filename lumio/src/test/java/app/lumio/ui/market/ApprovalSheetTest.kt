@@ -13,18 +13,20 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import app.airvault.chains.evm.signer.ContractCall
+import app.airvault.core.model.AddressGroups
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.market.sign.approval.ApprovalDraft
 import app.lumio.market.sign.approval.ApprovalFixture
-import java.math.BigInteger
-import kotlin.test.assertEquals
+import app.lumio.ui.kit.canonicalAddress
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.math.BigInteger
+import kotlin.test.assertEquals
 
 /** The approval sheet and its amount choice: the default, the warnings, when "Done" is off, and what the buttons do. */
 @RunWith(RobolectricTestRunner::class)
@@ -53,6 +55,18 @@ class ApprovalSheetTest {
 
     private val unlimitedWarning = "Unlimited. This spender can move all your USDC, now and later."
     private val lowerWarning = "app.aave.com asked for Unlimited. With a lower amount, the next step on the site can fail."
+
+    /** #4169: the account's whole address and the token's contract stand on the sheet, also for a token that has a name. */
+    @Test
+    fun theSheetShowsTheAccountAddressAndTheTokenContract() {
+        val draft = ApprovalFixture.draft(max)
+        open(draft)
+
+        sees("Account Address")
+        sees(AddressGroups.group(canonicalAddress(ApprovalFixture.ACCOUNT)))
+        sees("Token Contract")
+        sees(AddressGroups.group(canonicalAddress(draft.approval.tokenContract)))
+    }
 
     @Test
     fun unlimitedStaysChosenWhenTheSiteAsksForIt() {

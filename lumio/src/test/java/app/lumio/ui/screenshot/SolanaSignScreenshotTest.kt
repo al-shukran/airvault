@@ -26,6 +26,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 private const val HOST = "jup.ag"
+private const val SOLANA_ACCOUNT = "HAgk14JpMQLgt6rVgv7cBQFJWFto5Dqxi472uT3DKpqk"
 
 private val OWNER = Base58.decode("4BZp4ci5rhNYqbayj1uppeTas1osK2Q4b74x7UENC5Hd")
 private val OTHER = Base58.decode("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")
@@ -146,7 +147,7 @@ private fun Browser(sentTo: String? = null, sheet: @Composable () -> Unit = {}) 
 }
 
 private fun ComposeContentTestRule.sheetFrame(name: String, sheet: SolanaSheet, large: Boolean = false) =
-    frame(name, large) { Browser { SolanaSignSheet(HOST, "Demo 0", sheet, onShow = {}, onRefuse = {}) } }
+    frame(name, large) { Browser { SolanaSignSheet(HOST, "Demo 0", SOLANA_ACCOUNT, sheet, onShow = {}, onRefuse = {}) } }
 
 private fun ComposeContentTestRule.refusedFrame(name: String, large: Boolean = false) =
     frame(name, large) { Browser { RefusedSheet(true, HOST, LOOKUP_REFUSAL.reason, LOOKUP_REFUSAL.note, onBack = {}) } }
