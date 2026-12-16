@@ -3,6 +3,9 @@ package app.lumio.ui.kit
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
@@ -33,7 +36,7 @@ fun ClearAirStatusMark(glyph: String, text: String, tone: ClearAirTone, modifier
     val line = "$glyph $text"
     Text(
         text = line,
-        modifier = modifier.spokenMint(line),
+        modifier = modifier.spokenMint(line).semantics { liveRegion = LiveRegionMode.Polite },
         style = ClearAirType.label,
         color = color,
     )

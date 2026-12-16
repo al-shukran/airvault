@@ -44,6 +44,9 @@ import app.lumio.ui.kit.ClearAirIcon
 /** The tag of the field's text input, for tests. */
 internal const val MARKET_FIELD_TAG = "market-field"
 
+/** The prompt of the field while it is empty, which a screen reader also names the field by. */
+private const val MARKET_PROMPT = "Search or type a web address"
+
 /**
  * The marketplace's address field. Its text wraps over as many lines as it needs and is never cut. A filled field has a clear button. Enter, typed on
  * the keyboard or on hardware keys, runs [onEnter] and adds no line.
@@ -71,6 +74,7 @@ internal fun MarketField(text: String, onTextChange: (String) -> Unit, onEnter: 
                 .weight(1f)
                 .padding(horizontal = TEXT_INSET)
                 .testTag(MARKET_FIELD_TAG)
+                .semantics { contentDescription = MARKET_PROMPT }
                 .onPreviewKeyEvent { event ->
                     val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
                     if (enter && event.type == KeyEventType.KeyDown) onEnter()
@@ -89,7 +93,7 @@ internal fun MarketField(text: String, onTextChange: (String) -> Unit, onEnter: 
             decorationBox = { input ->
                 Box {
                     if (text.isEmpty()) {
-                        Text(text = "Search or type a web address", style = ClearAirType.body, color = palette.ink2)
+                        Text(text = MARKET_PROMPT, style = ClearAirType.body, color = palette.ink2)
                     }
                     input()
                 }
