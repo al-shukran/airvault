@@ -96,7 +96,7 @@ class LargeFontLayoutTest {
         val name = bounds("Account", unmerged = true)
         val value = bounds("Demo 0", unmerged = true)
         assertTrue("$name and $value are on two lines", name.top < value.bottom && value.top < name.bottom)
-        val warning = bounds("Unlimited. This spender can move all your USDC, now and later.", unmerged = true)
+        val warning = bounds("This spender can move up to 100 USDC, now and later.", unmerged = true)
         assertTrue("the warning is not before the rows", warning.bottom <= name.top)
     }
 }
