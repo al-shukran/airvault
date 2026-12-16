@@ -113,7 +113,6 @@ internal fun SiteShowPage(parts: List<String>, expires: Boolean, onNext: () -> U
         steps = STEPS,
         leaveLabel = "Cancel Request",
         timeLimit = SOLANA_TIME_LIMIT.takeIf { expires },
-        wrapAction = true,
         compact = compact(),
     )
 }
@@ -202,7 +201,7 @@ internal fun RequestExpiredPage(host: String, onDone: () -> Unit, onLock: () -> 
         close = true,
         onBack = onDone,
         onLock = onLock,
-        bottomAction = { ClearAirPrimaryButton(text = "Back to $host", onClick = onDone, wraps = true) },
+        bottomAction = { ClearAirPrimaryButton(text = "Back to $host", onClick = onDone) },
     ) {
         TransferMark(arrived = false, glyph = ClearAirGlyph.CLOCK, size = 66.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs).align(Alignment.CenterHorizontally))
         SendHeading(text = "This Request Expired", top = 18.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)

@@ -73,9 +73,6 @@ private val SCAN_MIN_HEIGHT = 52.dp
 private val SCAN_TOP = 8.dp
 private val BACKUP_TOP = 16.dp
 
-/** The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it. */
-private val DOCK_CLEARANCE = DOCK_BAR_HEIGHT
-
 /** The bottom edge of the pairing confirmation: it sits just above the dock. */
 private val NOTICE_BOTTOM = 96.dp
 
@@ -181,7 +178,8 @@ fun WalletHomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(DOCK_CLEARANCE))
+                // The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it.
+                Spacer(Modifier.height(dockBarHeight()))
             }
         }
         ActionDock(
