@@ -70,6 +70,7 @@ fun <T> LenslySegmentedControl(
                             .heightIn(min = 36.dp)
                             .clip(LenslyPillShape)
                             .background(if (isSelected) palette.sheet else Color.Transparent)
+                            .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, LenslyPillShape)
                             .padding(horizontal = 12.dp),
                         contentAlignment = Alignment.Center,
                     ) {

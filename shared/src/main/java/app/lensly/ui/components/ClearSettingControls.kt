@@ -127,7 +127,10 @@ internal fun ClearNumberField(
         BasicTextField(
             value = text,
             onValueChange = { typed -> if (typed.length <= maxDigits && typed.all { it.isDigit() }) onText(typed) },
-            modifier = Modifier.fillMaxWidth().semantics { if (error != null) error(error) },
+            modifier = Modifier.fillMaxWidth().semantics {
+                contentDescription = title
+                if (error != null) error(error)
+            },
             enabled = enabled,
             singleLine = true,
             textStyle = ClearAirType.rowValue.copy(color = palette.ink).fullLine(),

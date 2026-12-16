@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertIsSelected
@@ -162,6 +163,14 @@ class ProfilePanelTest {
         compose.onNodeWithText("Scan to Pay").performClick()
         compose.waitForIdle()
         compose.onAllNodesWithText("Scanned: air1").assertCountEquals(0)
+    }
+
+    /** #4134: Scan to Pay is disabled, not an enabled button that does nothing, while its settings are not read. */
+    @Test
+    fun scanToPayIsDisabledWhileItsSettingsAreNotRead() {
+        compose.setContent { Shell(scanReady = false) }
+        openPanel()
+        compose.onNodeWithText("Scan to Pay").assertIsNotEnabled()
     }
 
     @Test

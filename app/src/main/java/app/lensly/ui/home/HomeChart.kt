@@ -2,6 +2,7 @@ package app.lensly.ui.home
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -423,6 +424,7 @@ private fun <T> SegmentedToggle(options: List<T>, selected: T, label: (T) -> Str
                         .heightIn(min = 36.dp)
                         .clip(ClearAirCapsule)
                         .background(if (isSelected) palette.sheet else Color.Transparent)
+                        .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, ClearAirCapsule)
                         .padding(horizontal = ClearAirSpacing.sm),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -80,6 +80,7 @@ import app.lumio.tokens.Erc20
 import app.lumio.tokens.Reply
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.market.BrowserScreen
+import app.lumio.ui.market.SIGN_WARNING_TAG
 import app.lumio.ui.market.SiteConnectSheet
 import app.lumio.ui.market.SiteNetworkSheet
 import app.lumio.ui.market.SiteRefusal
@@ -548,9 +549,12 @@ class ListedAppsFlowTest {
             siblings.getOrNull(index)?.config?.getOrNull(SemanticsProperties.Text)?.joinToString("") { it.text }
         val texts = nodes.mapNotNull { textOf(0, listOf(it)) }
         val headings = nodes.filter { SemanticsProperties.Heading in it.config }.mapNotNull { textOf(0, listOf(it)) }
-        val found = nodes.filter { textOf(0, listOf(it)) == "!" }.mapNotNull { mark ->
-            val siblings = mark.parent!!.children
-            textOf(siblings.indexOfFirst { it.id == mark.id } + 1, siblings)
+        val found = nodes.mapNotNull { node ->
+            when {
+                node.config.getOrNull(SemanticsProperties.TestTag) == SIGN_WARNING_TAG -> textOf(0, listOf(node))
+                textOf(0, listOf(node)) == "!" -> node.parent!!.children.let { siblings -> textOf(siblings.indexOfFirst { it.id == node.id } + 1, siblings) }
+                else -> null
+            }
         }.filterNot { it in headings }
         assertEquals(title, headings.firstOrNull())
         assertEquals(warnings, found, title)

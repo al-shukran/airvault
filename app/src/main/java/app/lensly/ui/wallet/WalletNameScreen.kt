@@ -164,7 +164,7 @@ private fun NameField(name: String, placeholder: String?, full: Boolean, focused
     val edge = when {
         full -> palette.spark
         focused -> palette.ink
-        else -> palette.hairline
+        else -> palette.ink3
     }
     val shown = buildAnnotatedString {
         append(name)
