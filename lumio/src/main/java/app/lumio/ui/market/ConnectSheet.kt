@@ -217,6 +217,7 @@ private fun AccountPicker(
                 title = account.name,
                 descriptionLine = { Text(text = compactAddressText(account.address), style = ADDRESS_LINE_STYLE, color = palette.ink2) },
                 leading = { Initials(account.name) },
+                selected = account == chosen,
                 trailing = { ClearAirRadio(selected = account == chosen, modifier = Modifier.offset(y = 2.dp)) },
                 onClick = { onChoose(account) },
                 chevron = false,

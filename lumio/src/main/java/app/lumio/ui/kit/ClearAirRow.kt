@@ -28,9 +28,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -119,6 +121,9 @@ fun ClearAirRow(
     alignTop: Boolean = false,
     titleSpoken: String? = null,
     titleShown: String? = null,
+    selected: Boolean? = null,
+    checked: Boolean? = null,
+    expanded: Boolean? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val titleStyle = if (lineBox) ClearAirType.rowTitle.inLineBox() else ClearAirType.rowTitle
@@ -171,7 +176,9 @@ fun ClearAirRow(
         }
     }
     val pressed = if (onClick != null) {
-        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick, onLongClick = onLongClick)
+        // The state comes before the press: Compose keeps the first Role set on a node, so the press Button role would win if it came first.
+        rowState(selected = selected, checked = checked, expanded = expanded)
+            .then(Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick, onLongClick = onLongClick))
     } else {
         Modifier
     }
@@ -372,3 +379,26 @@ fun ClearAirRowValue(value: String, note: String? = null, noteColor: Color = Loc
     }
 }
 
+/**
+ * The state a row that [onClick] opens exposes: [selected] for a choice (RadioButton), [checked] for a box (Checkbox), [expanded] for a toggle.
+ * A null state adds nothing.
+ */
+private fun rowState(selected: Boolean?, checked: Boolean?, expanded: Boolean?): Modifier {
+    if (selected == null && checked == null && expanded == null) return Modifier
+    return Modifier.semantics {
+        if (selected != null) {
+            this[SemanticsProperties.Role] = Role.RadioButton
+            this[SemanticsProperties.Selected] = selected
+        }
+        if (checked != null) {
+            this[SemanticsProperties.Role] = Role.Checkbox
+            this[SemanticsProperties.ToggleableState] = ToggleableState(checked)
+        }
+        if (expanded != null) this[SemanticsProperties.StateDescription] = if (expanded) "Expanded" else "Collapsed"
+    }
+}
+
+/** The state of a toggle that opens and closes its content: a screen reader says Expanded or Collapsed. */
+internal fun Modifier.expandedState(expanded: Boolean): Modifier = semantics {
+    this[SemanticsProperties.StateDescription] = if (expanded) "Expanded" else "Collapsed"
+}

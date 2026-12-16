@@ -66,6 +66,7 @@ import app.lumio.ui.kit.ClearAirTimeline
 import app.lumio.ui.kit.ClearAirTimelineStep
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
+import app.lumio.ui.kit.expandedState
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -464,7 +465,8 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = ClearAirSpacing.xs)
-                    .clickable(role = Role.Button, onClickLabel = if (open) "Hide technical details" else "Show technical details") { open = !open },
+                    .clickable(role = Role.Button, onClickLabel = if (open) "Hide technical details" else "Show technical details") { open = !open }
+                    .expandedState(open),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
