@@ -761,12 +761,14 @@ class EvmReviewBuilder(
                     sentence = listOf(sendOf(call.value, token?.decimals, token?.symbol, sender, checksum(call.to))),
                 )
                 // On a contract outside the token list the number is an allowance or an NFT's token id, and Lensly cannot tell which, so it
-                // is not stated as a spend and it is warned (#4170). An unlimited value keeps the unlimited warning below.
-                is ContractCall.Approve -> if (token == null && !call.unlimited) {
+                // is not stated as a spend and it is warned (#4170). That holds for a number as large as an unlimited allowance too, since a token id
+                // can be a hash, so such a number carries both warnings.
+                is ContractCall.Approve -> if (token == null) {
                     CallPart(
                         function = "${call.name} (token or NFT)",
                         params = listOf(addressParam("spender", call.spender), ParamRow("amount or tokenId", DisplayValue.Number(call.value), "value")),
-                        warnings = listOf(CallWarning(Danger.DANGER, CODE_TOKEN_OR_NFT, TOKEN_OR_NFT_APPROVAL_WARNING, ACK_TOKEN_OR_NFT, "value")),
+                        warnings = unlimitedWarnings(call.unlimited, symbol, "value") +
+                            CallWarning(Danger.DANGER, CODE_TOKEN_OR_NFT, TOKEN_OR_NFT_APPROVAL_WARNING, ACK_TOKEN_OR_NFT, "value"),
                         note = null,
                         unregistered = true,
                         sentence = listOf(plain("Approves "), party(call.spender), plain(" for a token amount or an NFT token ID: ${call.value}.")),

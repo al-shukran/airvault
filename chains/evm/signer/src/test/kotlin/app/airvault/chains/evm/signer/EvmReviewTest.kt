@@ -247,6 +247,21 @@ class EvmReviewTest {
         val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, BigInteger.ZERO).encode()!!))
 
         assertEquals("Approves $SPENDER for a token amount or an NFT token ID: 0.", review.summary.text())
+        val warning = review.warnings.single { it.code == "evm.approval-token-or-nft" }
+        assertEquals(Danger.DANGER, warning.level)
+        assertEquals("I understand this approval can let the spender take an NFT or tokens.", warning.acknowledge)
+    }
+
+    /** #4170: an NFT's token id can be a hash, as large as an unlimited allowance, so both warnings stand. */
+    @Test
+    fun anUnlimitedSizedNumberOnAnUnlistedContractStillWarnsThatItMayBeATokenId() {
+        val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, ContractCall.MAX_UINT256).encode()!!))
+
+        assertEquals("approve (token or NFT)", review.title)
+        assertEquals(
+            listOf("evm.unlimited-approval", "evm.approval-token-or-nft"),
+            review.warnings.map { it.code }.filter { it.startsWith("evm.unlimited") || it.startsWith("evm.approval-") },
+        )
     }
 
     /** #4170: the number in an approve on an unlisted contract can be an NFT's token id, so it is warned and not stated as a spend. */
@@ -262,7 +277,7 @@ class EvmReviewTest {
         val warning = review.warnings.single { it.code == "evm.approval-token-or-nft" }
         assertEquals(Danger.DANGER, warning.level)
         assertTrue("NFT token ID" in warning.message)
-        assertTrue(warning.acknowledge != null)
+        assertEquals("I understand this approval can let the spender take an NFT or tokens.", warning.acknowledge)
     }
 
     @Test
