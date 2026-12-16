@@ -582,6 +582,15 @@ class VaultPromotionTest {
     }
 
     @Test
+    fun theFolderRepairClearsAFolderTimeThatAKillLeft() {
+        (0..1).forEach { layout.photoDir(it).apply { mkdirs() }.setLastModified(5_000L) }
+
+        repairPhotoFolders(layout)
+
+        (0..1).forEach { assertEquals(0L, layout.photoDir(it).lastModified()) }
+    }
+
+    @Test
     fun aPhotoDropShredsEveryStrayAndStillEndsOnceWhenEachOverwriteThrowsAnError() {
         // #2956: the first stray whose overwrite threw an Error ended the drop, so the later strays stayed.
         layout.photoDir(0).mkdirs()

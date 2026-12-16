@@ -135,6 +135,7 @@ class PhotoStore(
         if (!seal(kind, nowMs, name, open)) return false
         if (copyTo != null && !copyTo.seal(kind, nowMs, name, open)) {
             shredFile(File(directory, name))
+            directory.setLastModified(0L)
             return false
         }
         return true

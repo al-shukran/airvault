@@ -62,6 +62,32 @@ class PhotoStoreTest {
     }
 
     @Test
+    fun aSaveWhoseSecondCopyFailsLeavesNoFolderTime() {
+        val layout = layout()
+        val keys = MemoryKeystore()
+        layout.photos.mkdirs()
+        (0..1).forEach { PhotoKeyFile.write(layout, it, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys) }
+        val cover = PhotoStore.forCover(layout, keys)
+        layout.photoKeyFile(1).delete()
+
+        assertFalse(cover.savePhoto(jpeg(1), nowMs = 1_000L))
+
+        assertEquals(0L, layout.photoDir(0).lastModified())
+    }
+
+    @Test
+    fun aKeyFileWrittenAgainLeavesNoFileOrFolderTime() {
+        val layout = layout()
+        val keys = MemoryKeystore()
+        layout.photos.mkdirs()
+
+        PhotoKeyFile.write(layout, 1, MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey()), keys)
+
+        assertEquals(0L, layout.photoKeyFile(1).lastModified())
+        assertEquals(0L, layout.photos.lastModified())
+    }
+
+    @Test
     fun theFolderHoldsNoPlainPhoto() {
         val store = keyedStore(folder.root)
         val photo = jpeg(2)
