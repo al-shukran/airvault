@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -292,10 +293,10 @@ private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) 
     )
     Gap(EMPTY_ACTIONS_TOP)
     Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
-        ClearAirTextAction(text = "Add to Watchlist", onClick = onAdd, icon = ClearAirGlyph.PLUS, iconDrop = EMPTY_PLUS_DROP, modifier = Modifier.height(EMPTY_ACTION))
+        ClearAirTextAction(text = "Add to Watchlist", onClick = onAdd, icon = ClearAirGlyph.PLUS, iconDrop = EMPTY_PLUS_DROP, modifier = Modifier.requiredHeightIn(min = 48.dp))
     }
     Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
-        ClearAirTextAction(text = "Restore Top Coins", onClick = onRestore, modifier = Modifier.height(EMPTY_ACTION))
+        ClearAirTextAction(text = "Restore Top Coins", onClick = onRestore, modifier = Modifier.requiredHeightIn(min = 48.dp))
     }
 }
 

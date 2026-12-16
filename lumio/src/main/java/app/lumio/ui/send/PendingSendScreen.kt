@@ -33,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -323,7 +324,7 @@ internal fun AttemptsCard(attempts: List<PendingAttemptRow>, onExplorer: ((Strin
                             Text(text = "Sent ${attempt.sent} ·", style = ClearAirType.caption, color = palette.ink2)
                             Row(
                                 modifier = if (onExplorer != null) {
-                                    Modifier.clickable(role = Role.Button) { onExplorer(attempt.txid) }
+                                    Modifier.pressOutset(Modifier.clickable(role = Role.Button) { onExplorer(attempt.txid) }, vertical = 16.dp)
                                 } else {
                                     Modifier
                                 },

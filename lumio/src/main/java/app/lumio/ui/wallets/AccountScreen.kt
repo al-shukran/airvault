@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.lensly.app.familyLabel
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -199,7 +200,10 @@ private fun AccountAddress(address: String) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 2.dp)
-            .lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = copy.copy),
+            .pressOutset(
+                Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = copy.copy),
+                vertical = 14.dp,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (copy.copied) {

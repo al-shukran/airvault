@@ -300,7 +300,7 @@ internal fun SheetButton(text: String, filled: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = if (filled) 46.dp else 48.dp)
+            .heightIn(min = 48.dp)
             .lumioPress(scale = ClearAirMotion.PRESS_SCALE, shape = ClearAirCapsule, releaseSpring = ClearAirMotion.press, onClick = onClick)
             .background(if (filled) palette.primary else Color.Transparent)
             .padding(horizontal = 20.dp, vertical = 8.dp),

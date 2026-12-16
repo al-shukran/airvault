@@ -39,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -275,7 +276,10 @@ private fun ChipButton(label: String, height: Dp, on: Boolean, onClick: () -> Un
     Box(
         modifier = Modifier
             .requiredHeight(maxOf(ClearAirSpacing.touchTarget, height))
-            .selectable(selected = on, interactionSource = presses, indication = null, role = Role.Tab, onClick = onClick),
+            .pressOutset(
+                Modifier.selectable(selected = on, interactionSource = presses, indication = null, role = Role.Tab, onClick = onClick),
+                horizontal = 4.dp,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Box(

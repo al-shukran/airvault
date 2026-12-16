@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.LenslyCheckbox
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirType
@@ -93,11 +95,11 @@ internal fun FlowOutlineButton(text: String, onClick: () -> Unit, modifier: Modi
     val haptics = rememberKeyHaptics()
     Box(
         modifier = modifier
+            .pressOutset(Modifier.clip(shape).tapHaptic(haptics).clickable(role = Role.Button, onClick = onClick), horizontal = 4.dp, vertical = 4.dp)
             .heightIn(min = 40.dp)
+            .widthIn(min = 40.dp)
             .clip(shape)
             .border(1.dp, palette.hairline, shape)
-            .tapHaptic(haptics)
-            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp),
         contentAlignment = Alignment.Center,
     ) {

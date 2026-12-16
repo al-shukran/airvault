@@ -54,6 +54,7 @@ import androidx.compose.ui.window.Dialog
 import app.lensly.app.isolated
 import app.lensly.app.withAddressLikeReason
 import app.lensly.ui.components.groupAddress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -464,7 +465,10 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = ClearAirSpacing.xs)
-                    .clickable(role = Role.Button, onClickLabel = if (open) "Hide technical details" else "Show technical details") { open = !open },
+                    .pressOutset(
+                        Modifier.clickable(role = Role.Button, onClickLabel = if (open) "Hide technical details" else "Show technical details") { open = !open },
+                        vertical = 15.dp,
+                    ),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {

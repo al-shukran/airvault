@@ -53,6 +53,7 @@ import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.MAX_NUMBER_DIGITS
 import app.lensly.ui.components.PillButton
+import app.lensly.ui.components.segmentTrack
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
@@ -274,9 +275,8 @@ private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(LenslyPillShape)
-            .background(palette.raised)
-            .padding(2.dp)
+            .segmentTrack(fill = palette.raised, outset = 0.dp)
+            .padding(horizontal = 2.dp)
             .selectableGroup(),
     ) {
         options.forEach { option ->
@@ -284,14 +284,21 @@ private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> 
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .heightIn(min = 44.dp)
-                    .clip(LenslyPillShape)
-                    .background(if (chosen) palette.sheet else Color.Transparent)
-                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
-                    .padding(horizontal = ClearAirSpacing.sm, vertical = ClearAirSpacing.xxs),
+                    .heightIn(min = 48.dp)
+                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(text = label(option), style = ClearText.label, color = if (chosen) palette.ink else palette.ink2, maxLines = 1)
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 2.dp)
+                        .heightIn(min = 44.dp)
+                        .clip(LenslyPillShape)
+                        .background(if (chosen) palette.sheet else Color.Transparent)
+                        .padding(horizontal = ClearAirSpacing.sm, vertical = ClearAirSpacing.xxs),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(text = label(option), style = ClearText.label, color = if (chosen) palette.ink else palette.ink2, maxLines = 1)
+                }
             }
         }
     }

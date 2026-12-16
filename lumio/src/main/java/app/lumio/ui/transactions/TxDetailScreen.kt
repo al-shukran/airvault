@@ -50,6 +50,7 @@ import app.lensly.app.withAddressLikeReason
 import app.lensly.core.algorand.AlgorandAccount
 import app.lensly.core.solana.SolanaAccount
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirPalette
 import app.lensly.ui.theme.ClearAirSpacing
@@ -471,7 +472,7 @@ private fun Details(detail: TxDetail) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = copy.copy)
+            .pressOutset(Modifier.clickable(onClick = copy.copy), vertical = 6.dp)
             .padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
