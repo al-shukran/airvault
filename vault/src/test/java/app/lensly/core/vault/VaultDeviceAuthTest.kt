@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -98,6 +99,70 @@ class VaultDeviceAuthTest {
             assertEquals(1, asked, password)
             clock.advance(FailureDelay.MAX_CAP_MS + 1)
         }
+    }
+
+    @Test
+    fun aCancelledPromptOnTheLastTryErasesForEveryPassword() {
+        for (password in listOf(WRONG, DURESS, APP)) {
+            answer = true
+            val own = lastTryVault(password)
+            keys.hardwareAuthRequired = true
+            answer = false
+            asked = 0
+
+            assertEquals(UnlockResult.Erased, runBlocking { own.verify(password.toCharArray()) }, password)
+            assertEquals(1, asked, password)
+            assertFalse(own.exists(), password)
+        }
+    }
+
+    @Test
+    fun aProcessThatEndsUnderTheLastPromptErasesAtTheNextCheck() {
+        // An Error passes every handler, as the end of the process does.
+        val layout = VaultLayout(File(tmp.root, "killed"))
+        lastTryVault("killed")
+        val dying = Vault(layout, keys, clock, KDF, authorize = { throw ProcessEnded() })
+        keys.hardwareAuthRequired = true
+
+        assertFailsWith<ProcessEnded> { runBlocking { dying.verify(WRONG.toCharArray()) } }
+        keys.hardwareAuthRequired = false
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertEquals(UnlockResult.Erased, runBlocking { Vault(layout, keys, clock, KDF).unlock(APP.toCharArray()) })
+    }
+
+    @Test
+    fun theAppPasswordOnTheLastTryClearsTheCountAfterThePrompt() {
+        val own = lastTryVault("app")
+        keys.hardwareAuthRequired = true
+        asked = 0
+
+        val opened = assertIs<UnlockResult.Unlocked>(runBlocking { own.verify(APP.toCharArray()) })
+        opened.session.close()
+        assertEquals(1, asked)
+        // Cleared: the next wrong try is the first one, not the one that erases.
+        assertEquals(UnlockResult.Rejected, runBlocking { own.verify(WRONG.toCharArray()) })
+        assertTrue(own.exists())
+    }
+
+    private class ProcessEnded : Error()
+
+    /** A vault with a Duress Password and erase count 3, two wrong tries made, so the next check is the last allowed one. */
+    private fun lastTryVault(name: String): Vault {
+        val own = Vault(VaultLayout(File(tmp.root, name)), keys, clock, KDF, authorize = {
+            asked++
+            if (answer) keys.hardwareAuthRequired = false
+            answer
+        })
+        vault = own
+        keys.hardwareAuthRequired = false
+        createWithDuress()
+        assertEquals(FailureCapResult.Saved, runBlocking { own.setFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER) })
+        repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+            assertEquals(UnlockResult.Rejected, runBlocking { own.verify(WRONG.toCharArray()) })
+        }
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        return own
     }
 
     private fun createWithDuress() {

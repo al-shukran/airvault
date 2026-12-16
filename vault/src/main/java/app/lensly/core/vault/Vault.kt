@@ -88,7 +88,8 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  * `unlock.bin` holds two slots: one for the real vault and one for the Decoy Vault that a Duress Password opens. Its size
  * never changes (see [VaultKeyFile]). [unlock] derives `K_sw` once and tries it on both slots, so the Duress Password
  * costs what the App Password costs. At an unlock a wrong password pays the same stretch and skips only the hardware unwrap
- * that a real or decoy password runs. A check that never promotes runs that step for a wrong password too.
+ * that a real or decoy password runs. A check that never promotes runs that step for a wrong password too. On its last allowed try,
+ * a step cut short (a cancelled prompt included) erases the vault, whichever password was typed, the App Password too.
  *
  * Unlocking with the Duress Password erases the real vault and promotes the decoy to be the vault: [unlock] commits a new `unlock.bin`
  * that holds the decoy's key under the same password in a real slot and random bytes in the other, so the old vault key is gone from that
@@ -1194,9 +1195,10 @@ class Vault constructor(
      * Runs [block], which obtains the hardware key and uses it. When the Keystore refuses for want of a device authentication, the
      * owner is asked once, and [block] runs again. The password is not asked for again, so the retry is cheap. A cancel rethrows.
      */
-    private suspend inline fun <T> withHardwareAuth(block: () -> T): T = try {
+    private suspend inline fun <T> withHardwareAuth(beforePrompt: () -> Unit = {}, block: () -> T): T = try {
         block()
     } catch (e: VaultAuthRequiredException) {
+        beforePrompt()
         if (!authorize()) throw e
         block()
     }
@@ -1323,7 +1325,8 @@ class Vault constructor(
      * neither slot is a wrong try, and it is [Checked.Refused] too, unless it is the owner's last allowed wrong try: that erases the
      * vault instead, and the result is [Checked.Erased]. Otherwise the result holds the slot the password opened, and the caller closes
      * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. Unless [promote], a wrong password
-     * runs the hardware step too, so it asks for device authentication whenever a Duress Password does.
+     * runs the hardware step too, so it asks for device authentication whenever a Duress Password does. On the last allowed try such a
+     * step that does not finish (a cancelled prompt, a Keystore failure) erases the vault, for every password.
      */
     private suspend fun checkPasswordLocked(password: CharArray, promote: Boolean): Checked {
         val nfc = PasswordForm.nfcOrNull(password)
@@ -1380,25 +1383,31 @@ class Vault constructor(
                 // Two slots opening under one password is a damaged file, which is unverifiable, so the vault is erased.
                 return erasedCheck()
             }
-            if (opened.isEmpty()) {
-                // A check that never promotes runs the hardware step for a Duress Password, so a wrong password runs it too, on random
-                // bytes: both ask for the same device authentication (#4165).
-                if (!promote) {
-                    withHardwareAuth {
-                        val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                        unwrapOpened(key, ByteArray(WRAPPED_KEY_BYTES).also { random.nextBytes(it) }, contents.format)
-                    }
-                }
-                return wrongTry(counted)
-            }
+            // At an unlock a wrong password ends here. A check that never promotes goes on: a Duress Password runs the hardware step
+            // there, so a wrong password runs it too, on random bytes (#4165).
+            if (opened.isEmpty() && promote) return wrongTry(counted)
             // The software layer authenticated, so the password is right. Which vault it opened is known only from the hardware step, so the
             // success is recorded after that step. A right password whose hardware step is cut short keeps its counted try (FailureDelay
             // threat 15). The decoy's password clears the count after its promotion is committed, not here (see [promoteLocked]).
             // A hardware key that is gone for good, or a slot that holds no vault key and role, cannot be repaired: the vault is erased.
-            val unwrapped = withHardwareAuth {
-                val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                unwrapOpened(key, opened.single().second, contents.format)
+            // The last allowed try of a check that never promotes: a wrong or Duress Password must erase even when this step is cut
+            // short. No password is known to be the App Password before the step ends, so every password is treated alike. The erase
+            // is saved as owed before the prompt is shown, so a process that ends under the prompt erases at its next check.
+            val lastTry = !promote && FailureDelay.erases(counted)
+            var saved = counted
+            val unwrapped = try {
+                withHardwareAuth(beforePrompt = { if (lastTry) saved = store.recordEraseOwed(clock) }) {
+                    val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
+                    val wrapped = opened.singleOrNull()?.second ?: ByteArray(WRAPPED_KEY_BYTES).also { random.nextBytes(it) }
+                    unwrapOpened(key, wrapped, contents.format)
+                }
+            } catch (e: Exception) {
+                if (!lastTry) throw e
+                val erased = erasedCheck()
+                if (e is CancellationException) throw e
+                return erased
             }
+            if (opened.isEmpty()) return wrongTry(counted)
             if (unwrapped == null) return erasedCheck()
             val (vaultKey, role) = unwrapped
             if (VaultRole.isDecoy(role) && !promote) {
@@ -1406,7 +1415,7 @@ class Vault constructor(
                 Arrays.fill(vaultKey, 0)
                 return wrongTry(counted)
             }
-            val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(counted, clock)
+            val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(saved, clock)
             handedKey = softKey
             return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, success))
         } catch (e: VaultKeyInvalidatedException) {

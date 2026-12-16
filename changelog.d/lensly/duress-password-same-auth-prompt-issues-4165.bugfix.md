@@ -1,1 +1,1 @@
-At a screen that only checks the App Password, a wrong password now asks for device authentication whenever a Duress Password would, so the two look the same.
+At a screen that only checks the App Password, a wrong password and a Duress Password now ask for device authentication alike. On the last allowed try there, cancelling that prompt erases the vault, even when the App Password was typed.
