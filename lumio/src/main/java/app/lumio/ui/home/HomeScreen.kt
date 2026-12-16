@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
@@ -36,6 +37,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.lensly.ui.components.touchOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -93,6 +95,9 @@ private val EMPTY_TITLE_TOP = 18.dp
 private val EMPTY_BODY_TOP = 8.dp
 private val EMPTY_ACTIONS_TOP = 19.dp
 private val EMPTY_ACTION = 45.dp
+
+/** How far each empty-state action's press area reaches past its drawn [EMPTY_ACTION], away from the other one, to be 48 dp high. */
+private val EMPTY_ACTION_OUTSET = ClearAirSpacing.touchTarget - EMPTY_ACTION
 
 /** The empty state's plus sits this far below its label's centre, as the mock sets it. */
 private val EMPTY_PLUS_DROP = 1.dp
@@ -292,10 +297,22 @@ private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) 
     )
     Gap(EMPTY_ACTIONS_TOP)
     Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
-        ClearAirTextAction(text = "Add to Watchlist", onClick = onAdd, icon = ClearAirGlyph.PLUS, iconDrop = EMPTY_PLUS_DROP, modifier = Modifier.height(EMPTY_ACTION))
+        ClearAirTextAction(
+            text = "Add to Watchlist",
+            onClick = onAdd,
+            icon = ClearAirGlyph.PLUS,
+            iconDrop = EMPTY_PLUS_DROP,
+            modifier = Modifier.touchOutset(top = EMPTY_ACTION_OUTSET).height(ClearAirSpacing.touchTarget),
+            contentPadding = PaddingValues(top = EMPTY_ACTION_OUTSET),
+        )
     }
     Box(modifier = Modifier.fillMaxWidth().designedHeight(EMPTY_ACTION, exact = true), contentAlignment = Alignment.Center) {
-        ClearAirTextAction(text = "Restore Top Coins", onClick = onRestore, modifier = Modifier.height(EMPTY_ACTION))
+        ClearAirTextAction(
+            text = "Restore Top Coins",
+            onClick = onRestore,
+            modifier = Modifier.touchOutset(bottom = EMPTY_ACTION_OUTSET).height(ClearAirSpacing.touchTarget),
+            contentPadding = PaddingValues(bottom = EMPTY_ACTION_OUTSET),
+        )
     }
 }
 

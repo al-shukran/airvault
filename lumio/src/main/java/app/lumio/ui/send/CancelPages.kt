@@ -578,7 +578,7 @@ internal fun CancelReviewPage(
                     text = EvmCancelCopy.CHANGE_FEE,
                     style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
                     color = palette.ink,
-                    modifier = Modifier.padding(top = 4.dp).pressOutset(Modifier.clickable(role = Role.Button, onClick = change), vertical = 15.dp),
+                    modifier = Modifier.padding(top = 4.dp).pressOutset(Modifier.clickable(role = Role.Button, onClick = change), vertical = 16.dp),
                 )
             }
             refusal?.let { ClearAirStatusMark(glyph = "!", text = it, tone = ClearAirTone.Failed, modifier = Modifier.padding(top = ClearAirSpacing.xs)) }
