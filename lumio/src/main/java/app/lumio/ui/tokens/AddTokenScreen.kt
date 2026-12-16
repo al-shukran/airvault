@@ -81,7 +81,7 @@ fun AddTokenScreen(
     holding: TokenHolding?,
     problem: String?,
     offline: String?,
-    onAddress: (String) -> Unit,
+    onAddress: (address: String, pasted: Boolean) -> Unit,
     onLookUp: () -> Unit,
     onAdd: (Token) -> Unit,
     onChangeNetwork: () -> Unit,
@@ -93,7 +93,8 @@ fun AddTokenScreen(
     val palette = LocalClearAirPalette.current
     val field = remember { FocusRequester() }
     // A pasted address may arrive grouped, as the app writes it, so its spaces go before the lookup reads it.
-    val addressChanged: (String) -> Unit = { onAddress(it.filterNot(Char::isWhitespace)) }
+    val addressTyped: (String) -> Unit = { onAddress(it.filterNot(Char::isWhitespace), false) }
+    val addressPasted: (String) -> Unit = { onAddress(it.filterNot(Char::isWhitespace), true) }
     SettingsFrame(
         title = "Add Token",
         offline = offline,
@@ -123,7 +124,8 @@ fun AddTokenScreen(
                 label = "Token Contract Address",
                 modifier = Modifier.focusRequester(field),
                 value = address,
-                onValueChange = addressChanged,
+                onValueChange = addressTyped,
+                onPaste = addressPasted,
                 placeholder = "0x…",
                 monospace = true,
                 transformation = TypedAddressGroups,
@@ -135,7 +137,7 @@ fun AddTokenScreen(
                         glyph = ClearAirGlyph.PASTE,
                         label = "Paste",
                         // The paste only fills the field. Done, or leaving the field, starts the lookup, once the owner has seen the address.
-                        onClick = { clipboard.getText()?.text?.let { addressChanged(it); field.requestFocus() } },
+                        onClick = { clipboard.getText()?.text?.let { addressPasted(it); field.requestFocus() } },
                         enabled = !busy,
                         modifier = Modifier.testTag("token-paste"),
                     )

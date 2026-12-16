@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.Dp
@@ -106,7 +108,8 @@ private val NOTCH_PAD = 5.dp
  * the value as dots, for a password, and makes the field secret: its keyboard gets the secret input flags. On a secret field Enter, typed or on a
  * hardware keyboard, moves focus to the next field, or runs [onSubmit] on the last one, and never adds a line break. [onCommit] runs when the
  * owner leaves the field or presses Done, so a value can be applied once it is complete rather than on every key. [inputTag] tags the text
- * input itself, for tests. [trailingHeight] caps how tall the actions lay out; a field whose mock has a short action, such as a text action, passes the room
+ * input itself, for tests. With an [onPaste], text that
+ * arrived at once, over a selection or more than one character of it, goes there in place of [onValueChange]. [trailingHeight] caps how tall the actions lay out; a field whose mock has a short action, such as a text action, passes the room
  * inside its 56 dp edge so the field stays that tall. [transformation] shows the value in another form, such as an address in groups of four, and leaves the value as it is.
  */
 @Composable
@@ -127,7 +130,25 @@ fun ClearAirField(
     inputTag: String? = null,
     trailingHeight: Dp = TRAILING_HEIGHT,
     readOnly: Boolean = false,
+    onPaste: ((String) -> Unit)? = null,
 ) {
+    // The field keeps the selection, as the text field of a String value does, so that an edit over a selection is known.
+    var fieldState by remember { mutableStateOf(TextFieldValue(value)) }
+    val fieldValue = fieldState.copy(text = value)
+    SideEffect {
+        if (fieldValue.selection != fieldState.selection || fieldValue.composition != fieldState.composition) fieldState = fieldValue
+    }
+    var lastText by remember(value) { mutableStateOf(value) }
+    val edited: (TextFieldValue) -> Unit = { next ->
+        // A paste over the whole field may differ from the old text in one character (#4200), so the selection it replaced counts too.
+        val atOnce = !fieldState.selection.collapsed || insertedAtOnce(lastText, next.text)
+        val changed = lastText != next.text
+        fieldState = next
+        lastText = next.text
+        if (changed) {
+            if (atOnce && onPaste != null) onPaste(next.text) else onValueChange(next.text)
+        }
+    }
     val palette = LocalClearAirPalette.current
     val focus = LocalFocusManager.current
     val style = if (monospace) {
@@ -152,8 +173,8 @@ fun ClearAirField(
         val secret = masked || keyboard == KeyboardType.Password
         val input: @Composable () -> Unit = {
             BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
+                value = fieldValue,
+                onValueChange = edited,
                 readOnly = readOnly,
                 modifier = Modifier
                     .weight(1f)

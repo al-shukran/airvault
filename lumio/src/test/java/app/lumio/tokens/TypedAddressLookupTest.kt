@@ -45,9 +45,9 @@ class TypedAddressLookupTest {
         val reads = mutableListOf<String>()
         val lookup = TypedAddressLookup(this, read = { reads += it; pepe }, onState = { states += it })
 
-        lookup.changed(pepeAddress)
+        lookup.changed(pepeAddress, pasted = true)
         advanceUntilIdle()
-        lookup.changed(usdcAddress)
+        lookup.changed(usdcAddress, pasted = true)
         advanceUntilIdle()
         assertEquals(emptyList(), reads)
 
