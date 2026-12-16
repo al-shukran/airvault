@@ -4,14 +4,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.lumioPress
 import app.lensly.ui.theme.LumenTheme
@@ -74,6 +81,23 @@ class LumioPressTest {
     fun enabledExposesTheClickActionToAccessibility() {
         compose.setPressable { }
         compose.onNodeWithTag(TAG).assertHasClickAction()
+    }
+
+    @Test
+    fun enterSpaceAndDpadCentreEachActivateOnce() {
+        var taps = 0
+        compose.setPressable { taps++ }
+        for (key in listOf(Key.Enter, Key.Spacebar, Key.DirectionCenter)) {
+            compose.onNodeWithTag(TAG).requestFocus()
+            compose.onNodeWithTag(TAG).performKeyInput { pressKey(key) }
+        }
+        assertEquals(3, taps)
+    }
+
+    @Test
+    fun disabledIsNotFocusable() {
+        compose.setPressable(enabled = false) { }
+        compose.onNodeWithTag(TAG).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
     }
 
     private companion object {

@@ -15,6 +15,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -49,7 +51,7 @@ fun LumioUnavailableScreen(
             ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Close", onClick = onClose)
         }
         Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = LumioGutter)) {
-            Text(text = title, style = ClearAirType.titleXL, color = palette.ink)
+            Text(text = title, modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
             Spacer(Modifier.height(ClearAirSpacing.sm))
             Text(text = message, style = ClearAirType.body, color = palette.ink)
             if (detail != null) {

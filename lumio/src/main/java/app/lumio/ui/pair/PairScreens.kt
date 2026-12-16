@@ -23,6 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
@@ -137,7 +138,7 @@ fun PairReviewScreen(
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
                 ClearAirEyebrow(text = "Pair · 2 of 2")
                 Spacer(Modifier.height(ClearAirSpacing.xs))
-                Text(text = "Add ${pairing.name}?", style = ClearAirType.titleXL, color = palette.ink)
+                Text(text = "Add ${pairing.name}?", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
                 Text(text = "Read from Lensly just now", style = ClearAirType.body, color = palette.ink2)
                 Spacer(Modifier.height(ClearAirSpacing.lg))
             }

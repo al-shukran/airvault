@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -192,7 +194,7 @@ private fun AddNetworkAction(enabled: Boolean, onClick: () -> Unit) {
     ) {
         ClearAirIcon(glyph = ClearAirGlyph.PLUS, color = palette.ink, size = 18.dp)
         Spacer(Modifier.width(6.dp))
-        Text(text = "Add Custom Network", modifier = Modifier.offset(y = (-2).dp), style = ClearAirType.rowTitle, color = palette.ink, maxLines = 1)
+        Text(text = "Add Custom Network", modifier = Modifier.offset(y = (-2).dp), style = ClearAirType.rowTitle, color = palette.ink)
     }
 }
 
@@ -235,11 +237,12 @@ internal fun ChainRow(
         settings.activeRpc(chain.chainId) != null -> "custom RPC in use"
         else -> "built-in RPC"
     }
+    val large = LocalDensity.current.fontScale > 1f
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(NETWORK_ROW_HEIGHT)
-            .padding(horizontal = ClearAirSpacing.gutter),
+            .heightIn(min = NETWORK_ROW_HEIGHT)
+            .padding(horizontal = ClearAirSpacing.gutter, vertical = if (large) 8.dp else 0.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -263,12 +266,12 @@ internal fun ChainRow(
                         modifier = Modifier.weight(1f, fill = false).offset(y = (-1.5).dp),
                         style = ClearAirType.rowTitle,
                         color = palette.ink,
-                        maxLines = 1,
+                        maxLines = if (large) Int.MAX_VALUE else 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (default) DefaultTag(modifier = Modifier.padding(start = 6.dp).offset(y = (-1.5).dp))
                 }
-                Text(text = "ID ${chain.chainId} · $line", modifier = Modifier.offset(y = 2.dp), style = ClearAirType.caption, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(text = "ID ${chain.chainId} · $line", modifier = Modifier.offset(y = 2.dp), style = ClearAirType.caption, color = palette.ink2, maxLines = if (large) Int.MAX_VALUE else 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))

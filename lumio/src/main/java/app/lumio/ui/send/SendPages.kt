@@ -730,7 +730,6 @@ fun SendShowPage(
     shows: String? = null,
     leaveLabel: String = "Cancel Send",
     timeLimit: String? = null,
-    wrapAction: Boolean = false,
     compact: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
@@ -741,7 +740,7 @@ fun SendShowPage(
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
-            ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext, wraps = wrapAction)
+            ClearAirPrimaryButton(text = "Next: Scan Lensly's Reply", onClick = onNext)
             ClearAirTextAction(text = leaveLabel, onClick = onCancel, labelLift = 6.dp)
         },
     ) {

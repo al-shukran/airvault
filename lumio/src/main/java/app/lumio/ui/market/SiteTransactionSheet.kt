@@ -90,7 +90,7 @@ internal fun SiteTransactionSheet(
             Spacer(Modifier.height(4.dp))
         }
         Footer(note = footnote.takeUnless { large }) {
-            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, wraps = true)
+            ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow)
             ClearAirTextAction(text = "Refuse", onClick = onRefuse)
         }
     }
