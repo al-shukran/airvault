@@ -502,14 +502,26 @@ jobs:
             exit 1
           fi
           echo "CERT_SHA256=$cert" >> "$GITHUB_ENV"
+          permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$apk")
           if [ "$APP" = lensly ]; then
-            permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$apk")
             for permission in android.permission.INTERNET android.permission.ACCESS_NETWORK_STATE; do
               if grep -Fq "name='$permission'" <<<"$permissions"; then
                 echo "::error::Lensly is an offline vault and must not request $permission."
                 exit 1
               fi
             done
+          else
+            # The allow-list that check-manifest.sh applies to the merged manifests of :lumio.
+            allowed=$(grep -v '^#' scripts/ci/lumio-permissions.txt | tr '\n' ' ')
+            while read -r permission; do
+              case " $allowed " in
+                *" $permission "*) ;;
+                *)
+                  echo "::error::$APK requests $permission, which is not on the Lumio allow-list (scripts/ci/lumio-permissions.txt)."
+                  exit 1
+                  ;;
+              esac
+            done < <(sed -n "s/^uses-[^:]*: name='\([^']*\)'.*/\1/p" <<<"$permissions" | sort -u)
           fi
 
       - name: Write SHA256SUMS

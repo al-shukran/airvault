@@ -2581,7 +2581,7 @@ manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
-    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$work/mf/scripts/ci/"
+    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
     printf '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/gradlew-args"\nexit 0\n' >"$work/mf/gradlew"
     chmod +x "$work/mf/gradlew"
     local module variant task extra backup

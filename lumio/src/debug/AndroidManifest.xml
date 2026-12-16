@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug-only manifest: merged into the debug variant only, never into release. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application android:networkSecurityConfig="@xml/network_security_config">
         <!--
@@ -29,6 +31,14 @@
             android:exported="true"
             android:permission="android.permission.DUMP"
             android:theme="@android:style/Theme.NoDisplay" />
+        <!--
+            The Compose UI tests launch ComponentActivity, which ui-test-manifest adds to debug builds exported. Any installed app could
+            start it and see a blank window (#4175). The tests start it from inside the app, so it needs no export.
+        -->
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
     </application>
 
 </manifest>
