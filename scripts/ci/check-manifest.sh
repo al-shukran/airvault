@@ -47,6 +47,23 @@ requested_permissions() {
     ' "$1" | sort -u
 }
 
+# Prints the name of every component (activity, activity-alias, service, receiver, provider) that a merged manifest exports, one per line.
+exported_components() {
+    awk '
+        /^[ \t]*<(activity|activity-alias|service|receiver|provider)([ \t]|$)/ { inside = 1; text = "" }
+        inside { text = text " " $0 }
+        inside && />/ {
+            inside = 0
+            if (text ~ /android:exported="true"/ && match(text, /android:name="[^"]*"/)) {
+                name = substr(text, RSTART, RLENGTH)
+                sub(/^android:name="/, "", name)
+                sub(/"$/, "", name)
+                print name
+            }
+        }
+    ' "$1" | sort -u
+}
+
 # android:allowBackup must be exactly "false". $1 is the merged manifest and $2 its module, for the message.
 check_allow_backup() {
     if grep -q 'android:allowBackup="false"' "$1"; then
@@ -105,6 +122,21 @@ for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
         esac
     done
     check_allow_backup "$lumio_manifest" ":lumio ($lumio_manifest)" || status=1
+done
+
+# A debug build exports no component that the release build does not export (#4175), except the DUMP-guarded debug entries named here.
+DEBUG_ONLY_EXPORTED="app.lumio.DebugEntry app.lumio.DebugDemoActivity"
+release_exported="$(exported_components "$LUMIO_RELEASE_MERGED")"
+for component in $(exported_components "$LUMIO_MERGED"); do
+    if ! grep -qxF "$component" <<<"$release_exported"; then
+        case " $DEBUG_ONLY_EXPORTED " in
+            *" $component "*) ;;
+            *)
+                echo "check-manifest: error: $component is exported in the debug manifest of :lumio but not in the release one ($LUMIO_MERGED)" >&2
+                status=1
+                ;;
+        esac
+    fi
 done
 
 echo "check-manifest: checking cleartext allowances in every module's src"
