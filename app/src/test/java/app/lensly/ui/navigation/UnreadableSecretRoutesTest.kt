@@ -15,6 +15,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.AccountProfile
 import app.lensly.app.SessionReads
+import app.lensly.app.UnreadableSecret
+import app.lensly.app.UnreadableWallet
 import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletRecords
@@ -31,6 +33,10 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -277,6 +283,29 @@ class UnreadableSecretRoutesTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
         assertBackOnTheWalletList(nav)
+    }
+
+    /**
+     * A read that fails after its screen left, as one that meets a locked vault once the activity is destroyed, does not navigate or lock
+     * (#4086). The controller has no graph, so any navigation fails the test.
+     */
+    @Test
+    fun aReadThatFailsAfterItsScreenLeftDoesNotNavigate() {
+        val failures = listOf(IllegalStateException(), UnreadableSecret(), UnreadableWallet("test"))
+        val nav = NavHostController(compose.activity)
+
+        failures.forEach { failure ->
+            runBlocking {
+                launch {
+                    whileUnlocked(nav, gate) {
+                        currentCoroutineContext().job.cancel()
+                        throw failure
+                    }
+                }.join()
+            }
+        }
+
+        assertNotNull(gate.openSession(), "the vault stays open")
     }
 
     /** Adds a Solana account to a wallet whose secret cannot be read, which shows the notice. */
