@@ -144,10 +144,21 @@ private fun spoken(ends: String, lead: String?): AnnotatedString = buildAnnotate
     }
 }
 
-private fun AnnotatedString.Builder.withVerbatim(text: String) {
+internal fun AnnotatedString.Builder.withVerbatim(text: String) {
     pushTtsAnnotation(VerbatimTtsAnnotation(text))
     append(text)
     pop()
+}
+
+/** [lines] of address groups as a screen reader says them: each group verbatim, a space between the groups of a line and a line break between lines. */
+internal fun verbatimGroups(lines: List<List<String>>): AnnotatedString = buildAnnotatedString {
+    lines.forEachIndexed { lineIndex, line ->
+        if (lineIndex > 0) append('\n')
+        line.forEachIndexed { index, group ->
+            if (index > 0) append(' ')
+            withVerbatim(group)
+        }
+    }
 }
 
 /**

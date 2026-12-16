@@ -1,5 +1,7 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -7,6 +9,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import app.lumio.ui.kit.ROW_DESCRIPTION
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -205,7 +208,7 @@ private fun WalletHero(
         ClearAirEyebrow(text = "Total")
         if (totalUsd == null) {
             if (isCheckingPrice(reads)) {
-                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle)
+                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             } else {
                 Text(text = "No price yet", style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink2)
             }
@@ -285,19 +288,22 @@ private fun ChainIsland(
             val stacked = valuesStack(valueRows + foldRows, widthPx)
             Column {
                 rows.forEachIndexed { index, account ->
-                    AccountItem(
-                        account = account,
-                        tokens = tokenCounts[account] ?: 0,
-                        topToken = topTokens[account],
-                        usd = usdOf(account),
-                        showTotal = showTotal,
-                        showBalances = showBalances,
-                        slot = balanceSlotOf(account, reads),
-                        clock = clock,
-                        divider = index > 0,
-                        valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
-                        onClick = { onAccount(account) },
-                    )
+                    // The accounts a fold row reveals are a polite live region, so a screen reader announces them when they appear (#4127).
+                    Box(modifier = if (account in fold.folded) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
+                        AccountItem(
+                            account = account,
+                            tokens = tokenCounts[account] ?: 0,
+                            topToken = topTokens[account],
+                            usd = usdOf(account),
+                            showTotal = showTotal,
+                            showBalances = showBalances,
+                            slot = balanceSlotOf(account, reads),
+                            clock = clock,
+                            divider = index > 0,
+                            valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
+                            onClick = { onAccount(account) },
+                        )
+                    }
                 }
                 if (fold.folded.isNotEmpty()) {
                     FoldRow(

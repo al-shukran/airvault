@@ -1,6 +1,8 @@
 package app.lensly.ui.settings
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -41,6 +43,7 @@ import app.lensly.ui.components.RowArrow
 import app.lensly.ui.components.settingsIslandItems
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.fullLine
 
 
@@ -151,10 +154,12 @@ private fun NetworkRow(
             Spacer(Modifier.width(ClearAirSpacing.sm))
             RowArrow()
         }
+        // Under reduced motion the opened part appears and closes at once.
+        val reduced = LocalReducedMotion.current
         AnimatedVisibility(
             visible = expanded,
-            enter = fadeIn() + expandVertically(),
-            exit = fadeOut() + shrinkVertically(),
+            enter = if (reduced) EnterTransition.None else fadeIn() + expandVertically(),
+            exit = if (reduced) ExitTransition.None else fadeOut() + shrinkVertically(),
         ) {
             Column(modifier = Modifier.fillMaxWidth().padding(start = TEXT_INSET, bottom = ClearAirSpacing.sm)) {
                 CatalogEyebrow("Fee Model")

@@ -1,6 +1,8 @@
 package app.lensly.ui.home
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -57,6 +59,7 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.components.touchOutset
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyClearTheme
@@ -313,11 +316,13 @@ private fun HomeNotice(notice: String?, onShown: () -> Unit, modifier: Modifier 
             visible = false
         }
     }
+    // Under reduced motion the notice appears and goes at once, with no slide or fade.
+    val reduced = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter = fadeIn(tween(ENTER_MS)) + slideInVertically(tween(ENTER_MS)) { it / 2 },
-        exit = fadeOut(tween(ENTER_MS)),
+        enter = if (reduced) EnterTransition.None else fadeIn(tween(ENTER_MS)) + slideInVertically(tween(ENTER_MS)) { it / 2 },
+        exit = if (reduced) ExitTransition.None else fadeOut(tween(ENTER_MS)),
     ) {
         Text(
             text = text,
