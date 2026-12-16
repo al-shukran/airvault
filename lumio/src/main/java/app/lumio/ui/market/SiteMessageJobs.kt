@@ -29,8 +29,8 @@ import kotlinx.serialization.json.JsonElement
 /**
  * The hand-off jobs of the message and typed data requests of a visit. [signer] reads what the connected account of a chain family signs with, and
  * [networkName] the name of an Ethereum chain. A request that is refused gets a job that shows why and has nothing for Lensly. A recorded
- * trading-key request gets the warning sheet or the refusal of [TradingKeyCheck], by the [apps] that are listed. A permit gets no job: the generic
- * sheet does not say what it allows, so it stays unsupported.
+ * trading-key request gets the warning sheet or the refusal of [TradingKeyCheck], by the [apps] that are listed. A permit that grants gets no
+ * job: the generic sheet does not say what it allows. A permit of 0 gets the generic sheet.
  */
 internal class MessageSignJobs(
     private val signer: suspend (MarketChainFamily, String) -> SiteSigner?,
@@ -55,7 +55,9 @@ internal class MessageSignJobs(
         val reading = readTypedData(request, network, signer.accountIndex, signer.fingerprint)
         tradingKey(request.origin, signer, reading, SignPayload::Typed)?.let { return it }
         val document = ((reading as? SignReading.Ready)?.request as? EvmSignBytes)?.signData
-        if (document != null && Permit.read(document, request.account, request.chainId) is Permit.Read.Known) return null
+        val permit = document?.let { Permit.read(it, request.account, request.chainId) as? Permit.Read.Known }?.permit
+        // A permit of 0 removes an allowance and has no approval sheet. A DAI-style permit has no amount and grants everything.
+        if (permit != null && permit.amount?.signum() != 0) return null
         return jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
