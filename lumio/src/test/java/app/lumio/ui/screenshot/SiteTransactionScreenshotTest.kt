@@ -140,18 +140,18 @@ private fun ComposeContentTestRule.callFrame(name: String, large: Boolean = fals
     // transfer(recipient, 100 USDC)
     val transaction = read(USDC, BigInteger.ZERO, "0xa9059cbb" + word(RECIPIENT) + word("5f5e100"), gas = 210_000)
     val icon = tokenIcon(registry.token(1L, USDC), registry.network(1L), "USDC")
-    sheetFrame(name, AAVE, large) { SiteTransactionSheet(AAVE, "Demo 0", transaction, null, icon, {}, {}) }
+    sheetFrame(name, AAVE, large) { SiteTransactionSheet(AAVE, "Demo 0", ACCOUNT_ADDRESS, transaction, null, icon, {}, {}) }
 }
 
 private fun ComposeContentTestRule.sendFrame(name: String, large: Boolean = false) {
     val transaction = read(RECIPIENT, BigInteger.TEN.pow(17), "0x", gas = 40_000)
-    sheetFrame(name, AAVE, large) { SiteTransactionSheet(AAVE, "Demo 0", transaction, null, null, {}, {}) }
+    sheetFrame(name, AAVE, large) { SiteTransactionSheet(AAVE, "Demo 0", ACCOUNT_ADDRESS, transaction, null, null, {}, {}) }
 }
 
 private fun ComposeContentTestRule.unreadFrame(name: String, large: Boolean = false) {
     // 228 bytes that no list names.
     val transaction = read(ROUTER, BigInteger.ZERO, "0x3593564c" + "00".repeat(224), gas = 480_000)
-    sheetFrame(name, UNISWAP, large) { SiteTransactionSheet(UNISWAP, "Demo 0", transaction, null, null, {}, {}) }
+    sheetFrame(name, UNISWAP, large) { SiteTransactionSheet(UNISWAP, "Demo 0", ACCOUNT_ADDRESS, transaction, null, null, {}, {}) }
 }
 
 private fun ComposeContentTestRule.refusedFrame(name: String, host: String, refusal: TransactionRefusal, large: Boolean = false) =

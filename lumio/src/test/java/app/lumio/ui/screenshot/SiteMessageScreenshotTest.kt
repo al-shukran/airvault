@@ -157,7 +157,7 @@ private fun personal(host: String, param: String) {
 
 @Composable
 private fun Sheet(host: String, reading: SignReading) =
-    SiteSignSheet((reading as SignReading.Ready).sheet, "Demo 0", onShow = {}, onRefuse = {}, mark = markOf(host))
+    SiteSignSheet((reading as SignReading.Ready).sheet, "Demo 0", ACCOUNT_ADDRESS, onShow = {}, onRefuse = {}, mark = markOf(host))
 
 private fun ComposeContentTestRule.sheetFrame(name: String, host: String, large: Boolean, solana: Boolean = false, sheet: @Composable () -> Unit) =
     lumioSnapshot(name = name, frame = if (large) DpSize(360.dp, 600.dp) else DpSize(360.dp, 740.dp), fontScale = if (large) 2f else 1f) {

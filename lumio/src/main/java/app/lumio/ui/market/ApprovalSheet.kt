@@ -79,6 +79,7 @@ internal const val APPROVAL_AMOUNT_FIELD_TAG = "approval-amount-field"
 internal class ApprovalFacts(
     val host: String,
     val account: String,
+    val accountAddress: String,
     val network: String,
     /** The Token row, or null for a token that could not be read, whose row is its contract address. */
     val token: String?,
@@ -91,6 +92,7 @@ internal fun approvalFactsOf(
     approval: Approval,
     host: String,
     account: String,
+    accountAddress: String,
     network: String,
     bundled: List<Token>,
     tokenIcon: AssetIconSpec,
@@ -98,6 +100,7 @@ internal fun approvalFactsOf(
 ) = ApprovalFacts(
     host = host,
     account = account,
+    accountAddress = accountAddress,
     network = network,
     token = approval.tokenValue(bundled).takeIf { approval.token != ApprovalToken.BaseUnits },
     tokenIcon = tokenIcon,
@@ -152,6 +155,7 @@ private fun ApprovalContent(
                 warnings.forEach { Warning(it) }
             }
             FactRow("Account", large) { Value(facts.account) }
+            AddressBlock("Account Address", facts.accountAddress)
             FactRow("Network", large) { Value(facts.network) }
             if (facts.token != null) {
                 FactRow("Token", large) {
@@ -159,6 +163,7 @@ private fun ApprovalContent(
                     Spacer(Modifier.width(ClearAirSpacing.xs))
                     Value(facts.token)
                 }
+                AddressBlock("Token Contract", approval.tokenContract)
             } else {
                 AddressBlock("Token", approval.tokenContract)
             }

@@ -59,7 +59,7 @@ private const val HYPERLIQUID = "app.hyperliquid.xyz"
 
 private fun ComposeContentTestRule.warningFrame(name: String, large: Boolean = false) = keyFrame(name, HYPERLIQUID, listed = true, large) {
     val warning = TradingKeyWarning(HYPERLIQUID, "Demo 0", "0x5FbDB2315678afecb367f032d93F642f64180aa3")
-    TradingKeySheet(warning, onShow = {}, onRefuse = {}, mark = markOf(HYPERLIQUID))
+    TradingKeySheet(warning, ACCOUNT_ADDRESS, onShow = {}, onRefuse = {}, mark = markOf(HYPERLIQUID))
 }
 
 private fun ComposeContentTestRule.refusedFrame(name: String, large: Boolean = false) = keyFrame(name, "beefy.finance", listed = false, large) {

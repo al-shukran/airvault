@@ -46,28 +46,28 @@ internal class MessageSignJobs(
 
     private fun personal(request: SiteRequest.PersonalSign, signer: SiteSigner): SiteSignJob? {
         val reading = readPersonalSign(request, signer.accountIndex, signer.fingerprint)
-        return tradingKey(request.origin, signer, reading, SignPayload::Message)
-            ?: jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
+        return tradingKey(request.origin, signer, request.account, reading, SignPayload::Message)
+            ?: jobOf(request.origin, signer, request.account, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
     private suspend fun typed(request: SiteRequest.TypedData, signer: SiteSigner): SiteSignJob? {
         val network = networkName(request.chainId) ?: "chain ${request.chainId}"
         val reading = readTypedData(request, network, signer.accountIndex, signer.fingerprint)
-        tradingKey(request.origin, signer, reading, SignPayload::Typed)?.let { return it }
+        tradingKey(request.origin, signer, request.account, reading, SignPayload::Typed)?.let { return it }
         val document = ((reading as? SignReading.Ready)?.request as? EvmSignBytes)?.signData
         val permit = document?.let { Permit.read(it, request.account, request.chainId) as? Permit.Read.Known }?.permit
         // A permit of 0 removes an allowance and has no approval sheet. A DAI-style permit has no amount and grants everything.
         if (permit != null && permit.amount?.signum() != 0) return null
-        return jobOf(request.origin, signer, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
+        return jobOf(request.origin, signer, request.account, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
     private fun solana(request: SiteRequest.SolanaMessage, signer: SiteSigner): SiteSignJob {
         val reading = readSolanaMessage(request.origin.shown, request.message, signer.solanaKeys, signer.accountIndex, signer.fingerprint)
-        return jobOf(request.origin, signer, MarketChainFamily.SOLANA, reading) { signature, bytesOf -> (bytesOf as SolanaSignBytes).result(signature) }
+        return jobOf(request.origin, signer, request.account, MarketChainFamily.SOLANA, reading) { signature, bytesOf -> (bytesOf as SolanaSignBytes).result(signature) }
     }
 
     /** The job of [reading] when the bytes it would hand to Lensly are a recorded trading-key request, and null otherwise. */
-    private fun tradingKey(origin: SiteOrigin, signer: SiteSigner, reading: SignReading, payloadOf: (ByteArray) -> SignPayload): SiteSignJob? {
+    private fun tradingKey(origin: SiteOrigin, signer: SiteSigner, address: String, reading: SignReading, payloadOf: (ByteArray) -> SignPayload): SiteSignJob? {
         val request = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
         return when (val decision = TradingKeyCheck.decide(origin, signer.name, payloadOf(request.signData), apps)) {
             TradingKeyDecision.NotTradingKey -> null
@@ -76,7 +76,7 @@ internal class MessageSignJobs(
             is TradingKeyDecision.Warn -> {
                 val mark = markOf(origin.shown)
                 SiteSignJob(origin, LenslyRequest.Read(request), answer = { SiteAnswer.Signed(request.result(it)) }) { show, refuse ->
-                    TradingKeySheet(decision.sheet, onShow = show, onRefuse = refuse, mark = mark)
+                    TradingKeySheet(decision.sheet, address, onShow = show, onRefuse = refuse, mark = mark)
                 }
             }
         }
@@ -85,6 +85,7 @@ internal class MessageSignJobs(
     private fun jobOf(
         origin: SiteOrigin,
         signer: SiteSigner,
+        address: String,
         family: MarketChainFamily,
         reading: SignReading,
         result: (ByteArray, SignBytes) -> JsonElement,
@@ -93,7 +94,7 @@ internal class MessageSignJobs(
         is SignReading.Ready -> {
             val mark = markOf(origin.shown, family)
             SiteSignJob(origin, LenslyRequest.Read(reading.request), answer = { SiteAnswer.Signed(result(it, reading.request)) }) { show, refuse ->
-                SiteSignSheet(reading.sheet, signer.name, onShow = show, onRefuse = refuse, mark = mark)
+                SiteSignSheet(reading.sheet, signer.name, address, onShow = show, onRefuse = refuse, mark = mark)
             }
         }
     }

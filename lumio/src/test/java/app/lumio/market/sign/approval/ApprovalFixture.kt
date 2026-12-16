@@ -14,6 +14,7 @@ internal object ApprovalFixture {
     private const val USDC = "0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48"
     private const val SPENDER = "0x87870bca3f3fd6335c3f4ce8392d69350b4fa4e2"
     private const val HOST = "app.aave.com"
+    const val ACCOUNT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
 
     fun draft(asked: BigInteger, permit: Boolean = false, editable: Boolean = true, otherWarnings: List<String> = emptyList()): ApprovalDraft {
         val approval = Approval(
@@ -33,6 +34,6 @@ internal object ApprovalFixture {
     }
 
     fun facts(approval: Approval, icon: AssetIconSpec = AssetIconSpec.Letter("U")) = approvalFactsOf(
-        approval, HOST, "Demo 0", "Ethereum", listOf(Token(1L, USDC, "USDC", "USD Coin", 6)), icon, ZoneOffset.UTC,
+        approval, HOST, "Demo 0", ACCOUNT, "Ethereum", listOf(Token(1L, USDC, "USDC", "USD Coin", 6)), icon, ZoneOffset.UTC,
     )
 }

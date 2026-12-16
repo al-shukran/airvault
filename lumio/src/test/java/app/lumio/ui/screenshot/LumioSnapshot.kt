@@ -67,3 +67,6 @@ private fun withReducedMotion(block: () -> Unit) {
         Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, previous)
     }
 }
+
+/** The signing account of the site sheet frames. */
+internal const val ACCOUNT_ADDRESS = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"

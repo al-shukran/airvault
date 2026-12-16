@@ -1,0 +1,1 @@
+Site sign sheets show the signing account's full address, the approval sheet shows the token contract, a Solana lookup-table account shows its table and index, and a site is answered when a send with an unknown outcome can no longer be retried.
