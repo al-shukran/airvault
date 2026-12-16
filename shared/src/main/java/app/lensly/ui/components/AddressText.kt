@@ -156,8 +156,9 @@ fun AddressText(
 }
 
 /**
- * A long press that runs [onLongPress] and takes no press from the row the text sits in. It watches the pointer in the initial pass and
- * consumes nothing, so a press that is not held reaches the parent; a gesture detector would consume the press and the row would never see it.
+ * A long press that runs [onLongPress] and takes no tap from the row the text sits in. It watches the pointer in the initial pass and
+ * consumes nothing until the long press, so a press that is not held reaches the parent; a gesture detector would consume the press and the
+ * row would never see it. After the long press it consumes the rest of the gesture, so the release does not also tap the row.
  */
 private fun Modifier.longPressNoConsume(config: ViewConfiguration, onLongPress: () -> Unit): Modifier = pointerInput(config, onLongPress) {
     awaitEachGesture {
@@ -170,7 +171,13 @@ private fun Modifier.longPressNoConsume(config: ViewConfiguration, onLongPress: 
             }
             true
         }
-        if (releasedOrMoved == null) onLongPress()
+        if (releasedOrMoved == null) {
+            onLongPress()
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                event.changes.forEach { it.consume() }
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
 

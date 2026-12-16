@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -130,6 +131,23 @@ class AddressTextTest {
         compose.onNodeWithTag(ADDRESS_TEXT_TAG, useUnmergedTree = true).performClick()
 
         assertTrue(rowTapped)
+    }
+
+    @Test
+    fun aLongPressCopiesAndDoesNotOpenTheRowItSitsIn() {
+        var rowTapped = false
+        compose.setContent {
+            LumenTheme {
+                Box(modifier = Modifier.clickable { rowTapped = true }) {
+                    AddressText(address = ADDRESS, shown = SHORT)
+                }
+            }
+        }
+
+        compose.onNodeWithTag(ADDRESS_TEXT_TAG, useUnmergedTree = true).performTouchInput { longClick() }
+
+        assertEquals(ADDRESS, clipboardText())
+        assertFalse(rowTapped)
     }
 
     @Test
