@@ -15,8 +15,8 @@ Decision (2026-12-14):
 - The Explore tab is the marketplace. Chains and data providers are one child screen, Network. No screen is titled "Marketplace".
 - Trading key: listed sites only, after a warning. Unlisted sites get no trading key; a recognised approval shows "Trading Key Refused" and never reaches Lensly.
 - Jupiter is listed with Lensly's unknown-program warnings. The sign sheet states that neither phone can confirm the amounts. No Lensly change.
-- The list holds only apps that passed a test on two real phones. The app names in the frames are candidates. A failed app can still be opened by typing its address, as an unlisted site.
-- Solana: Lumio signs what the site built and states the time limit. The two scans are timed on real phones before building.
+- The list holds only apps that passed the automated app tests. The app names in the frames are candidates. A failed app can still be opened by typing its address, as an unlisted site.
+- Solana: Lumio signs what the site built and states the time limit. The two scans are timed on real phones after signing is built; until then, a request with more than one transaction is refused.
 
 - Positions on app servers: Lumio asks Hyperliquid and Lighter for all accounts when Explore opens, connected or not. This sends every account's address to those companies; the review page says so.
 - Loans: only the number is shown (health factor or loan to value). No loan warning.
@@ -209,14 +209,14 @@ In every text, the host, network, account, token and amount shown in a frame sta
 - Typing searches all chains; the chip filter applies to the list, not to results. Nothing typed is sent anywhere before the person opens it.
 
 ## Behaviour (all new)
-- The app list is filled by testing on two real phones. A task or chain with no passing app is not shown on Explore; its category view says no app is listed. An app that is not on the list is unlisted everywhere (strip, connect warning, no trading key).
+- The app list is filled by apps that pass the automated app tests. A task or chain with no passing app is not shown on Explore; its category view says no app is listed. An app that is not on the list is unlisted everywhere (strip, connect warning, no trading key).
 - Explore opens on the All chip; the filter is not stored; it also filters Recent, and a category opens with it.
 - "Clear" removes Recent at once, without a confirmation.
 - Connect is asked once per origin. "Change" lists only the accounts of that chain; choosing one returns to Connect.
 - Approve: "Change" opens the amount choice. "Done" is off until the field holds a number above zero; the token's own decimals limit it (not checked against a token list).
 - The "Neither Lumio nor Lensly can confirm the amounts" warning is for a program neither app reads (Jupiter today).
 - A recognised trading-key approval: listed site shows the warning sheet; unlisted site is refused. An unrecognised format is a generic sign request.
-- Before building: time the two scans of a Solana request on real phones.
+- After Solana signing is built: time the two scans of a Solana request on real phones. Until then, a request with more than one transaction is refused.
 - "Not in Lumio's list" hosts get the strip for the whole visit and the warning on connect.
 - A link from the opened site to an unlisted host is held behind the Leave sheet. Permission never carries across origins.
 - Sign requests are drawn from the bytes received, never from page text. Unreadable: say so first. Unsupported types are refused and never reach Lensly.
@@ -958,7 +958,7 @@ How the Air Gap Works / 2 min read / AirVault keeps your private keys on a phone
 ### Reading a Review on Lensly
 Reading a Review on Lensly / 1 min read / Before Lensly signs anything it shows you a review. The review lists what the payment will do, and you decide whether it matches what you meant. Lensly signs only when you hold the Hold to Sign button, and Reject ends the request without signing. / Read the address that will receive the money first. Lensly shows the full address, so compare it with the address you meant, not only its first and last characters. Lensly also tells you when an address is new to you, when it matches a saved name in your Address Book, and when it looks very much like an address you saved. / Then read the network and the amount. Check that the network is the one you intended, because the same address can exist on several networks, and that the amount and the fee are what you expect. / If anything in the review looks wrong, or you do not understand a line, reject the request. Nothing is signed, and you can start again from Lumio. When Lensly cannot read or understand a request, it refuses it, tells you why, and signs nothing.
 
-## Apps and Domains (62, all candidates until tested on two phones)
+## Apps and Domains (62, all candidates until they pass the automated app tests)
 | App | Category | Domain | Chain |
 |---|---|---|---|
 | Hyperliquid | Trade Perps | app.hyperliquid.xyz | Ethereum |
@@ -1117,7 +1117,7 @@ The released tags between the first and the last were not read line by line. No 
 Decision (2026-12-14):
 - Connected sites: They are listed and removed from a Connected Sites row in Settings, after Token Approvals.
 - Network switch: Lumio asks each time a site asks for another network it has. A network Lumio does not have is never added from a site.
-- Several Solana transactions: Signed one by one; the site gets nothing until all are signed. Built only after timing on real phones shows that two fit Solana's limit; otherwise a request with more than one is refused.
+- Several Solana transactions: Signed one by one; the site gets nothing until all are signed. Built before the timing on real phones; until that timing shows that two fit Solana's limit, a request with more than one is refused.
 ### Rules for These Sheets
 - Built from what Lumio receives, never from page text. Lumio runs the same request checks Lensly runs (lumio depends on shared/, which exposes the signer modules) and shows a refusal before any code is drawn. It changes nothing in shared/ or chains/*/signer.
 - Show to Lensly leads to the approved Show This to Lensly and scan pages. Refuse or Refuse All returns the standard "user rejected" error to the site and closes the sheet; Back does not open it again.
