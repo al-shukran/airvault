@@ -87,6 +87,19 @@ class AlgorandReplaceTest {
         assertNull(AlgorandPendingFrames.rreviewAlgo().baseUnits)
     }
 
+    /** #4208: a symbol does not identify an asset, so the review of its replacement names it by its ID, as the first send's review does (#4179). */
+    @Test
+    fun theReviewOfAnAssetReplacementShowsTheAssetId() {
+        val base = replacement()
+        val asset = AlgorandReplace.Replacement(base.recipient, base.amount, "USDC", 6, "10458941", base.fee, base.slot)
+        fun rows(review: Boolean, plan: AlgorandReplace.Replacement) =
+            AlgorandReplace.viewOf(listOf(send()), plan, "Algorand Mainnet", review, null, null, emptyList()).tokenRows.map { it.label to it.value }
+
+        assertEquals(listOf("Asset ID" to "10458941"), rows(true, asset))
+        assertEquals(emptyList(), rows(false, asset))
+        assertEquals(emptyList(), rows(true, base))
+    }
+
     /** The page never calls a send with a new lease, or with other rounds, the same lease. */
     @Test
     fun aReplacementOutsideTheSendsLeaseOrRoundsIsRefused() {

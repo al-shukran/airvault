@@ -1,5 +1,6 @@
 package app.lumio
 
+import app.lumio.ui.kit.spokenMintName
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import androidx.activity.compose.BackHandler
@@ -1053,7 +1054,7 @@ internal fun btcRows(plan: BtcSendPlan, fromName: String, fromPath: String): Lis
     add(SummaryRow("Network", btcNetworkName(plan.network)))
     val line = "$fromName, $fromPath"
     val address = groupAddress(plan.account.receiveAddress(0))
-    add(SummaryRow("From", line, detail = address, detailAddress = true, spoken = AnnotatedString("$line, $address")))
+    add(SummaryRow("From", line, detail = address, detailAddress = true, spoken = AnnotatedString("$line, ") + (spokenMintName(address) ?: AnnotatedString(address))))
 }
 
 /** The value of the review's Effective Rate row: the rate in tenths of a sat/vB, with one decimal, as "12.1 sat/vB". */

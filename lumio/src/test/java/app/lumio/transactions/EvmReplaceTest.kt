@@ -1,5 +1,8 @@
 package app.lumio.transactions
 
+import app.lensly.ui.components.groupAddress
+import app.lumio.tokens.Token
+import app.lumio.evm.PreparedSend
 import app.lumio.EvmAmountFee
 import app.lumio.data.tx.AttemptKind
 import app.lumio.evm.SendPreparation
@@ -54,6 +57,28 @@ class EvmReplaceTest {
             view.note,
         )
         assertEquals("Lensly shows this same address, amount and fee next.", EvmReplace.NEXT)
+    }
+
+    /** The review of a replacement names a custom token by its contract, as the first send's review does; a bundled token needs no row. */
+    @Test
+    fun theReviewOfAReplacementOfACustomTokenShowsItsContract() {
+        val token = Token(1L, "0x6982508145454ce325ddbe47a25d4ec3d2311933", "PEPE", "Pepe", 18)
+        val attempts = listOf(PendingSendFrames.send())
+        val base = EvmReplace.baseOf(attempts)
+        val send = ReplaceFrames.replacement().let {
+            PreparedSend(
+                it.chain, it.index, it.from, it.to, it.valueWei, it.nonce, it.gasLimit, it.maxFeePerGas, it.maxPriorityFeePerGas, it.balanceWei,
+                token = token, sendId = it.sendId,
+            )
+        }
+        fun viewOf(review: Boolean, bundled: List<Token>) =
+            EvmReplace.viewOf(base, send, PendingSendFrames.ethereum, false, review, null, null, emptyList(), bundled)
+
+        val rows = viewOf(review = true, bundled = emptyList()).tokenRows
+        assertEquals(listOf("Token", "Contract", "Base Units"), rows.map { it.label })
+        assertEquals(groupAddress(token.contract), rows[1].value)
+        assertTrue(viewOf(review = false, bundled = emptyList()).tokenRows.isEmpty())
+        assertTrue(viewOf(review = true, bundled = listOf(token)).tokenRows.isEmpty())
     }
 
     @Test

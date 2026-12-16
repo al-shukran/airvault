@@ -80,6 +80,29 @@ class ReplaceReviewTickTest {
         compose.onNodeWithText("1500000 base units").assertExists()
     }
 
+    @Test
+    fun theTokenRowsShowOnTheReview() {
+        compose.setContent {
+            ClearAirTheme {
+                ReplaceReviewPage(
+                    view = ReplaceFrames.rreviewEth().copy(tokenRows = listOf(SummaryRow("Asset ID", "10458941"))),
+                    heading = AnnotatedString("Replace Your Send"),
+                    warnings = emptyList(),
+                    confirms = emptyList(),
+                    canShow = true,
+                    onShow = {},
+                    onExplorer = {},
+                    backLabel = "",
+                    offline = null,
+                    onBack = {},
+                    onLock = {},
+                )
+            }
+        }
+        compose.onNodeWithText("Asset ID").assertExists()
+        compose.onNodeWithText("10458941").assertExists()
+    }
+
     private companion object {
         const val TICK = "I checked this."
     }
