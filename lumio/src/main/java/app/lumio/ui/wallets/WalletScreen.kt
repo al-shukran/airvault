@@ -390,7 +390,7 @@ private fun AccountValue(account: WalletAccount, topToken: String?, usd: Double?
     Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
         if (balance == null) {
             when (slot) {
-                BalanceSlot.Checking -> ShimmerText(text = "Checking…", style = ClearAirType.label, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                BalanceSlot.Checking -> ShimmerText(text = "Checking…", style = ClearAirType.label)
                 BalanceSlot.NotChecked -> Text(text = "Not checked", style = ClearAirType.label, color = LocalClearAirPalette.current.ink2)
                 else -> Unit
             }

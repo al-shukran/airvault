@@ -3,6 +3,7 @@ package app.lumio.ui.wallets
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -41,9 +42,9 @@ class WalletLoadingLiveRegionTest {
     }
 
     @Test
-    fun checkingLineOfAnAccountIsPoliteLiveRegion() {
-        showUnreadWallet()
-        compose.onNode(hasText("Checking…") and isPolite, useUnmergedTree = true).assertExists()
+    fun accountRowsDoNotRepeatTheAnnouncement() {
+        showUnreadWallet(accountCount = 3)
+        compose.onAllNodes(isPolite, useUnmergedTree = true).assertCountEquals(1)
     }
 
     @Test
@@ -72,22 +73,22 @@ class WalletLoadingLiveRegionTest {
         compose.onAllNodes(hasContentDescription("Checking…"))[0].assertExists()
     }
 
-    private fun showUnreadWallet() {
+    private fun showUnreadWallet(accountCount: Int = 1) {
         val ethereum = Networks.evm(1L)
         compose.setContent {
             ClearAirTheme {
                 WalletScreen(
                     mode = NetworkMode.MAINNET,
-                    accounts = listOf(
+                    accounts = List(accountCount) { index ->
                         WalletAccount(
                             walletId = "wallet-demo",
-                            id = AccountId.of(ethereum, "0x" + "%040x".format(1)),
-                            index = 0,
+                            id = AccountId.of(ethereum, "0x" + "%040x".format(index + 1)),
+                            index = index,
                             networkName = "Ethereum",
                             coin = AccountCoin("ETH", "Ethereum", NetworkId(ethereum, false)),
                             balance = null,
-                        ),
-                    ),
+                        )
+                    },
                     tokenCounts = emptyMap(),
                     totalUsd = null,
                     usdOf = { null },
