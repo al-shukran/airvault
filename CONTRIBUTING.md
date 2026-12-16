@@ -39,7 +39,7 @@ python3 scripts/changelog_fragments.py --check --base origin/master
 python3 scripts/changelog_fragments.py --self-test
 ```
 
-The first command validates every name and paragraph and fails a pull request that changes product code with no fragment added. A production-code change with no user-visible effect carries exactly `No user-facing change.`, which the check accepts and the release build leaves out. CI runs the same check through `.github/workflows/changelog.yml`.
+The first command validates every name and paragraph, and exits with an error when the change edits product code and adds no fragment. A production-code change with no user-visible effect carries exactly `No user-facing change.`, which the check accepts and the release build leaves out. CI runs the same check in the `Changelog fragments reminder` step of `.github/workflows/ci.yml`. The step runs only on a master push: it prints a warning and never fails the build. It does not run on a pull request, so run the command locally before you push.
 
 ### Writing the entry
 
