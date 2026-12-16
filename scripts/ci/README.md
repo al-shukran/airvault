@@ -268,17 +268,17 @@ minutes, mostly the OWASP scan. `NVD_API_KEY` is optional: without it the NVD AP
 
 ## CodeQL — `/run-codeql`
 
-`/run-codeql` as the whole text of a pull request comment runs a full CodeQL analysis of the pull request head with all four
-languages (`actions`, `javascript-typescript`, `python`, `java-kotlin`), one at a time in that order on one runner, and reports as
-the check `codeql / on demand`. The first language whose scan breaks stops the run. `java-kotlin` is the long one because it
-compiles `:app` and `:tools:registry-pack` first.
+`/run-codeql` as the whole text of a pull request comment runs a full CodeQL analysis of the pull request head with its three
+languages (`actions`, `javascript-typescript`, `python`), one at a time in that order on one runner, and reports as
+the check `codeql / on demand`. The first language whose scan breaks stops the run. `java-kotlin` is not in the run: CodeQL rejects
+the Kotlin version in use, and `codeql-kotlin.yml` retries that scan on its own schedule (#4161).
 
 It is a separate workflow (`codeql-command.yml` → `codeql.yml`), not a command in `comment-run.yml`: the comment must be exactly
 `/run-codeql`, and the gate denies anyone without repository write access. The command only works once the workflow exists on the
 default branch, because GitHub reads `issue_comment` workflows from the default branch and not from the pull request the comment
 is on. It is not a required check and does not block a merge, and it never runs on `pull_request`.
 
-`codeql.yml` also runs the same four languages on a daily schedule (04:23 UTC) and on every master push, and writes the result into one open issue labelled
+`codeql.yml` also runs the same three languages on a daily schedule (04:23 UTC) and on every master push, and writes the result into one open issue labelled
 `codeql`, rather than into the pull request path. No local wrapper exists for it: the CodeQL CLI is not installed locally, so
 `run-extended.sh` has no `codeql` kind.
 
