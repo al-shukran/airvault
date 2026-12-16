@@ -1,6 +1,8 @@
 package app.lumio.ui.market
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -213,23 +215,24 @@ private fun Warnings(warnings: List<String>) {
     }
 }
 
-/** One named value with the hairline under it, read together. At large text the value takes its own line. */
+/** One named value with the hairline under it, read together. At large text the value goes under the name when the two do not fit on one line. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Fact(name: String, value: String, mono: Boolean = false, icon: AssetIconSpec? = null) {
     val palette = LocalClearAirPalette.current
     val large = LocalDensity.current.fontScale >= LARGE_TEXT
     val style = if (mono) ClearAirType.rowValue else ClearAirType.rowTitle
     val shown: @Composable (Modifier) -> Unit = { modifier ->
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, if (large) Alignment.Start else Alignment.End), modifier = modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End), modifier = modifier) {
             icon?.let { AssetIcon(spec = it, size = 22.dp) }
-            Text(text = value, style = style, color = palette.ink, textAlign = if (large) TextAlign.Start else TextAlign.End)
+            Text(text = value, style = style, color = palette.ink, textAlign = TextAlign.End)
         }
     }
     val merged = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.padding(vertical = 11.dp)
     if (large) {
-        Column(modifier = merged) {
-            Text(text = name, style = ClearAirType.small, color = palette.ink2)
-            shown(Modifier)
+        FlowRow(modifier = merged, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(text = name, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.align(Alignment.CenterVertically))
+            shown(Modifier.weight(1f).align(Alignment.CenterVertically))
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = merged) {

@@ -25,6 +25,8 @@ import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.ui.kit.saysWhole
+import app.lumio.ui.kit.breakableHost
 import app.lumio.market.MarketApp
 import app.lumio.market.positions.DetailLine
 import app.lumio.market.positions.PositionFigures
@@ -90,7 +92,7 @@ fun PositionDetailScreen(
         is PositionState.NetworkOff -> Note(switchedOff(state.networks))
         null -> Unit
     }
-    if (noteAtEnd()) FooterNote(app)
+    if (noteAtEnd()) FooterNote(app, atEnd = true)
 }
 
 /** The footer of Position Details: where changes and signing happen, and "Open {app}". At a large font the note is at the end of the body instead. */
@@ -122,14 +124,19 @@ internal fun AppHead(app: MarketApp, detail: String) {
 @Composable
 private fun noteAtEnd(): Boolean = LocalDensity.current.fontScale >= STACK_FONT_SCALE
 
+/** Centred over the button, or [atEnd] of the body: at the start of the line, after a gap. */
 @Composable
-private fun FooterNote(app: MarketApp) {
+private fun FooterNote(app: MarketApp, atEnd: Boolean = false) {
+    val note = "Changes happen on ${app.domain}. Signing happens on Lensly."
     Text(
-        text = "Changes happen on ${app.domain}. Signing happens on Lensly.",
+        text = note.breakableHost(),
         style = ROW_DESCRIPTION,
         color = LocalClearAirPalette.current.ink2,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.fillMaxWidth().padding(start = ClearAirSpacing.gutter, end = ClearAirSpacing.gutter, bottom = 9.dp),
+        textAlign = if (atEnd) TextAlign.Start else TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = ClearAirSpacing.gutter, top = if (atEnd) 12.dp else 0.dp, end = ClearAirSpacing.gutter, bottom = 9.dp)
+            .saysWhole(note),
     )
 }
 

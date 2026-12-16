@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -53,6 +54,7 @@ fun ReplyScanCard(
     modifier: Modifier = Modifier,
     onStartAgain: (() -> Unit)? = null,
     frameSource: FrameSource? = null,
+    compact: Boolean = false,
 ) {
     val camera = rememberCameraAccess(frameSource)
     val context = LocalContext.current
@@ -64,8 +66,9 @@ fun ReplyScanCard(
         CameraDeniedNote(onOpenSettings = { context.openAppSettings() }, modifier = modifier.fillMaxWidth().height(CARD_HEIGHT))
         return
     }
-    Column(modifier = modifier.fillMaxWidth()) {
-        CameraCard(reading = reading, onText = onText, granted = camera.granted, frameSource = frameSource)
+    Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        val size = if (compact) Modifier.size(COMPACT_WIDTH, COMPACT_HEIGHT) else Modifier.fillMaxWidth().height(CARD_HEIGHT)
+        CameraCard(reading = reading, onText = onText, granted = camera.granted, frameSource = frameSource, size = size)
         onStartAgain?.let {
             Spacer(Modifier.height(12.dp))
             NotPartOfRequest(onStartAgain = it)
@@ -75,13 +78,11 @@ fun ReplyScanCard(
 
 /** The dark card with the live camera, the brackets, the words that say how many parts are read, and the part bar. */
 @Composable
-private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted: Boolean, frameSource: FrameSource?) {
+private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted: Boolean, frameSource: FrameSource?, size: Modifier) {
     val palette = LocalClearAirPalette.current
     var unreadable by remember { mutableStateOf(false) }
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(CARD_HEIGHT)
+        modifier = size
             .clip(RoundedCornerShape(CARD_CORNER))
             .drawBehind { drawCameraBackdrop() },
     ) {
@@ -117,6 +118,10 @@ private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted
 }
 
 private val CARD_HEIGHT = 316.dp
+
+/** The card of a compact scan page, a site's reply at a large font, so that the words under it show without a scroll (#3889). */
+private val COMPACT_WIDTH = 196.dp
+private val COMPACT_HEIGHT = 166.dp
 private val CARD_CORNER = 26.dp
 private const val CAPTION_ALPHA = 0.85f
 private const val TRACK_ALPHA = 0.22f
