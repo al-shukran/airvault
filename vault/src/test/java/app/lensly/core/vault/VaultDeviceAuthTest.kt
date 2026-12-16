@@ -117,16 +117,19 @@ class VaultDeviceAuthTest {
     }
 
     @Test
-    fun aProcessThatEndsUnderTheLastPromptErasesAtTheNextCheck() {
+    fun aProcessThatEndsUnderTheLastPromptGetsOneMoreCheckAndNoMore() {
         // An Error passes every handler, as the end of the process does.
         val layout = VaultLayout(File(tmp.root, "killed"))
         lastTryVault("killed")
         val dying = Vault(layout, keys, clock, KDF, authorize = { throw ProcessEnded() })
         keys.hardwareAuthRequired = true
 
-        assertFailsWith<ProcessEnded> { runBlocking { dying.verify(WRONG.toCharArray()) } }
+        repeat(2) {
+            assertFailsWith<ProcessEnded> { runBlocking { dying.verify(WRONG.toCharArray()) } }
+            assertTrue(dying.exists())
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        }
         keys.hardwareAuthRequired = false
-        clock.advance(FailureDelay.MAX_CAP_MS + 1)
         assertEquals(UnlockResult.Erased, runBlocking { Vault(layout, keys, clock, KDF).unlock(APP.toCharArray()) })
     }
 

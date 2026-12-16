@@ -62,10 +62,11 @@ import app.airvault.core.islands.Islands
  *     try is counted, this process keeps the erase owed in memory, and a new process gives that one verdict; its count puts the state
  *     above the erase count, so at most one verdict follows the last allowed try. Two faults in a row on right last tries (a reset that
  *     is not saved, or a crash) can erase the vault on the right password: an accepted cost, as in item 15.
- * 19. Cancel the device-authentication prompt, or end the process under it, on the last allowed try of a check that never promotes.
- *     A wrong password shows the same prompt as a Duress Password there, so both reach this step. The erase is saved as owed before the
- *     prompt and runs when the step does not finish. The App Password is not told from a Duress Password until the step ends, so a
- *     cancelled prompt on the last try erases the vault for the App Password too: an accepted cost of hiding the Duress Password.
+ * 19. Cancel the device-authentication prompt on the last allowed try of a check that never promotes. A wrong password shows the
+ *     same prompt as a Duress Password there, and the vault is erased when the step does not finish. The App Password is not told from
+ *     a Duress Password until the step ends, so a cancelled prompt on the last try erases the vault for the App Password too: an
+ *     accepted cost of hiding the Duress Password. A process ended under the prompt runs no code, so item 18 holds: the count stays at
+ *     the erase count, one more verdict follows, and the ended try gave none.
  */
 
 /**

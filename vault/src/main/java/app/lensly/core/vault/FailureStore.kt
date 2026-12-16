@@ -184,12 +184,10 @@ internal class FailureStore(
      * already, the tamper count of a state that does not verify included, is left as it is. A save that fails is not held in memory: the
      * vault keeps the erase owed itself, and runs the erase whatever this throws (see [Vault.eraseLocked]).
      */
-    fun recordEraseOwed(clock: Clock): FailureState {
+    fun recordEraseOwed(clock: Clock) {
         val state = load(clock)
-        if (FailureDelay.eraseOwed(state)) return state
-        val owed = state.copy(seq = state.seq + 1, failures = state.wipeAfter + 1)
-        // A save that fails still moves the sequence number on, so no later save writes under the key this one may have made.
-        return trySave(owed, clock) ?: owed
+        if (FailureDelay.eraseOwed(state)) return
+        trySave(state.copy(seq = state.seq + 1, failures = state.wipeAfter + 1), clock)
     }
 
     /**

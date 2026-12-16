@@ -1195,11 +1195,9 @@ class Vault constructor(
      * Runs [block], which obtains the hardware key and uses it. When the Keystore refuses for want of a device authentication, the
      * owner is asked once, and [block] runs again. The password is not asked for again, so the retry is cheap. A cancel rethrows.
      */
-    private suspend inline fun <T> withHardwareAuth(beforePrompt: () -> Unit = {}, block: () -> T): T = try {
+    private suspend inline fun <T> withHardwareAuth(block: () -> T): T = try {
         block()
-    } catch (e: VaultAuthRequiredException) {
-        beforePrompt()
-        if (!authorize()) throw e
+    } catch (e: VaultAuthRequiredException) {        if (!authorize()) throw e
         block()
     }
 
@@ -1391,12 +1389,11 @@ class Vault constructor(
             // threat 15). The decoy's password clears the count after its promotion is committed, not here (see [promoteLocked]).
             // A hardware key that is gone for good, or a slot that holds no vault key and role, cannot be repaired: the vault is erased.
             // The last allowed try of a check that never promotes: a wrong or Duress Password must erase even when this step is cut
-            // short. No password is known to be the App Password before the step ends, so every password is treated alike. The erase
-            // is saved as owed before the prompt is shown, so a process that ends under the prompt erases at its next check.
+            // short. No password is known to be the App Password before the step ends, so every password is treated alike. A process
+            // that ends under the prompt leaves the count at the erase count, which gets one more verdict (FailureDelay threat 19).
             val lastTry = !promote && FailureDelay.erases(counted)
-            var saved = counted
             val unwrapped = try {
-                withHardwareAuth(beforePrompt = { if (lastTry) saved = store.recordEraseOwed(clock) }) {
+                withHardwareAuth {
                     val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
                     val wrapped = opened.singleOrNull()?.second ?: ByteArray(WRAPPED_KEY_BYTES).also { random.nextBytes(it) }
                     unwrapOpened(key, wrapped, contents.format)
@@ -1415,7 +1412,7 @@ class Vault constructor(
                 Arrays.fill(vaultKey, 0)
                 return wrongTry(counted)
             }
-            val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(saved, clock)
+            val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(counted, clock)
             handedKey = softKey
             return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, success))
         } catch (e: VaultKeyInvalidatedException) {
