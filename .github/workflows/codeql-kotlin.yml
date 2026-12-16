@@ -1,0 +1,66 @@
+name: codeql-kotlin
+
+# Retries the java-kotlin CodeQL scan, which codeql.yml leaves out until CodeQL accepts the Kotlin version in use (#4102).
+# It runs every third day and on demand. It writes no result anywhere: a red run means CodeQL still rejects the Kotlin
+# version, and the daily scan in codeql.yml stays green. When a run passes, java-kotlin returns to the codeql.yml matrix
+# and this workflow is removed (#4161).
+on:
+  schedule:
+    - cron: "41 5 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: analyze java-kotlin
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21.0.13+9'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Initialize CodeQL (compiled)
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: java-kotlin
+          build-mode: manual
+
+      # --no-build-cache is mandatory. With the build cache, compileDebugKotlin is served from cache, kotlinc never runs,
+      # and CodeQL extracts nothing. A stalled attempt is stopped after 12 minutes and the build runs once more; a build
+      # that fails by itself is not retried.
+      - name: Build the Kotlin and Java sources
+        shell: bash
+        run: |
+          for attempt in 1 2; do
+            status=0
+            timeout -k 60 12m ./gradlew --no-daemon :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
+            if [ "$status" -eq 0 ]; then exit 0; fi
+            if [ "$status" -ne 124 ]; then exit "$status"; fi
+            echo "::warning::build attempt $attempt stalled for 12 minutes and was stopped"
+          done
+          exit 124
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:java-kotlin
+          output: ${{ runner.temp }}/results
+          upload-database: false
