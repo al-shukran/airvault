@@ -258,8 +258,9 @@ class WalletPadTest {
     fun trimKeepsAFullStepWhenALiveWalletIsLeftOnTheFreeList() {
         create()
         val real = unlock()
-        val wallet = List(WALLET_SLOT_STEP + 1) { real.createWallet() }.first()
-        // Seventeen wallets need the second step, and one of them is listed as free.
+        val wallet = real.createWallet()
+        // Wallets until the store takes its second step, so one folder more than a step holds is in use.
+        while (folderCount() == WALLET_SLOT_STEP) real.createWallet()
         real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
         val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
         pad.write(pad.freeSlots() + wallet)
