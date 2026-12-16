@@ -1,5 +1,6 @@
 package app.lensly.ui.camera
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import app.lensly.ui.components.focusRing
 import app.lensly.ui.theme.fullLine
@@ -117,6 +118,8 @@ private const val SHUTTER_FLASH_MS = 220
 
 /** The gallery thumbnail on the practice pad, where it does nothing: it is drawn faded. */
 private const val GALLERY_DISABLED_ALPHA = 0.38f
+
+private val FLASH_SIZE = 44.dp
 
 /** How far one Zoom in or Zoom out action moves the zoom, as a pinch does by its span. */
 private const val ZOOM_STEP = 1.5f
@@ -469,6 +472,7 @@ fun ViewfinderOverlay(
     onControlPlaced: (EntryRegion, LayoutCoordinates) -> Unit = { _, _ -> },
     viewfinderModifier: Modifier = Modifier,
     galleryEnabled: Boolean = true,
+    keepFlashHeight: Boolean = false,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
         ViewfinderTopBar(
@@ -480,6 +484,7 @@ fun ViewfinderOverlay(
             videoAvailable = videoAvailable,
             recording = recording,
             elapsedMs = elapsedMs,
+            keepFlashHeight = keepFlashHeight,
         )
         if (showCaptureFailure) {
             CaptureFailedBanner(message = captureFailureText)
@@ -605,6 +610,7 @@ private fun ViewfinderTopBar(
     videoAvailable: Boolean,
     recording: Boolean,
     elapsedMs: Long,
+    keepFlashHeight: Boolean,
 ) {
     // Under LenslyClearTheme the bar sits on the page's gutter, which the screen around it sets, so it adds none.
     val clear = LocalLenslyClearPalette.current != null
@@ -623,7 +629,7 @@ private fun ViewfinderTopBar(
         }
         if (flashAvailable) {
             RoundControl(
-                size = 44.dp,
+                size = FLASH_SIZE,
                 contentDescription = if (flashOn) "Flash on" else "Flash off",
                 onClick = onToggleFlash,
             ) {
@@ -634,6 +640,9 @@ private fun ViewfinderTopBar(
                     modifier = Modifier.size(22.dp),
                 )
             }
+        } else if (keepFlashHeight) {
+            // The practice pad shows no flash control, and the bar keeps its height so that nothing else moves.
+            Spacer(modifier = Modifier.height(FLASH_SIZE))
         }
     }
 }

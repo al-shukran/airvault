@@ -1,12 +1,15 @@
 package app.lumio.ui.wallets
 
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.airvault.core.model.AccountId
+import app.lumio.data.WallClock
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.net.Networks
 import app.lumio.network.NetworkMode
@@ -102,6 +105,15 @@ class RefreshBalancesActionTest {
         }
 
         assertRefreshBalancesRunsTheRefresh()
+    }
+
+    @Test
+    fun theFreshnessLineIsAnnouncedWhileARefreshRuns() {
+        compose.setContent {
+            ClearAirTheme { FreshnessLine(refreshing = true, updatedAtMs = null, clock = WallClock) }
+        }
+
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)).assertExists()
     }
 
     private fun walletAccount(): WalletAccount = WalletAccount(

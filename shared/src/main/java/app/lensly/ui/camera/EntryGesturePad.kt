@@ -83,6 +83,7 @@ fun EntryGesturePad(
     ) {
         ViewfinderOverlay(
             flashAvailable = false,
+            keepFlashHeight = true,
             flashOn = false,
             onToggleFlash = {},
             showCaptureFailure = false,

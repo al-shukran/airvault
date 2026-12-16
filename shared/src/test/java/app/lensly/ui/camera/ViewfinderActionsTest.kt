@@ -2,6 +2,9 @@ package app.lensly.ui.camera
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.CoverTheme
+import app.lensly.ui.theme.LenslyClearTheme
 import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -96,6 +100,39 @@ class ViewfinderActionsTest {
         showPad(EntryGesture.THUMBNAIL_HOLD_SWIPE)
 
         compose.onNodeWithContentDescription("Open gallery").assertIsEnabled()
+    }
+
+    @Test
+    fun removingTheFlashFromThePadMovesNothingElse() {
+        var pad by mutableStateOf(false)
+        compose.setContent {
+            LenslyClearTheme {
+                if (pad) {
+                    EntryGesturePad(gesture = EntryGesture.entries.first(), onPerformed = {})
+                } else {
+                    ViewfinderOverlay(
+                        flashAvailable = true,
+                        flashOn = false,
+                        onToggleFlash = {},
+                        showCaptureFailure = false,
+                        onOpenGallery = {},
+                        onShutter = {},
+                        onFlip = {},
+                        mode = CameraMode.PHOTO,
+                        onModeChange = {},
+                        onViewfinderBounds = {},
+                        onControlPlaced = { _, _ -> },
+                    )
+                }
+            }
+        }
+        fun bounds() = compose.onNodeWithText("Photo").fetchSemanticsNode().boundsInRoot
+        val camera = bounds()
+
+        pad = true
+        compose.waitForIdle()
+
+        assertEquals(camera, bounds())
     }
 
     @Test
