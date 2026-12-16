@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -138,7 +139,7 @@ internal fun SolanaSignSheet(host: String, account: String, sheet: SolanaSheet, 
 private fun SheetHead(title: String, drawn: String, mark: (@Composable () -> Unit)?) {
     val palette = LocalClearAirPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 12.dp)) {
-        ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+        ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.clearAndSetSemantics {}) }
         Spacer(Modifier.width(12.dp))
         Text(text = drawn, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(title))
     }
@@ -148,7 +149,7 @@ private fun SheetHead(title: String, drawn: String, mark: (@Composable () -> Uni
 private fun Warning(text: String) {
     val palette = LocalClearAirPalette.current
     Row(modifier = Modifier.padding(bottom = 2.dp)) {
-        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).clearAndSetSemantics {}, textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
         Text(text = text, style = ClearAirType.label, color = palette.sparkText)
     }

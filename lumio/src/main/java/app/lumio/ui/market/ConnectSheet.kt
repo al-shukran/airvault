@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -124,7 +125,7 @@ private fun ConnectContent(
             if (!listed && large) UnlistedWarning()
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)) {
                 ClearAirDisc {
-                    if (listed && mark != null) mark() else Text(text = if (listed) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink)
+                    if (listed && mark != null) mark() else Text(text = if (listed) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.clearAndSetSemantics {})
                 }
                 Spacer(Modifier.width(12.dp))
                 val question = "Connect to $host?"
@@ -180,7 +181,7 @@ private fun ConnectContent(
 private fun UnlistedWarning() {
     val palette = LocalClearAirPalette.current
     Row(modifier = Modifier.padding(top = 4.dp, bottom = 12.dp).testTag(CONNECT_WARNING_TAG)) {
-        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).clearAndSetSemantics {}, textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
         Text(
             text = "Lumio does not know this site. A look-alike address can ask you to sign away your funds. Check it letter by letter.",
