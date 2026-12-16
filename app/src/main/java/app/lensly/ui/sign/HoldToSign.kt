@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -31,6 +32,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -79,6 +85,9 @@ const val HOLD_TO_SIGN_MILLIS = 1_200
 /** How fast the bar runs back when the hold is let go early. */
 private const val RELEASE_MILLIS = 150
 
+/** The keys that hold the control down, as a hardware keyboard or a D-pad sends them. */
+private val HOLD_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+
 /** The window flags that say another window covers this one, as a tapjacking overlay does. */
 private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED
 
@@ -103,6 +112,10 @@ private const val OBSCURED_WINDOW_FLAGS = MotionEvent.FLAG_WINDOW_IS_OBSCURED or
  * taking its focus (another app's picture-in-picture window, a bubble or a floating window can do that) is not seen by the
  * long-press action (#3089).
  *
+ * A hardware keyboard or a D-pad reaches the control by focus. Enter, the NumPad Enter, Space or the D-pad centre key held down
+ * fills the bar as a touch hold does: the first key down starts it, a repeat of a held key starts none, and letting go before the
+ * bar is full cancels it. A focus loss or a pause ends a key hold too. The click action stays empty (#4103).
+ *
  * Under LenslyClearTheme it takes the 2026-12-11 Lensly look: a capsule at least 52 dp high in the primary colour (the raised fill with
  * secondary text while disabled), and the bar fills in amber with the label dark over it. Its timing is unchanged, and it has no press scale.
  */
@@ -124,10 +137,13 @@ internal fun HoldToSignButton(
     // The hold started by the long-press action, which has no finger to lift, and the hold started by a finger.
     var assistiveHold by remember { mutableStateOf<Job?>(null) }
     var touchHold by remember { mutableStateOf<Job?>(null) }
+    // The hold started by a hardware key, which ends on the key up.
+    var keyHold by remember { mutableStateOf<Job?>(null) }
     // A hold that is cut off by the control becoming disabled leaves no bar behind.
     LaunchedEffect(enabled) {
         if (!enabled) {
             assistiveHold?.cancel()
+            keyHold?.cancel()
             fill.snapTo(0f)
         }
     }
@@ -140,18 +156,21 @@ internal fun HoldToSignButton(
             if (!focused) {
                 assistiveHold?.cancel()
                 touchHold?.cancel()
+                keyHold?.cancel()
                 scope.launch { fill.snapTo(0f) }
             }
         }
         view.viewTreeObserver.addOnWindowFocusChangeListener(onFocusChange)
         onDispose { view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(onFocusChange) }
     }
-    // Another app's activity over Lensly pauses it. A pause ends a long-press hold and leaves no bar behind.
+    // Another app's activity over Lensly pauses it. A pause ends a long-press hold or a key hold, and leaves no bar behind. A key up
+    // may go to that activity, so a key hold cannot wait for it.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && assistiveHold?.isActive == true) {
+            if (event == Lifecycle.Event.ON_PAUSE && (assistiveHold?.isActive == true || keyHold?.isActive == true)) {
                 assistiveHold?.cancel()
+                keyHold?.cancel()
                 scope.launch { fill.snapTo(0f) }
             }
         }
@@ -171,7 +190,8 @@ internal fun HoldToSignButton(
                     else -> clear.raised
                 },
             )
-            .semantics {
+            // The label is the one text under this node, so merging the children names the control with it, once.
+            .semantics(mergeDescendants = true) {
                 role = Role.Button
                 if (enabled) {
                     onLongClick {
@@ -194,6 +214,33 @@ internal fun HoldToSignButton(
                     disabled()
                 }
             }
+            .onKeyEvent { event ->
+                if (event.key !in HOLD_KEYS) return@onKeyEvent false
+                when (event.type) {
+                    KeyEventType.KeyDown -> {
+                        // Only the first key down starts a hold: a held key repeats, and a repeat starts none.
+                        if (event.nativeKeyEvent.repeatCount == 0 && keyHold?.isActive != true && currentEnabled && windowInfo.isWindowFocused) {
+                            tick.tap()
+                            keyHold = scope.launch {
+                                fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
+                                if (!currentEnabled || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@launch
+                                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                                currentOnSign()
+                            }
+                        }
+                        true
+                    }
+                    KeyEventType.KeyUp -> {
+                        // Letting go ends a hold that is not full, and runs the bar back, as lifting a finger does.
+                        keyHold?.cancel()
+                        keyHold = null
+                        scope.launch { fill.animateTo(0f, tween(RELEASE_MILLIS)) }
+                        true
+                    }
+                    else -> false
+                }
+            }
+            .focusable(enabled = enabled)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
                 // The pointer waits are their own restricted scopes, so the animation runs outside them, as a child job.

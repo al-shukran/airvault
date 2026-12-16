@@ -4,20 +4,29 @@ import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
+import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -511,6 +520,107 @@ class HoldToSignTest {
     }
 
     @Test
+    fun theControlIsOneNodeNamedByItsLabel() {
+        showControl(enabled = true)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertTextEquals(HOLD_TO_SIGN)
+    }
+
+    @Test
+    fun theBothLabelNamesTheControlThatSignsASendAndItsCancel() {
+        signed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme { HoldToSignButton(enabled = true, onSign = { signed++ }, label = HOLD_TO_SIGN_BOTH) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertTextEquals(HOLD_TO_SIGN_BOTH)
+    }
+
+    @Test
+    fun theClearLookNamesTheControlOnceByItsLabel() {
+        signed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LenslyClearTheme { HoldToSignButton(enabled = true, onSign = { signed++ }) }
+        }
+        compose.waitForIdle()
+        // The clear look draws the label a second time over the fill; that copy must not add a second name.
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).assertTextEquals(HOLD_TO_SIGN)
+    }
+
+    @Test
+    fun aHardwareKeyTapSignsNothingAndAFullKeyHoldSignsOnce() {
+        showControl(enabled = true)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyUp(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a key let go before the fill is full signs nothing")
+
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+        assertEquals(1, signed, "a key held for the full time signs")
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyUp(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(1, signed, "one key hold signs once")
+    }
+
+    @Test
+    fun eachOtherHoldKeySignsOnceAfterTheFullTime() {
+        showControl(enabled = true)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+        listOf(Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter).forEachIndexed { index, key ->
+            compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(key) }
+            compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS + 100L)
+            compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyUp(key) }
+            compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+            assertEquals(index + 1, signed, "each hold key signs once after the full time, in turn")
+        }
+    }
+
+    @Test
+    fun losingWindowFocusDuringAKeyHoldSignsNothing() {
+        showControl(enabled = true)
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        windowFocus(focused = false)
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a key hold ends when Lensly's window loses focus")
+    }
+
+    @Test
+    fun aPauseDuringAKeyHoldCancelsItAndSignsNothingEvenWhenResumed() {
+        val owner = TestLifecycleOwner()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                LumenTheme { HoldToSignButton(enabled = true, onSign = { signed++ }) }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).requestFocus()
+        compose.onNodeWithTag(HOLD_TO_SIGN_TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS - 300L)
+        assertTrue(fillWidth() > 0, "the key hold fills before the pause, so the pause is not vacuous")
+        // Another activity covers Lensly and takes the key up: Lensly pauses and resumes in one step, before the fill is full.
+        compose.runOnUiThread {
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+        }
+        compose.mainClock.advanceTimeBy(HOLD_TO_SIGN_MILLIS * 2L)
+        assertEquals(0, signed, "a pause ends the key hold, so resuming does not sign it")
+    }
+
+    @Test
     fun aDisabledControlHasNoAction() {
         showControl(enabled = false)
 
@@ -558,4 +668,10 @@ class HoldToSignTest {
 
         assertEquals(0, signed)
     }
+}
+
+/** A lifecycle owner the test moves itself, so a pause reaches the control while its composition stays up. */
+private class TestLifecycleOwner : LifecycleOwner {
+    val registry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = registry
 }
