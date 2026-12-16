@@ -252,9 +252,6 @@ private fun Stat(label: String, value: String) {
     }
 }
 
-/** The entry status is a polite live region, so a screen reader hears what the entry needs next and when Done is enabled (#4118). */
-private val LIVE_STATUS_MODIFIER = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-
 /** What the entry needs next: how many more symbols reach DONE, or that it is full strength. */
 @Composable
 private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) {
@@ -263,15 +260,16 @@ private fun EntryStatus(status: EntropyStatus, minimumCount: Int, unit: String) 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(LenslySpacing.xs),
     ) {
-        when (status) {
-            EntropyStatus.BelowMinimum -> FlowEyebrow("At least $minimumCount $unit", modifier = LIVE_STATUS_MODIFIER)
-            EntropyStatus.MinimumReached ->
-                FlowEyebrow("Minimum reached · keep going for $FULL_STRENGTH_BITS bits", modifier = LIVE_STATUS_MODIFIER)
-            EntropyStatus.FullStrength -> {
-                FullStrengthChip()
-                FlowEyebrow("You may continue or tap done", modifier = LIVE_STATUS_MODIFIER)
-            }
-        }
+        if (status == EntropyStatus.FullStrength) FullStrengthChip()
+        // One node for every status: a screen reader is told of a change to a live region, so the node stays and its text changes (#4118).
+        FlowEyebrow(
+            when (status) {
+                EntropyStatus.BelowMinimum -> "At least $minimumCount $unit"
+                EntropyStatus.MinimumReached -> "Minimum reached · keep going for $FULL_STRENGTH_BITS bits"
+                EntropyStatus.FullStrength -> "You may continue or tap done"
+            },
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
