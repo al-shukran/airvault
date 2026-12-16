@@ -200,7 +200,7 @@ jobs:
         run: |
           for attempt in 1 2; do
             status=0
-            timeout -k 60 12m ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
+            timeout -k 60 12m ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process --stacktrace :app:compileDebugKotlin :app:compileDebugJavaWithJavac :tools:registry-pack:compileKotlin --no-build-cache || status=$?
             if [ "$status" -eq 0 ]; then exit 0; fi
             if [ "$status" -ne 124 ]; then exit "$status"; fi
             echo "::warning::build attempt $attempt stalled for 12 minutes and was stopped"
