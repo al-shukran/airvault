@@ -2801,6 +2801,7 @@ private fun resealTwin(source: File, realPhotoKey: ByteArray, publicKey: ByteArr
     } finally {
         // Nothing is left after the rename; a copy that threw anything else must not leave its temp file, which shows a Duress Password.
         temp?.delete()
+        target.parentFile?.setLastModified(0L)
     }
 }
 
@@ -2846,6 +2847,7 @@ private fun writeRandomTwin(source: File, target: File) {
         // The twin is left as it was.
     } finally {
         temp?.delete()
+        target.parentFile?.setLastModified(0L)
     }
 }
 
@@ -2856,9 +2858,14 @@ private fun writeRandomTwin(source: File, target: File) {
  */
 internal fun repairPhotoFolders(layout: VaultLayout) {
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
-    folders.withIndex().forEachThenRethrow { (side, files) ->
-        val others = folders[1 - side].map { it.name }.toSet()
-        files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+    try {
+        folders.withIndex().forEachThenRethrow { (side, files) ->
+            val others = folders[1 - side].map { it.name }.toSet()
+            files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+        }
+    } finally {
+        // A kill between a write and the clearing of its folder's time leaves that time, so it is cleared here too.
+        (0..1).forEach { layout.photoDir(it).setLastModified(0L) }
     }
 }
 
@@ -2884,5 +2891,6 @@ internal fun shredPhotoFile(file: File, overwrite: (File) -> Unit = ::overwriteF
         overwrite(file)
     } finally {
         file.deleteRecursively()
+        file.parentFile?.setLastModified(0L)
     }
 }

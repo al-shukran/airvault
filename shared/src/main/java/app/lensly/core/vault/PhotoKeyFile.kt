@@ -28,7 +28,11 @@ object PhotoKeyFile {
     fun write(layout: VaultLayout, side: Int, publicKey: ByteArray, keys: KeystoreBackend) {
         require(publicKey.size == MediaEnvelope.KEY_BYTES) { "A public key is ${MediaEnvelope.KEY_BYTES} bytes." }
         val key = synchronized(lock) { keystoreCall { keys.photoKeyFileTagKey() ?: keys.createPhotoKeyFileTagKey() } }
-        writeAtomically(layout.photoKeyFile(side), publicKey + tag(key, side, publicKey))
+        val file = layout.photoKeyFile(side)
+        writeAtomically(file, publicKey + tag(key, side, publicKey))
+        // A later write of one side's file, as a Duress Password makes, would show in its time and in its folder's time.
+        file.setLastModified(0L)
+        file.parentFile?.setLastModified(0L)
     }
 
     /**
