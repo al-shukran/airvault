@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.DetailTopBar
 import app.lensly.ui.theme.ClearAirSpacing
@@ -42,7 +45,7 @@ internal fun WalletLoadingScreen(onBack: () -> Unit, modifier: Modifier = Modifi
 internal fun WalletLoadingContent() {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md)) {
         ClearAirEyebrow(text = "Total")
-        ShimmerText(text = "Checking…", style = ClearAirType.rowTitle)
+        ShimmerText(text = "Checking…", style = ClearAirType.rowTitle, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
 }
 
