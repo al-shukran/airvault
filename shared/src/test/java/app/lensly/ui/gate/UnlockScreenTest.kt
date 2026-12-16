@@ -5,6 +5,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -35,6 +39,22 @@ class UnlockScreenTest {
     val compose = createComposeRule()
 
     private val typed = StringBuilder()
+
+    @Test
+    fun aRefusedTryIsAnnouncedPoliteAndDrawsNothing() {
+        setUnlock(refused = true)
+
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithText(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
+    }
+
+    @Test
+    fun noRefusalIsAnnouncedBeforeAnyTryIsRefused() {
+        setUnlock()
+
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
+    }
 
     @Test
     fun theKeyboardIsUpWhenTheScreenOpens() {
@@ -101,7 +121,7 @@ class UnlockScreenTest {
     }
 
     /** Hosts the unlock screen with the typed length in state, so the password field counts what the keys add. */
-    private fun setUnlock() {
+    private fun setUnlock(refused: Boolean = false) {
         compose.setContent {
             var length by remember { mutableIntStateOf(0) }
             CoverTheme {
@@ -114,6 +134,7 @@ class UnlockScreenTest {
                     },
                     onBackspace = {},
                     onSubmit = {},
+                    refused = refused,
                 )
             }
         }

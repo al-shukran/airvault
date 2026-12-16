@@ -125,6 +125,7 @@ object CoverGateLook : GateLook {
             length = state.length,
             busy = state.busy,
             warning = if (state.biometricOff) BIOMETRIC_OFF_NOTICE else state.triesLeft?.let(::eraseWarning),
+            refused = state.refused,
             onKey = state.onKey,
             onBackspace = state.onBackspace,
             onSubmit = state.onSubmit,

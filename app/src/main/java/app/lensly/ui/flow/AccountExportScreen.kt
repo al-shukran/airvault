@@ -184,6 +184,7 @@ internal fun AccountExportGate(
         }
     }
     // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    var refused by remember { mutableStateOf(false) }
     val result = work.result
     LaunchedEffect(result) {
         when (result) {
@@ -191,7 +192,7 @@ internal fun AccountExportGate(
             // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
             PasswordCheck.Accepted ->
                 if (work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
-            PasswordCheck.Rejected -> Unit
+            PasswordCheck.Rejected -> refused = true
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }
@@ -199,6 +200,7 @@ internal fun AccountExportGate(
     }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
+        refused = false
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
@@ -228,6 +230,7 @@ internal fun AccountExportGate(
             stepCount = 2,
             step = 1,
             warning = triesLeft?.let(::eraseWarning),
+            refused = refused,
         )
     }
 }

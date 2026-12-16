@@ -327,6 +327,7 @@ internal fun PairWizard(
         }
     }
     // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    var refused by remember { mutableStateOf(false) }
     val result = work.result
     LaunchedEffect(result) {
         when (result) {
@@ -335,7 +336,7 @@ internal fun PairWizard(
             // one that ends once the password step is no longer shown, as on a wizard that a rotation started again.
             PasswordCheck.Accepted ->
                 if (passwordAsked && work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-            PasswordCheck.Rejected -> Unit
+            PasswordCheck.Rejected -> refused = true
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }
@@ -343,6 +344,7 @@ internal fun PairWizard(
     }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
+        refused = false
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
@@ -375,6 +377,7 @@ internal fun PairWizard(
             stepCount = PairStep.entries.size,
             step = PairStep.CODE.ordinal + 1,
             warning = triesLeft?.let(::eraseWarning),
+            refused = refused,
         )
     } else {
         PairWizardScreen(

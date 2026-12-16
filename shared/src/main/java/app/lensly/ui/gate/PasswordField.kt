@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -173,6 +174,23 @@ fun GateStatusLine(
             )
         }
     }
+}
+
+/** What a screen reader says once for each refused App Password try. It names no factor, as the gate's screens never do. */
+const val REFUSED_ANNOUNCEMENT = "That password did not work. Try again."
+
+/**
+ * Announces a refused try to a screen reader and draws nothing, so the screen looks as it did. The node stays composed, and its
+ * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce.
+ */
+@Composable
+fun RefusalAnnouncement(refused: Boolean) {
+    Spacer(
+        Modifier.size(0.dp).semantics {
+            liveRegion = LiveRegionMode.Polite
+            if (refused) contentDescription = REFUSED_ANNOUNCEMENT
+        },
+    )
 }
 
 private val FIELD_HEIGHT = 40.dp
