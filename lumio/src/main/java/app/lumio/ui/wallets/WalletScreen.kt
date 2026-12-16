@@ -208,7 +208,7 @@ private fun WalletHero(
         ClearAirEyebrow(text = "Total")
         if (totalUsd == null) {
             if (isCheckingPrice(reads)) {
-                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle)
+                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             } else {
                 Text(text = "No price yet", style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink2)
             }
