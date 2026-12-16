@@ -19,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,7 +71,7 @@ fun ReplyScanCard(
     }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         val size = if (compact) Modifier.size(COMPACT_WIDTH, COMPACT_HEIGHT) else Modifier.fillMaxWidth().height(CARD_HEIGHT)
-        CameraCard(reading = reading, onText = onText, granted = camera.granted, frameSource = frameSource, size = size)
+        CameraCard(reading = reading, onText = onText, granted = camera.granted, frameSource = frameSource, size = size, brackets = if (compact) COMPACT_BRACKETS else 1f)
         onStartAgain?.let {
             Spacer(Modifier.height(12.dp))
             NotPartOfRequest(onStartAgain = it)
@@ -78,7 +81,7 @@ fun ReplyScanCard(
 
 /** The dark card with the live camera, the brackets, the words that say how many parts are read, and the part bar. */
 @Composable
-private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted: Boolean, frameSource: FrameSource?, size: Modifier) {
+private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted: Boolean, frameSource: FrameSource?, size: Modifier, brackets: Float) {
     val palette = LocalClearAirPalette.current
     var unreadable by remember { mutableStateOf(false) }
     Box(
@@ -87,7 +90,17 @@ private fun CameraCard(reading: ReplyReading?, onText: (String) -> Unit, granted
             .drawBehind { drawCameraBackdrop() },
     ) {
         if (granted) QrScanner(onText = onText, modifier = Modifier.fillMaxSize(), frameSource = frameSource, viewfinder = false, onDecodeFailed = { unreadable = it })
-        Box(modifier = Modifier.fillMaxSize().drawBehind { drawCameraScrim(); drawCameraBrackets(palette.paper) })
+        Box(
+            modifier = Modifier.fillMaxSize().drawBehind {
+                drawCameraScrim()
+                // The brackets are those of a card 1/[brackets] times this size, drawn at [brackets] of their size.
+                scale(brackets, pivot = Offset.Zero) {
+                    inset(right = this.size.width * (1 - 1 / brackets), bottom = this.size.height * (1 - 1 / brackets), left = 0f, top = 0f) {
+                        drawCameraBrackets(palette.paper)
+                    }
+                }
+            },
+        )
         val caption = if (unreadable) DECODE_FAILED_TEXT else reading?.let { "Reading Lensly's reply · ${it.received} of ${it.expected}" }
         caption?.let {
             Text(
@@ -122,6 +135,7 @@ private val CARD_HEIGHT = 316.dp
 /** The card of a compact scan page, a site's reply at a large font, so that the words under it show without a scroll (#3889). */
 private val COMPACT_WIDTH = 196.dp
 private val COMPACT_HEIGHT = 166.dp
+private const val COMPACT_BRACKETS = 0.6f
 private val CARD_CORNER = 26.dp
 private const val CAPTION_ALPHA = 0.85f
 private const val TRACK_ALPHA = 0.22f
