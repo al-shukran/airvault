@@ -50,6 +50,7 @@ fun TransactionsSettingsPage(
             onSelect = { index -> onLastChance(choices[index]) },
             labelLift = 3.dp,
             labelStyle = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+            spoken = choices.map { "$it s" },
             modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter).padding(top = 4.dp),
         )
         SettingsExplainer(

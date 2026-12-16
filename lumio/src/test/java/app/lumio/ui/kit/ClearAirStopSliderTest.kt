@@ -42,4 +42,16 @@ class ClearAirStopSliderTest {
 
         assertEquals(listOf(2), chosen)
     }
+
+    @Test
+    fun theSpokenValueOfTheSelectedStopIsTheShownValueEvenWhenItsLabelIsBlank() {
+        compose.setContent {
+            ClearAirTheme {
+                ClearAirStopSlider(listOf("\$0", "", "\$1"), selected = 1, onSelect = {}, spoken = listOf("\$0", "\$0.50", "\$1"))
+            }
+        }
+
+        val node = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)).fetchSemanticsNode()
+        assertEquals("\$0.50", node.config[SemanticsProperties.StateDescription])
+    }
 }

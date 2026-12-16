@@ -38,6 +38,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -488,7 +489,7 @@ internal fun ReviewSection(title: String, modifier: Modifier = Modifier, first: 
     if (LocalClearReview.current) {
         // The approved look: the title 24 dp below the banner, or 20 dp below the section before it, and the rows with their own hairlines.
         Column(modifier = modifier.fillMaxWidth().padding(top = if (first) ClearAirSpacing.lg else ClearAirSpacing.gutter)) {
-            Text(text = title, style = ClearAirType.titleL.fullLine(), color = MaterialTheme.colorScheme.onSurface)
+            Text(text = title, modifier = Modifier.semantics { heading() }, style = ClearAirType.titleL.fullLine(), color = MaterialTheme.colorScheme.onSurface)
             Column(modifier = Modifier.fillMaxWidth(), content = content)
         }
         return
@@ -496,7 +497,7 @@ internal fun ReviewSection(title: String, modifier: Modifier = Modifier, first: 
     Column(modifier = modifier.fillMaxWidth()) {
         Text(
             text = title,
-            modifier = Modifier.padding(vertical = LenslySpacing.xs),
+            modifier = Modifier.padding(vertical = LenslySpacing.xs).semantics { heading() },
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
         )
