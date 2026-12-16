@@ -3,6 +3,8 @@ package app.lensly.ui.components
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +24,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import app.lensly.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.awaitCancellation
 
 private const val KEYBOARD_MOTION_MS = 220
@@ -85,10 +88,20 @@ fun ColumnScope.BottomSlot(
     visible: Boolean,
     content: @Composable () -> Unit,
 ) {
+    // Under reduced motion the slot appears and leaves at once, with no slide or fade.
+    val reduced = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = slideInVertically(tween(KEYBOARD_MOTION_MS)) { it } + fadeIn(tween(KEYBOARD_MOTION_MS)),
-        exit = slideOutVertically(tween(KEYBOARD_MOTION_MS)) { it } + fadeOut(tween(KEYBOARD_MOTION_MS)),
+        enter = if (reduced) {
+            EnterTransition.None
+        } else {
+            slideInVertically(tween(KEYBOARD_MOTION_MS)) { it } + fadeIn(tween(KEYBOARD_MOTION_MS))
+        },
+        exit = if (reduced) {
+            ExitTransition.None
+        } else {
+            slideOutVertically(tween(KEYBOARD_MOTION_MS)) { it } + fadeOut(tween(KEYBOARD_MOTION_MS))
+        },
     ) {
         content()
     }

@@ -1,0 +1,1 @@
+Lumio honours the system Remove animations setting on its button presses, the in-app keyboard and its QR codes. Under that setting a QR code holds on its first part, and it gets one label instead of a new one for each part.

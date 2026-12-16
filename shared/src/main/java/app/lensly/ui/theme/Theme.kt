@@ -92,6 +92,7 @@ fun CoverTheme(content: @Composable () -> Unit) {
         LocalLumenPalette provides CoverPalette,
         LocalUppercaseLabels provides true,
         LocalMonoFamily provides SpaceMonoFamily,
+        LocalReducedMotion provides rememberReducedMotion(),
     ) {
         MaterialTheme(
             colorScheme = CoverScheme,
