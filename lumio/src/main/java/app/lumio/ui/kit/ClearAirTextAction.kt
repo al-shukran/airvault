@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.lumioPress
@@ -59,7 +60,7 @@ fun ClearAirTextAction(
                 ClearAirIcon(glyph = it, color = color, size = iconSize, modifier = Modifier.offset(y = iconDrop).testTag(TEXT_ACTION_ICON_TAG))
                 Spacer(Modifier.width(6.dp))
             }
-            Text(text = text, style = style, color = color, maxLines = 1, modifier = Modifier.offset(y = -labelLift))
+            Text(text = text, style = style, color = color, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false).offset(y = -labelLift))
             trailingIcon?.let {
                 Spacer(Modifier.width(6.dp))
                 ClearAirIcon(glyph = it, color = color, size = iconSize)

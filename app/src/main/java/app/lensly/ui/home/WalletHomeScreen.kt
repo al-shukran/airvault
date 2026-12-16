@@ -77,11 +77,8 @@ private val SCAN_MIN_HEIGHT = 52.dp
 private val SCAN_TOP = 8.dp
 private val BACKUP_TOP = 16.dp
 
-/** The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it. */
-private val DOCK_CLEARANCE = DOCK_BAR_HEIGHT
-
-/** The bottom edge of the pairing confirmation: it sits just above the dock. */
-private val NOTICE_BOTTOM = 96.dp
+/** The gap between the dock's bar and the pairing confirmation above it. */
+private val NOTICE_GAP = 32.dp
 
 private const val ENTER_MS = 240
 
@@ -185,7 +182,8 @@ fun WalletHomeScreen(
                         }
                     }
                 }
-                Spacer(Modifier.height(DOCK_CLEARANCE))
+                // The room the content keeps clear of the dock: the bar. The collage caption has its own 16 dp under it.
+                Spacer(Modifier.height(dockBarHeight()))
             }
         }
         ActionDock(
@@ -201,7 +199,7 @@ fun WalletHomeScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(bottom = NOTICE_BOTTOM),
+                .padding(bottom = dockBarHeight() + NOTICE_GAP),
         )
     }
     sheetWallet?.let { wallet ->

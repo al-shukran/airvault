@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -71,7 +72,7 @@ fun LumioUnlockScreen(state: UnlockUi) {
             }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = LumioGutter)) {
                 ClearAirEyebrow(text = "App Password", top = 0.dp)
-                Text(text = "Unlock Lumio", style = ClearAirType.titleXL, color = palette.ink)
+                Text(text = "Unlock Lumio", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
 
                 Spacer(Modifier.weight(1f))
 
