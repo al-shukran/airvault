@@ -1,6 +1,8 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -118,17 +120,17 @@ internal fun AssetScreen(
 
 /** Send and Receive under the amount. An asset of nothing offers Receive alone. */
 @Composable
-private fun AssetActions(asset: AssetRowModel, onSend: () -> Unit, onReceive: () -> Unit) {
-    Row(
+internal fun AssetActions(asset: AssetRowModel, onSend: () -> Unit, onReceive: () -> Unit) {
+    // Receive takes its own line when it does not fit beside Send, as at a large font (#4119).
+    FlowRow(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.md),
-        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.md),
     ) {
         if (asset.zero) {
             ClearAirCapsuleSmall(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE)
         } else {
-            ClearAirCapsuleSmall(text = "Send ${asset.symbol}", onClick = onSend, icon = ClearAirGlyph.SEND)
-            Spacer(Modifier.width(ClearAirSpacing.md))
-            ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE)
+            ClearAirCapsuleSmall(text = "Send ${asset.symbol}", onClick = onSend, modifier = Modifier.align(Alignment.CenterVertically), icon = ClearAirGlyph.SEND)
+            ClearAirTextAction(text = "Receive", onClick = onReceive, modifier = Modifier.align(Alignment.CenterVertically), icon = ClearAirGlyph.RECEIVE)
         }
     }
 }
