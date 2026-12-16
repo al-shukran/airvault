@@ -1,6 +1,7 @@
 package app.lumio
 
 import java.io.File
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,28 @@ class MarketRoutesReleaseTest {
     fun theSolanaTimingPageIsRegisteredInDebugBuildsOnly() {
         assertInside(NAV_HOST, "lumioComposable(LumioRoute.SOLANA_TIMING)", "if (BuildConfig.DEBUG) {")
     }
+
+    /** Unit tests run as debug, where MARKETPLACE and BuildConfig.DEBUG are both true, so a release regression of this wiring shows only in the source. */
+    @Test
+    fun theMarketplaceWiringReadsTheSwitch() {
+        assertHolds(APP, "positionReaders(this, it, MARKETPLACE)")
+        assertHolds(SETTINGS, "connectedSites = if (MARKETPLACE) connectedSiteCounts(")
+        assertHolds(EXPLORE, "market: Boolean = MARKETPLACE,")
+        assertHolds(ARTICLES, "articles(market = MARKETPLACE)")
+    }
+
+    /** A release build lists the passed apps only when every caller asks for the list of its own build. */
+    @Test
+    fun everyListOfAppsInTheAppIsTheListOfItsBuild() {
+        val sources = File("src/main/java").walkTopDown().filter { it.extension == "kt" }.toList()
+        val asked = sources.flatMap { file -> LISTED.findAll(file.readText()).map { "${file.name}: ${it.groupValues[1]}" } }
+        assertTrue(asked.isNotEmpty(), "no call of MarketApps.listed found")
+        assertEquals(emptyList(), asked.filterNot { it.endsWith(": BuildConfig.DEBUG") })
+        // The whole candidate list is read only to name the chain family of a Recent site.
+        assertEquals(listOf("RecentSites.kt"), sources.filter { it.readText().contains("MarketApps.ALL") }.map { it.name })
+    }
+
+    private fun assertHolds(path: String, code: String) = assertTrue(File(path).readText().contains(code), "$path holds $code")
 
     private fun assertInside(path: String, statement: String, opening: String) {
         val lines = File(path).readLines()
@@ -47,5 +70,9 @@ class MarketRoutesReleaseTest {
         const val NAV_HOST = "src/main/java/app/lumio/LumioNavHost.kt"
         const val SETTINGS = "src/main/java/app/lumio/SettingsRoutes.kt"
         const val SWITCH = "if (MARKETPLACE) {"
+        const val APP = "src/main/java/app/lumio/LumioApp.kt"
+        const val EXPLORE = "src/main/java/app/lumio/ExploreRoutes.kt"
+        const val ARTICLES = "src/main/java/app/lumio/ui/explore/LearnArticles.kt"
+        val LISTED = Regex("""MarketApps\.listed\(([^)]*)\)""")
     }
 }
