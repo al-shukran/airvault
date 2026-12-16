@@ -1,6 +1,8 @@
 package app.lensly.ui.settings
 
+import androidx.compose.ui.platform.testTag
 import app.lensly.ui.theme.ClearAirType
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import androidx.compose.material3.HorizontalDivider
@@ -251,10 +253,14 @@ private fun WaitSteps(choice: FailureCapChoice) {
 /** One step of [WaitSteps]: its wait above a bar whose height is the share of [tallest] that [wait] takes. */
 @Composable
 private fun WaitBar(wait: Long, tallest: Long, atCap: Boolean, modifier: Modifier) {
-    val height by animateDpAsState(
-        targetValue = BAR_MIN + (BAR_MAX - BAR_MIN) * (wait.toFloat() / tallest),
+    val reduced = LocalReducedMotion.current
+    val target = BAR_MIN + (BAR_MAX - BAR_MIN) * (wait.toFloat() / tallest)
+    val animated by animateDpAsState(
+        targetValue = target,
         label = "wait-bar",
     )
+    // Under reduced motion the bar takes its height at once.
+    val height = if (reduced) target else animated
     val clear = LocalLenslyClearPalette.current
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -268,6 +274,7 @@ private fun WaitBar(wait: Long, tallest: Long, atCap: Boolean, modifier: Modifie
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
+                .testTag(WAIT_BAR_TAG)
                 .clip(MaterialTheme.shapes.extraSmall)
                 .background(
                     when {
@@ -280,6 +287,9 @@ private fun WaitBar(wait: Long, tallest: Long, atCap: Boolean, modifier: Modifie
         )
     }
 }
+
+/** The test tag of each wait bar. */
+internal const val WAIT_BAR_TAG = "wait-bar"
 
 /** How many wrong tries the wait steps show. */
 private const val STEP_TRIES = 5

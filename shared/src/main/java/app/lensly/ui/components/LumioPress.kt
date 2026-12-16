@@ -9,6 +9,9 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -55,6 +58,8 @@ fun Modifier.lumioPress(
     val currentOnClick by rememberUpdatedState(onClick)
     val currentOnLongClick by rememberUpdatedState(onLongClick)
     val hasLongClick = onLongClick != null
+    // A key up counts only after a key down here, so focus moved under a held key activates nothing.
+    var keyDown by remember { mutableStateOf(false) }
     this
         .graphicsLayer {
             scaleX = press.value
@@ -62,9 +67,15 @@ fun Modifier.lumioPress(
         }
         .then(if (shape != null) Modifier.clip(shape) else Modifier)
         .indication(interaction, LocalIndication.current)
+        .onFocusChanged { if (!it.isFocused) keyDown = false }
         .focusable(enabled = enabled, interactionSource = focus)
         .onKeyEvent { event ->
-            if (enabled && event.type == KeyEventType.KeyUp && event.key in ACTIVATE_KEYS) {
+            if (!enabled || event.key !in ACTIVATE_KEYS) return@onKeyEvent false
+            if (event.type == KeyEventType.KeyDown) {
+                if (event.nativeKeyEvent.repeatCount == 0) keyDown = true
+                false
+            } else if (event.type == KeyEventType.KeyUp && keyDown) {
+                keyDown = false
                 currentOnClick()
                 true
             } else {
@@ -102,4 +113,4 @@ fun Modifier.lumioPress(
         }
 }
 
-private val ACTIVATE_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)
+internal val ACTIVATE_KEYS = setOf(Key.Enter, Key.NumPadEnter, Key.Spacebar, Key.DirectionCenter)

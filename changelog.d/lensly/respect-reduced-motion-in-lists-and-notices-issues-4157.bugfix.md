@@ -1,0 +1,1 @@
+With the system "Remove animations" setting on, Lensly opens and closes the network rows at once, shows the Home notice and the wait bars of the failure cap at once, and moves the Bitcoin and Ethereum account rows at once, with no slide, size or position animation.
