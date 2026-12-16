@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -53,7 +54,7 @@ internal fun WalletLoadingContent() {
 @Composable
 internal fun LoadingRow() {
     Box(
-        modifier = Modifier.fillMaxWidth().height(LOADING_ROW_HEIGHT).padding(horizontal = ClearAirSpacing.gutter),
+        modifier = Modifier.fillMaxWidth().height(LOADING_ROW_HEIGHT).padding(horizontal = ClearAirSpacing.gutter).semantics { contentDescription = "Checking…" },
         contentAlignment = Alignment.CenterStart,
     ) {
         ClearAirSkeleton(modifier = Modifier.fillMaxWidth(0.5f).height(16.dp))

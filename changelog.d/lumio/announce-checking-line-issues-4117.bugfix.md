@@ -1,1 +1,1 @@
-Screen readers announce the "Checking…" line shown while balances are not read yet.
+Screen readers announce the "Checking…" lines shown while balances and prices are read, and say "Checking…" on rows that are still loading.

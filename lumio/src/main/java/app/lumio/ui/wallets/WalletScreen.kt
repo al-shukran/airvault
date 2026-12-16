@@ -1,5 +1,7 @@
 package app.lumio.ui.wallets
 
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.AnnotatedString
@@ -205,7 +207,7 @@ private fun WalletHero(
         ClearAirEyebrow(text = "Total")
         if (totalUsd == null) {
             if (isCheckingPrice(reads)) {
-                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle)
+                ShimmerText(text = "Checking price…", style = ClearAirType.rowTitle, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             } else {
                 Text(text = "No price yet", style = ClearAirType.rowTitle, color = LocalClearAirPalette.current.ink2)
             }
@@ -388,7 +390,7 @@ private fun AccountValue(account: WalletAccount, topToken: String?, usd: Double?
     Column(horizontalAlignment = if (LocalValueStacked.current) Alignment.Start else Alignment.End) {
         if (balance == null) {
             when (slot) {
-                BalanceSlot.Checking -> ShimmerText(text = "Checking…", style = ClearAirType.label)
+                BalanceSlot.Checking -> ShimmerText(text = "Checking…", style = ClearAirType.label, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 BalanceSlot.NotChecked -> Text(text = "Not checked", style = ClearAirType.label, color = LocalClearAirPalette.current.ink2)
                 else -> Unit
             }

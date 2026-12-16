@@ -296,7 +296,7 @@ private fun RowFrame(divider: Boolean, height: Int, modifier: Modifier = Modifie
 @Composable
 private fun LoadingRow(divider: Boolean, height: Int) {
     val palette = LocalClearAirPalette.current
-    RowFrame(divider = divider, height = height) {
+    RowFrame(divider = divider, height = height, modifier = Modifier.semantics { contentDescription = "Checking…" }) {
         ClearAirDisc {}
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(modifier = Modifier.weight(1f)) {
