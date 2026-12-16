@@ -36,3 +36,7 @@ screen recordings of these screens are blocked by FLAG_SECURE on release builds 
 **Do not re-report.** Do not file a finding that TalkBack speaks quiz choices or restore suggestions. Do not propose
 hiding them. A change to the quiz or the restore screen must keep these words speakable. It must also keep the words
 hidden on the display and restore slot screens.
+
+## Viewfinder Actions
+
+With a screen reader or Switch Access, the camera viewfinder has the action Camera options, which does the same as the Hidden Entry Gesture.

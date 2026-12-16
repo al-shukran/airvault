@@ -122,6 +122,7 @@ fun WalletsScreen(
                         updatedAtMs = updatedAtMs,
                         clock = clock,
                         incomplete = incomplete,
+                        onRefresh = onRefresh,
                     )
                 }
                 notice?.let { message ->
@@ -192,8 +193,17 @@ private fun EmptyWallets(onPair: () -> Unit, modifier: Modifier = Modifier) {
 
 /** The eyebrow over the wallets, with their total at its right, and the line that says how fresh the total is. */
 @Composable
-private fun WalletsHeader(count: Int, totalUsd: Double?, showTotal: Boolean, refreshing: Boolean, updatedAtMs: Long?, clock: Clock, incomplete: Boolean) {
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
+private fun WalletsHeader(
+    count: Int,
+    totalUsd: Double?,
+    showTotal: Boolean,
+    refreshing: Boolean,
+    updatedAtMs: Long?,
+    clock: Clock,
+    incomplete: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter).refreshBalancesAction(onRefresh)) {
         // The eyebrow sits 11 dp under the top of the row, where the frames set it, not under its default 18 dp.
         ClearAirEyebrowTotal(
             text = "Lensly Wallets · $count",
