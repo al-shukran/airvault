@@ -97,8 +97,9 @@ class MarketAppsTest {
     @Test
     fun theFlagsAreSetForExactlyTheAppsOfTheResultsTable() {
         assertEquals(passedTwoPhoneTest, MarketApps.ALL.filter { it.passedPhoneTest }.map { it.name }.toSet())
-        // Only a key that can only trade is allowed (#3876): GMX and Drift. Phoenix stays off, its position authority can swap collateral away.
-        assertEquals(listOf("GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
+        // GMX and Drift keys can only trade (#3876). Hyperliquid and Lighter may keep one although theirs are not proven trade-only
+        // (Decision (2026-12-16)). Phoenix stays off, its position authority can swap collateral away.
+        assertEquals(listOf("Hyperliquid", "Lighter", "GMX", "Drift"), MarketApps.ALL.filter { it.tradingKeyAllowed }.map { it.name })
     }
 
     @Test

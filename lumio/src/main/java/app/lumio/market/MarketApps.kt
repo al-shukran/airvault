@@ -8,8 +8,8 @@ import app.lumio.R
  */
 object MarketApps {
     val ALL: List<MarketApp> = listOf(
-        MarketApp("Hyperliquid", MarketCategory.TRADE_PERPS, "app.hyperliquid.xyz", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_hyperliquid),
-        MarketApp("Lighter", MarketCategory.TRADE_PERPS, "app.lighter.xyz", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_lighter),
+        MarketApp("Hyperliquid", MarketCategory.TRADE_PERPS, "app.hyperliquid.xyz", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_hyperliquid, tradingKeyAllowed = true),
+        MarketApp("Lighter", MarketCategory.TRADE_PERPS, "app.lighter.xyz", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_lighter, tradingKeyAllowed = true),
         MarketApp("Aster", MarketCategory.TRADE_PERPS, "www.asterdex.com", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_aster),
         MarketApp("GMX", MarketCategory.TRADE_PERPS, "app.gmx.io", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_gmx, tradingKeyAllowed = true),
         MarketApp("dYdX", MarketCategory.TRADE_PERPS, "dydx.trade", MarketChainFamily.ETHEREUM, "Ethereum", null, R.drawable.market_dydx),
