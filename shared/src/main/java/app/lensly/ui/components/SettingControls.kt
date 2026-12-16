@@ -214,7 +214,7 @@ fun NumberField(
             onValueChange = { typed ->
                 if (typed.length <= MAX_NUMBER_DIGITS && typed.all { it.isDigit() }) onText(typed)
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title },
             enabled = enabled,
             singleLine = true,
             isError = error != null,

@@ -2,6 +2,7 @@ package app.lensly.ui.navigation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -59,27 +60,27 @@ class AddressBookFormSavedStateTest {
                 }
             }
         }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Name this address").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Address Name").fetchSemanticsNodes().isNotEmpty() }
         compose.runOnIdle { nav.navigate(HiddenRoute.addressBookAdd(ADDRESS)) }
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Name this address").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription("Address Name").fetchSemanticsNodes().isNotEmpty() }
 
-        compose.onNodeWithText("Name this address").performClick()
+        compose.onNodeWithContentDescription("Address Name").performClick()
         compose.waitForIdle()
         val keysAfterFocus = compose.onAllNodesWithContentDescription("1").fetchSemanticsNodes().size
-        val nameAfterFocus = compose.onAllNodesWithText("Name this address").fetchSemanticsNodes().size
+        val nameAfterFocus = compose.onAllNodesWithContentDescription("Address Name").fetchSemanticsNodes().size
         assertTrue(keysAfterFocus > 0, "keys after focusing the name: $keysAfterFocus, placeholder still shown: $nameAfterFocus")
         compose.onNodeWithContentDescription("1").performClick()
         compose.onNodeWithContentDescription("2").performClick()
         compose.waitForIdle()
-        val shown = compose.onAllNodesWithText("12", substring = true).fetchSemanticsNodes().size
-        val placeholder = compose.onAllNodesWithText("Name this address").fetchSemanticsNodes().size
+        val shown = compose.onAllNodes(hasStateDescription("12")).fetchSemanticsNodes().size
+        val placeholder = compose.onAllNodesWithContentDescription("Address Name").fetchSemanticsNodes().size
         assertTrue(shown > 0, "the typed name shows before the recreation; matches=$shown placeholder=$placeholder")
 
         compose.mainClock.autoAdvance = true
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
 
-        assertTrue(compose.onAllNodesWithText("12", substring = true).fetchSemanticsNodes().isEmpty(), "the typed name must not survive a recreation")
+        assertTrue(compose.onAllNodes(hasStateDescription("12")).fetchSemanticsNodes().isEmpty(), "the typed name must not survive a recreation")
     }
 
     private fun openGate(): VaultGate {
