@@ -2,13 +2,16 @@ package app.lensly.ui.components
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.math.abs
@@ -137,6 +140,110 @@ class SecureKeyboardTest {
         compose.setContent {
             LumenTheme { SecureKeyboard(onKey = { typed.append(it) }, onBackspace = {}, onDone = {}) }
         }
+    }
+
+    /** Focuses the key that [description] names, as a hardware keyboard or D-pad user does. */
+    private fun focusKey(description: String) {
+        compose.onNodeWithContentDescription(description).requestFocus()
+    }
+
+    @Test
+    fun enterOnAFocusedKeyWithAlternatesTypesItsLetter() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("e")
+        compose.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
+        settle()
+
+        assertEquals("e", typed.toString())
+    }
+
+    @Test
+    fun spaceOnAFocusedKeyTypesItsLetter() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("r")
+        compose.onRoot().performKeyInput {
+            keyDown(Key.Spacebar)
+            keyUp(Key.Spacebar)
+        }
+        settle()
+
+        assertEquals("r", typed.toString())
+    }
+
+    @Test
+    fun aHeldFocusedKeyWithAlternatesOpensThemAndTheDpadChoosesOne() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("e")
+        compose.onRoot().performKeyInput { keyDown(Key.Enter) }
+        advanceTo(ALTERNATES_LONG_PRESS_MS + 20)
+        compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertExists()
+        compose.onRoot().performKeyInput {
+            keyDown(Key.DirectionRight)
+            keyUp(Key.DirectionRight)
+        }
+        compose.onRoot().performKeyInput { keyUp(Key.Enter) }
+        settle()
+
+        assertEquals("é", typed.toString())
+        compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun aTypedLetterOnAFocusedKeyTypesNothing() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("e")
+        compose.onRoot().performKeyInput {
+            keyDown(Key.E)
+            keyUp(Key.E)
+        }
+        settle()
+
+        assertEquals("", typed.toString())
+    }
+
+    @Test
+    fun enterOnAFocusedBackspaceDeletesOnce() {
+        var deletes = 0
+        compose.setContent {
+            LumenTheme { SecureKeyboard(onKey = {}, onBackspace = { deletes++ }, onDone = {}) }
+        }
+
+        focusKey("Backspace")
+        compose.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+        }
+        compose.waitForIdle()
+
+        assertEquals(1, deletes)
+    }
+
+    @Test
+    fun enterAndTheDpadCentreOnAFocusedPlainKeyTypeItsLetter() {
+        val typed = StringBuilder()
+        keyboardWithTyped(typed)
+
+        focusKey("r")
+        compose.onRoot().performKeyInput {
+            keyDown(Key.Enter)
+            keyUp(Key.Enter)
+            keyDown(Key.DirectionCenter)
+            keyUp(Key.DirectionCenter)
+        }
+        settle()
+
+        assertEquals("rr", typed.toString())
     }
 
     @Test

@@ -1,0 +1,1 @@
+On the Lensly password keyboard, Backspace and the letter keys with accents can be reached with a hardware keyboard or a D-pad. Enter, Space or the D-pad centre presses the focused key, and holding a letter key with accents opens them for the D-pad left and right to choose from.
