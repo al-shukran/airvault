@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
@@ -21,6 +22,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.segmentTrack
 import app.lensly.ui.theme.LenslyPillShape
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslySpacing
@@ -49,24 +51,31 @@ fun <T> LenslySegmentedControl(
         val palette = lenslyClearPalette()
         Row(
             modifier = modifier
-                .clip(LenslyPillShape)
-                .background(palette.raised)
-                .padding(2.dp)
+                .segmentTrack(fill = palette.raised, outset = 4.dp)
+                .padding(horizontal = 2.dp)
                 .selectableGroup(),
         ) {
             options.forEach { option ->
                 val isSelected = option == selected
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .clip(LenslyPillShape)
-                        .background(if (isSelected) palette.sheet else Color.Transparent)
-                        .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, LenslyPillShape)
-                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) })
-                        .padding(horizontal = 12.dp),
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .selectable(selected = isSelected, role = Role.RadioButton, onClick = { onSelect(option) }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(text = label(option), style = ClearAirType.label, color = if (isSelected) palette.ink else palette.ink2, maxLines = 1)
+                    Box(
+                        modifier = Modifier
+                            .padding(vertical = 6.dp)
+                            .heightIn(min = 36.dp)
+                            .clip(LenslyPillShape)
+                            .background(if (isSelected) palette.sheet else Color.Transparent)
+                            .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, LenslyPillShape)
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = label(option), style = ClearAirType.label, color = if (isSelected) palette.ink else palette.ink2, maxLines = 1)
+                    }
                 }
             }
         }

@@ -50,6 +50,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LocalMonoFamily
@@ -280,10 +281,13 @@ private fun SuggestionRow(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .pressOutset(
+                                            Modifier.clip(RoundedCornerShape(percent = 50)).clickable(role = Role.Button) { onPick(word) },
+                                            vertical = 4.dp,
+                                        )
                                         .heightIn(min = SLOT_HEIGHT)
                                         .clip(RoundedCornerShape(percent = 50))
                                         .background(palette.raised)
-                                        .clickable(role = Role.Button) { onPick(word) }
                                         .padding(horizontal = SUGGESTION_PADDING),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -330,14 +334,14 @@ private fun WordSlot(
     Box(
         modifier = modifier
             .then(if (active) Modifier.bringIntoViewRequester(reveal) else Modifier)
+            .then(
+                if (filled) Modifier.pressOutset(Modifier.clip(shape).clickable(role = Role.Button) { onEdit(index) }, vertical = 4.dp)
+                else Modifier,
+            )
             .heightIn(min = SLOT_HEIGHT)
             .clip(shape)
             .background(if (filled) palette.raised else Color.Transparent, shape)
             .border(if (active) 2.dp else 1.dp, edge, shape)
-            .then(
-                if (filled) Modifier.clickable(role = Role.Button) { onEdit(index) }
-                else Modifier,
-            )
             .padding(horizontal = SLOT_PADDING, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

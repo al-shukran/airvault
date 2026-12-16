@@ -15,6 +15,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -176,6 +177,6 @@ private fun ChangeLink(text: String, onClick: () -> Unit, modifier: Modifier = M
         text = text,
         style = ClearAirType.button.copy(textDecoration = TextDecoration.Underline),
         color = LocalClearAirPalette.current.ink,
-        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
+        modifier = modifier.pressOutset(Modifier.clickable(role = Role.Button, onClick = onClick), vertical = 15.dp),
     )
 }

@@ -3,6 +3,7 @@ package app.lumio.ui.transactions
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredHeightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -98,7 +99,7 @@ fun ActivityList(
             ) {
                 val noun = if (spamHidden == 1) "spam transaction" else "spam transactions"
                 Text(text = "$spamHidden $noun hidden", style = SPAM_STYLE, color = palette.ink2, modifier = Modifier.weight(1f))
-                ClearAirTextAction(text = "Show", onClick = onShowSpam, style = SHOW_STYLE)
+                ClearAirTextAction(text = "Show", onClick = onShowSpam, style = SHOW_STYLE, modifier = Modifier.requiredHeightIn(min = 48.dp))
             }
         }
         when {

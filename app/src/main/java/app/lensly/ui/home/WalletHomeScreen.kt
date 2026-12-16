@@ -54,6 +54,7 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.components.touchOutset
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.fullLine
@@ -278,7 +279,7 @@ private fun EmptyVault(onCreate: () -> Unit, onRestore: () -> Unit, modifier: Mo
         LumioTextAction(
             text = "Restore",
             onClick = onRestore,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
+            modifier = Modifier.align(Alignment.CenterHorizontally).touchOutset(vertical = 4.dp).heightIn(min = 48.dp),
         )
         Spacer(Modifier.height(LenslySpacing.md))
         Text(

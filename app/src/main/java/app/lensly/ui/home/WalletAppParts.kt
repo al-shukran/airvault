@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -43,6 +44,7 @@ import app.lensly.ui.components.DotProgress
 import app.lensly.ui.components.InlineBanner
 import app.lensly.ui.components.SolanaIcon
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirSpacing
@@ -243,9 +245,9 @@ internal fun SelectionBar(count: Int, onDone: () -> Unit) {
         )
         Box(
             modifier = Modifier
+                .pressOutset(Modifier.tapHaptic(haptics).lumioPress(scale = 0.97f, onClick = onDone), horizontal = 4.dp, vertical = 4.dp)
                 .heightIn(min = 40.dp)
-                .tapHaptic(haptics)
-                .lumioPress(scale = 0.97f, onClick = onDone),
+                .widthIn(min = 40.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(text = "Done", style = ClearText.label, color = palette.ink)

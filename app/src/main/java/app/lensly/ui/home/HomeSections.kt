@@ -43,6 +43,7 @@ import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.visualIdentity
 import app.lensly.ui.components.LenslyIcons
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
@@ -379,9 +380,8 @@ private fun SectionLink(text: String, onClick: () -> Unit) {
     val ink = lenslyClearPalette().ink
     Row(
         modifier = Modifier
-            .heightIn(min = 40.dp)
-            .tapHaptic(haptics)
-            .lumioPress(scale = ROW_PRESS_SCALE, onClick = onClick),
+            .pressOutset(Modifier.tapHaptic(haptics).lumioPress(scale = ROW_PRESS_SCALE, onClick = onClick), vertical = 4.dp)
+            .heightIn(min = 40.dp),
         horizontalArrangement = Arrangement.spacedBy(ClearAirSpacing.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,6 +46,7 @@ import app.lensly.app.sign.ReviewKind
 import app.lensly.app.sign.ReviewOutcome
 import app.lensly.app.sign.ReviewRecord
 import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.segmentTrack
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirSpacing
@@ -401,31 +403,38 @@ private fun <T> SegmentedToggle(options: List<T>, selected: T, label: (T) -> Str
     val palette = lenslyClearPalette()
     Row(
         modifier = modifier
-            .clip(ClearAirCapsule)
-            .background(palette.raised)
-            .padding(2.dp),
+            .segmentTrack(fill = palette.raised, outset = 4.dp)
+            .padding(horizontal = 2.dp),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
-            // The label sits in a Box that centres it both ways: a Text given a minimum height would hang at the top of its segment.
+            // The segment is 48 dp to touch. Its face is 36 dp and centred in it: a Text given a minimum height would hang at the top of its segment.
             Box(
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .clip(ClearAirCapsule)
-                    .background(if (isSelected) palette.sheet else Color.Transparent)
-                    .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, ClearAirCapsule)
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
                     .semantics { this.selected = isSelected }
                     .tapHaptic(haptics)
-                    .clickable(role = Role.Tab, onClick = { onSelect(option) })
-                    .padding(horizontal = ClearAirSpacing.sm),
+                    .clickable(role = Role.Tab, onClick = { onSelect(option) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label(option),
-                    style = HomeType.label,
-                    color = if (isSelected) palette.ink else palette.ink2,
-                    textAlign = TextAlign.Center,
-                )
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 6.dp)
+                        .heightIn(min = 36.dp)
+                        .clip(ClearAirCapsule)
+                        .background(if (isSelected) palette.sheet else Color.Transparent)
+                        .border(1.dp, if (isSelected) palette.ink3 else Color.Transparent, ClearAirCapsule)
+                        .padding(horizontal = ClearAirSpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label(option),
+                        style = HomeType.label,
+                        color = if (isSelected) palette.ink else palette.ink2,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

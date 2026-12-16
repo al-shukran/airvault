@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.lumioPress
+import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirMotion
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -511,9 +512,11 @@ private fun RangeRow(selected: ChartFrame, onSelect: (ChartFrame) -> Unit, modif
         ChartFrame.entries.forEach { range ->
             val chosen = range == selected
             Box(
-                modifier = Modifier
-                    .clickable(role = Role.Tab, onClick = { onSelect(range) })
-                    .semantics { this.selected = chosen },
+                modifier = Modifier.pressOutset(
+                    Modifier.clickable(role = Role.Tab, onClick = { onSelect(range) }).semantics { this.selected = chosen },
+                    horizontal = 12.dp,
+                    vertical = 8.dp,
+                ),
             ) {
                 Text(
                     text = range.label,

@@ -1,7 +1,10 @@
 package app.lensly.ui.camera
 
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import app.lensly.ui.components.focusRing
+import app.lensly.ui.components.pressOutset
+import app.lensly.ui.components.segmentTrack
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -583,25 +586,33 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
     val clear = LocalLenslyClearPalette.current
     if (clear != null) {
         // The approved Lensly look: a raised track, the chosen mode on the sheet colour, and the labels as they are written.
-        Row(modifier = Modifier.clip(LenslyPillShape).background(clear.raised).padding(2.dp)) {
+        Row(modifier = Modifier.segmentTrack(fill = clear.raised, outset = 4.dp).padding(horizontal = 2.dp)) {
             val modes = if (videoAvailable) CameraMode.entries else listOf(CameraMode.PHOTO)
             modes.forEach { option ->
                 val selected = option == mode
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
-                        .clip(LenslyPillShape)
-                        .background(if (selected) clear.sheet else Color.Transparent)
-                        .border(1.dp, if (selected) clear.ink3 else Color.Transparent, LenslyPillShape)
-                        .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) })
-                        .padding(horizontal = LenslySpacing.sm),
+                        .heightIn(min = 48.dp)
+                        .widthIn(min = 48.dp)
+                        .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) }),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = option.name.lowercase().replaceFirstChar { it.titlecase() },
-                        style = ClearAirType.label.fullLine(),
-                        color = if (selected) clear.ink else clear.ink2,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .padding(vertical = 6.dp)
+                            .heightIn(min = 36.dp)
+                            .clip(LenslyPillShape)
+                            .background(if (selected) clear.sheet else Color.Transparent)
+                            .border(1.dp, if (selected) clear.ink3 else Color.Transparent, LenslyPillShape)
+                            .padding(horizontal = LenslySpacing.sm),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.name.lowercase().replaceFirstChar { it.titlecase() },
+                            style = ClearAirType.label.fullLine(),
+                            color = if (selected) clear.ink else clear.ink2,
+                        )
+                    }
                 }
             }
         }
@@ -609,24 +620,39 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
     }
     Row(
         modifier = Modifier
-            .clip(LenslyPillShape)
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, LenslyPillShape)
-            .padding(LenslySpacing.xxs),
+            .segmentTrack(
+                fill = MaterialTheme.colorScheme.background.copy(alpha = 0.6f),
+                outset = 5.dp,
+                border = MaterialTheme.colorScheme.outlineVariant,
+            )
+            .padding(horizontal = LenslySpacing.xxs),
     ) {
         val modes = if (videoAvailable) CameraMode.entries else listOf(CameraMode.PHOTO)
         modes.forEach { option ->
             val selected = option == mode
-            Text(
-                text = option.name,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+            Box(
                 modifier = Modifier
-                    .clip(LenslyPillShape)
-                    .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
-                    .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) })
-                    .padding(horizontal = LenslySpacing.sm, vertical = LenslySpacing.xs),
-            )
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) }),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 9.dp)
+                        .heightIn(min = 30.dp)
+                        .clip(LenslyPillShape)
+                        .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
+                        .padding(horizontal = LenslySpacing.sm),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
         }
     }
 }
@@ -777,20 +803,27 @@ private fun RoundControl(
 ) {
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
+    // A control under 48 dp keeps its drawn size and gets the rest of the 48 dp target as an outset press area.
+    val outset = ((48.dp - size) / 2f).coerceAtLeast(0.dp)
     Box(
         modifier = Modifier
+            .pressOutset(
+                Modifier
+                    .tapHaptic(haptics)
+                    .clickable(
+                        role = Role.Button,
+                        interactionSource = interaction,
+                        indication = null,
+                        onClick = onClick,
+                    ),
+                horizontal = outset,
+                vertical = outset,
+            )
             .size(size)
             .pressFeedback(interaction, enabled = true)
             .focusRing(interaction, CircleShape, MaterialTheme.colorScheme.onSurface)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .tapHaptic(haptics)
-            .clickable(
-                role = Role.Button,
-                interactionSource = interaction,
-                indication = null,
-                onClick = onClick,
-            )
             .semantics { this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
     ) {

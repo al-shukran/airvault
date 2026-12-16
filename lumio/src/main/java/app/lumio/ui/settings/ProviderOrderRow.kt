@@ -2,6 +2,7 @@ package app.lumio.ui.settings
 
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -82,11 +83,12 @@ internal fun ProviderOrderRow(
                 .weight(1f)
                 .then(
                     if (onClick != null) {
-                        Modifier.lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
+                        Modifier.heightIn(min = 48.dp).lumioPress(scale = ClearAirMotion.PRESS_SCALE, releaseSpring = ClearAirMotion.press, onClick = onClick)
                     } else {
                         Modifier
                     },
                 ),
+            verticalArrangement = Arrangement.Center,
         ) {
             Text(text = title, style = ClearAirType.rowTitle, color = palette.ink)
             Text(text = line, style = ClearAirType.caption, color = palette.ink2)

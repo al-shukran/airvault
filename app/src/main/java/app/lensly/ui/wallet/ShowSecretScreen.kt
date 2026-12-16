@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +46,7 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.pressFeedback
 import app.lensly.ui.components.rememberKeyHaptics
+import app.lensly.ui.components.segmentTrack
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.flow.RevealPart
 import app.lensly.ui.flow.RevealStep
@@ -317,28 +319,35 @@ private fun PartSelector(part: RevealPart, onSelect: (RevealPart) -> Unit) {
     val parts = listOf("Words" to RevealPart.WORDS, "Passphrase" to RevealPart.PASSPHRASE)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(percent = 50))
-            .background(palette.raised)
-            .padding(2.dp)
+            .segmentTrack(fill = palette.raised, outset = 4.dp)
+            .padding(horizontal = 2.dp)
             .selectableGroup(),
     ) {
         for ((label, value) in parts) {
             val chosen = part == value
             Box(
                 modifier = Modifier
-                    .heightIn(min = 36.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(if (chosen) palette.sheet else palette.raised)
-                    .border(1.dp, if (chosen) palette.ink3 else palette.raised, RoundedCornerShape(percent = 50))
-                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) })
-                    .padding(horizontal = 12.dp),
+                    .heightIn(min = 48.dp)
+                    .widthIn(min = 48.dp)
+                    .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) }),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium.fullLine(),
-                    color = if (chosen) palette.ink else palette.ink2,
-                )
+                Box(
+                    modifier = Modifier
+                        .padding(vertical = 6.dp)
+                        .heightIn(min = 36.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(if (chosen) palette.sheet else palette.raised)
+                        .border(1.dp, if (chosen) palette.ink3 else palette.raised, RoundedCornerShape(percent = 50))
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.fullLine(),
+                        color = if (chosen) palette.ink else palette.ink2,
+                    )
+                }
             }
         }
     }
