@@ -41,6 +41,7 @@ import app.lumio.ui.kit.ClearAirPageTopBar
 import app.lensly.ui.theme.ClearAirType
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.NoteCard
+import app.lumio.ui.kit.expandedState
 import app.lumio.ui.scan.CameraDeniedNote
 import app.lumio.ui.scan.NotPartOfRequest
 import app.lumio.ui.scan.SegmentedViewfinder
@@ -146,7 +147,7 @@ fun PairWithLensly(
         FirstRunTextAction(
             text = "Where Is Pair on Lensly?",
             onClick = { help = !help },
-            modifier = if (denied) Modifier else Modifier.padding(bottom = 6.dp),
+            modifier = (if (denied) Modifier else Modifier.padding(bottom = 6.dp)).expandedState(help),
         )
     }
     when (chrome) {

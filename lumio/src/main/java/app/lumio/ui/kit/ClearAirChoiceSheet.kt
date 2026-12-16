@@ -1,7 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -110,7 +110,7 @@ private fun ChoiceRowItem(row: ChoiceRow, divider: Boolean, textDividers: Boolea
                 }
             }
         },
-        press = Modifier.clickable(enabled = row.enabled, role = Role.RadioButton, onClick = row.onPick),
+        press = Modifier.selectable(selected = row.selected, enabled = row.enabled, role = Role.RadioButton, onClick = row.onPick),
     ) {
         row.leading?.let { leading ->
             leading()
