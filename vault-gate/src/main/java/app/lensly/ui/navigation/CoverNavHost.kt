@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.os.SystemClock
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -41,6 +43,7 @@ import app.lensly.core.vault.AndroidKeystoreBackend
 import app.lensly.core.vault.ensurePendingPhotoKey
 import app.lensly.ui.camera.CameraScreen
 import app.lensly.ui.components.LocalVaultLock
+import app.lensly.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 
 /** The routes of the camera cover and of the Hidden Area, which both apps share. */
@@ -79,17 +82,7 @@ fun CoverNavHost(
 
     Box(modifier = modifier.fillMaxSize().then(touchModifier)) {
         CompositionLocalProvider(LocalVaultLock provides { lockVault(navController, gate) }) {
-            NavHost(
-                navController = navController,
-                startDestination = LenslyRoute.CAMERA,
-                modifier = Modifier.fillMaxSize(),
-                enterTransition = LenslyNavTransitions.enter,
-                exitTransition = LenslyNavTransitions.exit,
-                popEnterTransition = LenslyNavTransitions.popEnter,
-                popExitTransition = LenslyNavTransitions.popExit,
-                predictivePopEnterTransition = LenslyNavTransitions.predictivePopEnter,
-                predictivePopExitTransition = LenslyNavTransitions.predictivePopExit,
-            ) {
+            CoverNavContainer(navController = navController, modifier = Modifier.fillMaxSize()) {
                 composable(LenslyRoute.CAMERA) {
                     CameraScreen(
                         onOpenGallery = { navController.navigate(LenslyRoute.GALLERY) { launchSingleTop = true } },
@@ -118,6 +111,35 @@ fun CoverNavHost(
             }
         }
     }
+}
+
+/**
+ * The NavHost of the camera cover, which starts on the camera. [graph] adds the cover's own routes. Its six transitions are the app's plain
+ * push, so a cover page slides in and out the same way as the rest of the app.
+ */
+@Composable
+internal fun CoverNavContainer(
+    navController: NavHostController,
+    modifier: Modifier,
+    graph: NavGraphBuilder.() -> Unit,
+) {
+    val reduced = LocalReducedMotion.current
+    NavHost(
+        navController = navController,
+        startDestination = LenslyRoute.CAMERA,
+        modifier = modifier,
+        enterTransition = { cutWhenReduced(reduced, EnterTransition.None) { LenslyNavTransitions.enter(this) } },
+        exitTransition = { cutWhenReduced(reduced, ExitTransition.None) { LenslyNavTransitions.exit(this) } },
+        popEnterTransition = { cutWhenReduced(reduced, EnterTransition.None) { LenslyNavTransitions.popEnter(this) } },
+        popExitTransition = { cutWhenReduced(reduced, ExitTransition.None) { LenslyNavTransitions.popExit(this) } },
+        predictivePopEnterTransition = {
+            cutWhenReduced(reduced, EnterTransition.None) { LenslyNavTransitions.predictivePopEnter(this, it) }
+        },
+        predictivePopExitTransition = {
+            cutWhenReduced(reduced, ExitTransition.None) { LenslyNavTransitions.predictivePopExit(this, it) }
+        },
+        builder = graph,
+    )
 }
 
 /**

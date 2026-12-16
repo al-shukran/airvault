@@ -3,6 +3,8 @@ package app.lensly.ui.flow
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -102,6 +104,7 @@ import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
@@ -467,10 +470,13 @@ internal fun PairWizardScreen(
     ) {
         PairStepIndicator(step = step)
         Spacer(Modifier.height(ClearAirSpacing.sm))
+        // Under reduced motion a step replaces the one before it at once, with no slide, fade or size change.
+        val reduced = LocalReducedMotion.current
         AnimatedContent(
             targetState = step,
             modifier = Modifier.fillMaxWidth(),
             transitionSpec = {
+                if (reduced) return@AnimatedContent (EnterTransition.None togetherWith ExitTransition.None).using(null)
                 val forward = targetState > initialState
                 val enter = fadeIn(tween(STEP_ENTER_MS)) +
                     slideInHorizontally(tween(STEP_ENTER_MS)) { if (forward) it / 8 else -it / 8 }

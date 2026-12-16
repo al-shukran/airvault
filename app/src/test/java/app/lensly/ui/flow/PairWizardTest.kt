@@ -1,11 +1,16 @@
 package app.lensly.ui.flow
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.ui.shippedRegistry
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
 import org.junit.Rule
@@ -18,6 +23,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w720dp-h1600dp-port-mdpi")
 class PairWizardTest {
+
+    private companion object {
+        /** Text that only the wallet step shows. */
+        const val WALLET_STEP_TEXT = "Choose the wallet you are pairing"
+    }
 
     @get:Rule
     val compose = createComposeRule()
@@ -162,6 +172,47 @@ class PairWizardTest {
         compose.onNodeWithText("Ethereum", ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText("Bitcoin", ignoreCase = true).assertDoesNotExist()
         compose.onNodeWithText("Preparing Code", ignoreCase = true).assertExists()
+    }
+
+    @Test
+    fun underReducedMotionAStepReplacesTheOneBeforeItAtOnce() {
+        showStepChange(reduced = true)
+        compose.onNodeWithText(WALLET_STEP_TEXT, substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun withoutReducedMotionTheOldStepStaysWhileItSlidesOut() {
+        showStepChange(reduced = false)
+        compose.onNodeWithText(WALLET_STEP_TEXT, substring = true).assertExists()
+    }
+
+    /** Shows the wallet step, moves on to the app step and stops two frames into the change. */
+    private fun showStepChange(reduced: Boolean) {
+        val wallet = mnemonic("w1", "Seed wallet")
+        var step by mutableStateOf(PairStep.WALLET)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                CompositionLocalProvider(LocalReducedMotion provides reduced) {
+                    PairWizardScreen(
+                        step = step,
+                        wallets = listOf(wallet, mnemonic("w2", "Savings")),
+                        profiles = emptyMap(),
+                        wallet = wallet,
+                        format = null,
+                        onPickWallet = {},
+                        onPickFormat = {},
+                        onShowCode = {},
+                        onDone = {},
+                        onBack = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(WALLET_STEP_TEXT, substring = true).assertExists()
+        compose.runOnIdle { step = PairStep.APP }
+        compose.waitForIdle()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
     }
 
     private fun mnemonic(id: String, name: String) = WalletMeta(

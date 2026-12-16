@@ -76,7 +76,7 @@ fun Modifier.lumioPress(
                 detectTapGestures(
                     onPress = { position ->
                         val pressed = PressInteraction.Press(position)
-                        press.snapTo(scale)
+                        if (!reduced) press.snapTo(scale)
                         interaction.emit(pressed)
                         val released = tryAwaitRelease()
                         interaction.emit(if (released) PressInteraction.Release(pressed) else PressInteraction.Cancel(pressed))
