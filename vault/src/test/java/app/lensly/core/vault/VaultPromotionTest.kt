@@ -578,6 +578,7 @@ class VaultPromotionTest {
         failingShreds { repairPhotoFolders(layout) }
 
         assertTrue(leftovers.none { it.exists() }, "a leftover survived")
+        (0..1).forEach { assertEquals(0L, layout.photoDir(it).lastModified(), "the repair leaves folder $it a modification time") }
     }
 
     @Test

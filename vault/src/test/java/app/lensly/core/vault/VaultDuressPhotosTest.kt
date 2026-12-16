@@ -85,6 +85,7 @@ class VaultDuressPhotosTest {
 
         assertEquals(sizeBefore, sealedTwin.length(), "the twin keeps its size")
         assertEquals(0L, sealedTwin.lastModified(), "the twin keeps modification time zero")
+        assertEquals(0L, layout.photoDir(1).lastModified(), "the folder of the copies keeps modification time zero")
         assertEquals(setOf(photo.name), layout.photoDir(1).list().orEmpty().toSet(), "no temp file is left")
         val promoted = unlocked(DURESS)
         runBlocking { vault.awaitCleanup() }
