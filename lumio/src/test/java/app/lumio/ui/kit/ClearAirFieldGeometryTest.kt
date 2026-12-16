@@ -37,7 +37,7 @@ class ClearAirFieldGeometryTest {
                         onValueChange = {},
                         masked = eye,
                         error = error,
-                        trailing = if (eye) ({ ClearAirEyeToggle(shown = false, onToggle = {}) }) else null,
+                        trailing = if (eye) ({ ClearAirEyeToggle(shown = false, field = "Password", onToggle = {}) }) else null,
                     )
                 }
             }
@@ -66,7 +66,7 @@ class ClearAirFieldGeometryTest {
     @Test
     fun theEyeStillPressesInFortyEight() {
         show(eye = true)
-        compose.onNodeWithContentDescription("Show password").assertHeightIsEqualTo(48.dp)
+        compose.onNodeWithContentDescription("Show password for Password").assertHeightIsEqualTo(48.dp)
     }
 
     @Test

@@ -140,6 +140,7 @@ fun SendFeeSheet(
                 title = "Advanced",
                 compact = true,
                 onClick = { advanced = !advanced },
+                expanded = advanced,
             )
             if (advanced) {
                 ClearAirField(
