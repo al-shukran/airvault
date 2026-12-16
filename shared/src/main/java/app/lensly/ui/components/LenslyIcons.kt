@@ -86,7 +86,7 @@ object LenslyIcons {
     }
 
     /** The arrow that ends a link or a row that opens something. */
-    val ClearArrow: ImageVector by lazy { outline("ClearArrow", "M5 12h14", "M13 6l6 6-6 6", strokeWidth = CLEAR_STROKE) }
+    val ClearArrow: ImageVector by lazy { outline("ClearArrow", "M5 12h14", "M13 6l6 6-6 6", strokeWidth = CLEAR_STROKE, mirror = true) }
 
     /** The viewfinder of Scan to Sign. */
     val ClearScan: ImageVector by lazy {
@@ -150,13 +150,14 @@ object LenslyIcons {
     private const val CLEAR_STROKE = 1.6f
 
     /** An outline glyph: each path is stroked with rounded ends and joins at a 24 dp viewport. */
-    private fun outline(name: String, vararg paths: String, strokeWidth: Float = 1.5f): ImageVector {
+    private fun outline(name: String, vararg paths: String, strokeWidth: Float = 1.5f, mirror: Boolean = false): ImageVector {
         val builder = ImageVector.Builder(
             name = name,
             defaultWidth = 24.dp,
             defaultHeight = 24.dp,
             viewportWidth = 24f,
             viewportHeight = 24f,
+            autoMirror = mirror,
         )
         paths.forEach { data ->
             builder.addPath(

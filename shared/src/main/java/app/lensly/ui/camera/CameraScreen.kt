@@ -591,6 +591,7 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
                         .heightIn(min = 36.dp)
                         .clip(LenslyPillShape)
                         .background(if (selected) clear.sheet else Color.Transparent)
+                        .border(1.dp, if (selected) clear.ink3 else Color.Transparent, LenslyPillShape)
                         .selectable(selected = selected, role = Role.Tab, onClick = { onChange(option) })
                         .padding(horizontal = LenslySpacing.sm),
                     contentAlignment = Alignment.Center,
@@ -618,7 +619,7 @@ private fun ModeSwitch(mode: CameraMode, videoAvailable: Boolean, onChange: (Cam
             Text(
                 text = option.name,
                 style = MaterialTheme.typography.labelSmall,
-                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (selected) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .clip(LenslyPillShape)
                     .background(if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent)
