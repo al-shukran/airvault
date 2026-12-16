@@ -21,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
@@ -32,6 +37,8 @@ import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.LocalMonoFamily
 import kotlin.math.floor
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,7 +113,7 @@ internal class AlternatesPicker {
     }
 
     /** Opens [chars] above [face], the key as drawn. Does nothing until the keyboard has been placed. */
-    fun begin(face: LayoutCoordinates, chars: String, cell: Float) {
+    fun begin(face: LayoutCoordinates, chars: String, cell: Float, selected: Int = -1) {
         val board = keyboard ?: return
         val origin = board.localPositionOf(face, Offset.Zero)
         val width = chars.length * cell
@@ -116,7 +123,14 @@ internal class AlternatesPicker {
             keyTop = origin.y,
             cell = cell,
             chars = chars,
+            selected = selected,
         )
+    }
+
+    /** Moves the choice of the open strip by [by] alternates, kept on the strip. Does nothing when no strip is open. */
+    fun step(by: Int) {
+        val strip = open ?: return
+        open = strip.copy(selected = (strip.selected + by).coerceIn(0, strip.chars.length - 1))
     }
 
     /** Moves the choice to the alternate under [local], a point in [key]'s coordinates. Only a point above the key chooses. */
@@ -151,6 +165,78 @@ internal class AlternatesPicker {
 internal class KeyPlace {
     var cell: LayoutCoordinates? = null
     var face: LayoutCoordinates? = null
+}
+
+/**
+ * The keyboard press of one key. It starts with a key down on that key and ends with the key up there. A key that loses focus first gets no
+ * press, so the key up that reaches the newly focused key does nothing.
+ */
+internal class KeyboardHold {
+    var down = false
+
+    /** True once this press has opened the alternates strip, so a release never takes a strip that a touch opened. */
+    var opened = false
+    var timer: Job? = null
+
+    /** Ends the press without typing, and closes the strip it opened. */
+    fun cancel(picker: AlternatesPicker?) {
+        timer?.cancel()
+        timer = null
+        if (opened) picker?.end()
+        opened = false
+        down = false
+    }
+}
+
+/**
+ * The keyboard press of a focused key that has [alternates], as the pointer's long press is. Enter, Space or the D-pad centre released before
+ * [ALTERNATES_LONG_PRESS_MS] calls [onTap]. Held past that, it opens the strip with its first alternate chosen. The D-pad left and right move
+ * the choice along it, and release calls [onChoose] with the chosen alternate.
+ */
+internal fun Modifier.alternatesOnKey(
+    enabled: Boolean,
+    place: KeyPlace,
+    picker: AlternatesPicker,
+    alternates: String,
+    cell: Float,
+    hold: KeyboardHold,
+    scope: CoroutineScope,
+    onTap: () -> Unit,
+    onChoose: (Char) -> Unit,
+): Modifier = onKeyEvent { event ->
+    val step = when (event.key) {
+        Key.DirectionLeft -> -1
+        Key.DirectionRight -> 1
+        else -> 0
+    }
+    when {
+        !enabled -> false
+        event.key in ACTIVATE_KEYS -> {
+            if (event.type == KeyEventType.KeyDown) {
+                if (!hold.down && event.nativeKeyEvent.repeatCount == 0) {
+                    hold.down = true
+                    hold.timer = scope.launch {
+                        delay(ALTERNATES_LONG_PRESS_MS)
+                        place.face?.let {
+                            picker.begin(it, alternates, cell, selected = 0)
+                            hold.opened = true
+                        }
+                    }
+                }
+            } else if (hold.down) {
+                val opened = hold.opened
+                hold.opened = false
+                hold.cancel(picker)
+                if (opened) picker.end()?.let(onChoose) else onTap()
+            }
+            true
+        }
+        step != 0 && event.type == KeyEventType.KeyDown && hold.opened -> {
+            picker.step(step)
+            true
+        }
+        else -> false
+    }
 }
 
 /**

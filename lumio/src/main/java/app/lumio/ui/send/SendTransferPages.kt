@@ -26,7 +26,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
@@ -477,7 +480,8 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
                 Text(text = "Technical Details", style = ClearAirType.small, color = palette.ink2)
                 ClearAirIcon(glyph = ClearAirGlyph.DOWN, color = palette.ink2, size = 16.dp, modifier = Modifier.rotate(if (open) 180f else 0f))
             }
-            if (open) Text(text = it, style = ClearAirType.address, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xs))
+            // The Technical Details text is a polite live region, so a screen reader announces it when it opens (#4127).
+            if (open) Text(text = it, style = ClearAirType.address, color = palette.ink2, modifier = Modifier.padding(top = ClearAirSpacing.xs).semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }

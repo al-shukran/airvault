@@ -1,0 +1,75 @@
+package app.lensly.ui.settings
+
+import android.provider.Settings
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import app.lensly.core.registry.FeeModel
+import app.lensly.core.registry.NetworkEntry
+import app.lensly.core.registry.NetworkKind
+import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
+import app.lensly.ui.theme.LumenTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Opening a network row (#4157): with reduced motion on, the row opens at once, with no size animation. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = SCREENSHOT_QUALIFIERS)
+class NetworksRowMotionTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val first = NetworkEntry(chainId = 1L, name = "Alpha Chain", nativeSymbol = "ETH", feeModel = FeeModel.L1, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
+    private val second = NetworkEntry(chainId = 10L, name = "Beta Rollup", nativeSymbol = "ETH", feeModel = FeeModel.L2_ROLLUP, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
+
+    @Test
+    fun aRowOpensAtOnceWhenReducedMotionIsOn() {
+        val (opened, settled) = gapBelowFirstRowAfterOpening(reduced = true)
+        assertEquals(settled, opened, "the opened row grew over time while reduced motion is on")
+    }
+
+    @Test
+    fun aRowOpensWithASizeAnimationWithoutReducedMotion() {
+        val (opened, settled) = gapBelowFirstRowAfterOpening(reduced = false)
+        assertNotEquals(settled, opened, "the opened row did not grow over time")
+    }
+
+    /**
+     * The distance from the first row to the second, as the first row opens, and once it has settled. The list may scroll as the row
+     * opens, which moves both rows alike, so the distance between them shows only the opening.
+     */
+    private fun gapBelowFirstRowAfterOpening(reduced: Boolean): Pair<Float, Float> {
+        setAnimatorScale(if (reduced) 0f else 1f)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                NetworksScreen(networks = listOf(first, second), tokens = emptyList(), onBack = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(first.name).performClick()
+        compose.waitForIdle()
+        // A few frames let the list lay out the opened part.
+        compose.mainClock.advanceTimeBy(48)
+        val opened = gap()
+        compose.mainClock.advanceTimeBy(2_000)
+        return opened to gap()
+    }
+
+    private fun gap(): Float =
+        compose.onNodeWithText(second.name).fetchSemanticsNode().positionInRoot.y -
+            compose.onNodeWithText(first.name).fetchSemanticsNode().positionInRoot.y
+
+    private fun setAnimatorScale(scale: Float) {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
+    }
+}
