@@ -98,11 +98,16 @@ private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
         .distinctBy { if (it.title == UNREAD_PROGRAM || it.title == UNREAD_INSTRUCTION) it else Any() }
     val transfer = review.instructions.filterIsInstance<SolanaInstruction.SystemTransfer>().singleOrNull()
     val onlySend = transfer != null && transfer.from == me && blocks.size == 1
+    // A compute budget setting has no block, so these are the instructions that do something.
+    val acting = review.instructions.filter { blockOf(it, me, review::tokenOf) != null }
+    val removalOnly = acting.isNotEmpty() && acting.all(::removes)
     val first = when {
         // Lensly reads a known program's other instructions, so "neither app" is true only when a program neither reads is called.
         raw.any { !it.knownProgram } -> UNREAD_WARNING
         unread -> KNOWN_UNREAD_WARNING
         onlySend -> SEND_WARNING
+        // The removal's own warning says what it does; nothing in it moves funds (#4083).
+        removalOnly -> null
         else -> MOVE_WARNING
     }
     val rest = review.warnings.mapNotNull {
@@ -124,12 +129,17 @@ private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
         listOf("These come from the transaction itself, not from the page.", "Check the addresses and the amounts on Lensly before you sign.")
     }
     return SolanaSheet(
-        warnings = listOf(first) + rest,
+        warnings = listOfNotNull(first) + rest,
         blocks = if (payers.isEmpty()) blocks else blocks + SolanaBlock(null, payers),
         fee = (if (review.priorityFeeIsBound) "Up to " else "") + sol(review.maxFeeLamports),
         notes = notes,
     )
 }
+
+/** Whether [instruction] only takes something away: an approval of 0, or an authority change that names no new authority. */
+private fun removes(instruction: SolanaInstruction): Boolean =
+    (instruction is SolanaInstruction.TokenApprove && instruction.amount == 0uL) ||
+        (instruction is SolanaInstruction.TokenSetAuthority && instruction.newAuthority == null)
 
 private const val UNREAD_PROGRAM = "Program Lumio does not read"
 private const val UNREAD_INSTRUCTION = "Instruction Lumio does not read"
@@ -189,7 +199,7 @@ private fun blockOf(
         ),
     )
     is SolanaInstruction.TokenApprove -> SolanaBlock(
-        "Approve a Spender",
+        if (removes(instruction)) "Approval of 0" else "Approve a Spender",
         listOfNotNull(
             SolanaLine.Value(
                 "Up To",

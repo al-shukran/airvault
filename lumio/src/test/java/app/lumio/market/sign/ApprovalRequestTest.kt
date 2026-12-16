@@ -223,6 +223,14 @@ class ApprovalRequestTest {
         assertNull(read(transaction(Erc20.approve(spender, BigInteger.TEN) + "00")), "extra bytes")
     }
 
+    /** #4083: an amount of 0 removes an approval, so the sheet that asks to let a contract spend is not used for it. */
+    @Test
+    fun anApprovalOrAPermitOfZeroIsNoApprovalSheet() {
+        assertNull(read(transaction(Erc20.approve(spender, BigInteger.ZERO))), "approve(spender, 0)")
+        assertNull(read(transaction(Erc20.approve(spender, BigInteger.ZERO)) { SiteRequest.SendTransaction(origin, 1L, from, it) }), "sent")
+        assertNull(read(permitRequest("0")), "a permit of 0")
+    }
+
     @Test
     fun anApproveThatTheSiteAsksLumioToSendIsReadAsAnApproval() {
         val send = transaction(Erc20.approve(spender, max)) { SiteRequest.SendTransaction(origin, 1L, from, it) }

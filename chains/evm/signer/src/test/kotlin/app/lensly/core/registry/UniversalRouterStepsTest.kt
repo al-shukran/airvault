@@ -300,6 +300,25 @@ class UniversalRouterStepsTest {
         assertEquals(plain.map { "$it (if it fails, the rest of the batch still runs)" }, noted)
     }
 
+    /** #4083: a permit of amount 0 leaves the spender nothing to move, so its line reads as a removal, and a permit above 0 beside it does not. */
+    @Test
+    fun aPermitOfAmountZeroReadsAsARemoval() {
+        val detail = { amount: Long, nonce: Long ->
+            abiAddressWord(USDC) + abiWord(BigInteger.valueOf(amount)) + abiWord(BigInteger.valueOf(1_800_000_000L)) + abiWord(BigInteger.valueOf(nonce))
+        }
+        val single = detail(0, 0) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) +
+            abiWord(BigInteger.valueOf(7L * ABI_WORD)) + abiWord(BigInteger.ZERO)
+        val batch = abiWord(BigInteger.valueOf(2L * ABI_WORD)) + abiWord(BigInteger.valueOf(14L * ABI_WORD)) +
+            abiWord(BigInteger.valueOf(3L * ABI_WORD)) + abiAddressWord(UR_V2) + abiWord(BigInteger.ZERO) +
+            abiWord(BigInteger.TWO) + detail(0, 0) + detail(2_000_000, 1) + abiWord(BigInteger.ZERO)
+        val removal = "Remove the approval of the Universal Router to spend USDC (amount 0, expiry 2027-01-15 08:00:00 UTC)"
+
+        assertEquals(listOf(removal), assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x0a), listOf(single))).lines)
+        val lines = assertNotNull(stepsOfParts(UR_V2, byteArrayOf(0x03), listOf(batch))).lines
+        assertEquals("$removal, in a batch permit", lines[0])
+        assertTrue(lines[1].startsWith("Approve the Universal Router to spend USDC amount 2 "), lines[1])
+    }
+
     @Test
     fun aCommandLenslyDoesNotReadGetsNoNote() {
         // 0x91 is command 0x11, V3_POSITION_MANAGER_PERMIT, which Lensly does not read yet. Its step says nothing about the flag.

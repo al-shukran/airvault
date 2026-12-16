@@ -121,6 +121,21 @@ class SolanaRequestCheckTest {
     }
 
     /**
+     * #4083: an approval of 0 gives its delegate nothing, so a delegate from a lookup table is no recipient and the transaction is reviewed.
+     * The same approval above 0 is still refused.
+     */
+    @Test
+    fun aZeroApprovalOfALookupTableDelegateIsReviewedAndOneAboveZeroIsRefused() {
+        fun approval(amount: Long) = byteArrayOf(0x80.toByte(), 1, 0, 1, 3) + key(1) + key(3) +
+            fr.acinq.bitcoin.Base58.decode(SolanaVectors.TOKEN) + ByteArray(32) { 7 } +
+            // One Approve: the token account, delegate 3 (the first looked-up account) and the owner; then one table with one read-only index.
+            byteArrayOf(1, 2, 3, 1, 3, 0, 9, 4) + le64(amount) + byteArrayOf(1) + key(9) + byteArrayOf(0, 1, 0)
+
+        assertIs<SolanaInstruction.TokenApprove>(review(request(approval(0L)), listOf(key(1))).instructions.single())
+        assertEquals(SolanaRequestCheck.LOOKUP_RECIPIENT_REFUSAL, refusal(request(approval(1L)), listOf(key(1))))
+    }
+
+    /**
      * R03: a price with no limit pays for the default units. A System Program transfer is a builtin, so it is given 3,000 units, not the
      * 200,000 of a program that is not a builtin. The compute price instruction is a builtin too and adds 3,000. At one lamport per unit here,
      * the fee is 6,000 lamports.

@@ -166,6 +166,11 @@ fun solanaWarningText(warning: SolanaWarning): String = when (warning) {
     SolanaWarning.HANDS_OVER_CONTROL ->
         "This gives another address control. An approval lets its delegate spend the tokens, and an authority change lets the new authority " +
             "act as the owner. Check that you trust the address shown."
+    SolanaWarning.ZERO_APPROVAL ->
+        "Approval of 0. It gives its delegate no amount to spend, and it takes the place of any earlier approval on the same token account."
+    SolanaWarning.REMOVES_AUTHORITY ->
+        "Authority removal. An authority change here names no new authority. It can be permanent: a removed mint or freeze authority " +
+            "cannot be set again."
     SolanaWarning.NEW_ACCOUNT_OWNER ->
         "New account for another program. The account is given to a program that is not the System Program or a token program. That " +
             "program decides what the deposit can do. Check the owner program shown."
@@ -323,7 +328,7 @@ private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain
         textRow("Change Authority", authorityTypeText(instruction.authorityType), Fields.authorityType),
         accountRow("Token Account", chain, instruction.account, Fields.account),
         instruction.newAuthority?.let { accountRow("New Authority", chain, it, Fields.newAuthority) }
-            ?: textRow("New Authority", "None (the authority is removed for good)", Fields.newAuthority),
+            ?: textRow("New Authority", removedAuthorityText(instruction.authorityType), Fields.newAuthority),
         accountRow("Current Authority", chain, instruction.currentAuthority, Fields.authority),
     )
     is SolanaInstruction.TokenCloseAccount -> listOf(
@@ -410,6 +415,10 @@ private fun nonceSetupRows(instruction: SolanaInstruction.CreateNonceAccount, ch
 /** The amount an approval lets the delegate spend. An unchecked approval names no mint, so its amount is in base units. */
 private fun approvalAmountText(approval: SolanaInstruction.TokenApprove, token: SolanaToken?): String =
     approval.decimals?.let { tokenAmountText(approval.amount, it, token) } ?: "${unsignedText(approval.amount)} base units, decimals unknown"
+
+/** A removed mint or freeze authority cannot be set again. A close authority can, and other types are not known to Lensly (#4083). */
+private fun removedAuthorityText(type: Int): String =
+    if (type == 0 || type == 1) "None (the authority is removed for good)" else "None (the authority is removed)"
 
 /** The authority an SPL Token SetAuthority changes. Token-2022 adds more types, which are shown by number. */
 private fun authorityTypeText(type: Int): String = when (type) {
@@ -498,6 +507,8 @@ private fun warningOf(warning: SolanaWarning): Warning = when (warning) {
     SolanaWarning.TOKEN_2022 -> Warning(Danger.CAUTION, "solana.token-2022", solanaWarningText(warning))
     SolanaWarning.HANDS_OVER_CONTROL ->
         Warning(Danger.DANGER, "solana.hands-over-control", solanaWarningText(warning), acknowledge = ACK_CONTROL)
+    SolanaWarning.ZERO_APPROVAL -> Warning(Danger.INFO, "solana.zero-approval", solanaWarningText(warning))
+    SolanaWarning.REMOVES_AUTHORITY -> Warning(Danger.CAUTION, "solana.removes-authority", solanaWarningText(warning))
     SolanaWarning.NEW_ACCOUNT_OWNER -> Warning(Danger.CAUTION, "solana.new-account-owner", solanaWarningText(warning))
     SolanaWarning.CLOSE_TO_OTHER_ADDRESS -> Warning(Danger.CAUTION, "solana.close-to-other-address", solanaWarningText(warning))
     SolanaWarning.CANCEL -> Warning(Danger.CAUTION, "solana.cancel", solanaWarningText(warning))
