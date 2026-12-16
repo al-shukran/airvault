@@ -40,7 +40,7 @@ done < <(
     --include='*.kt' --include='*.java' \
     "$pattern" \
     app/src/test app/src/androidTest lumio/src/test lumio/src/androidTest shared/src/test shared/src/testFixtures vault/src/test vault/src/testFixtures vault-gate/src/test vault-gate/src/testFixtures tools/*/src/test tools/*/src/androidTest \
-    core/*/src/test chains/*/*/src/test abi/src/test \
+    core/*/src/test core/*/src/testFixtures chains/*/*/src/test chains/*/*/src/testFixtures tools/*/src/testFixtures abi/src/test \
     2>/dev/null || true
 )
 
