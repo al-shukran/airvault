@@ -341,15 +341,18 @@ internal object UniversalRouterSteps {
     private fun permitLine(call: StepCall, part: StepValue, spender: StepValue, detail: List<StepValue>, inBatch: Boolean): Step {
         detail[3].exempt(nonceExemption())
         val (token, amount, expiration) = detail
+        // An amount of 0 leaves the spender nothing to move, so the line says that the permit removes the approval (#4083).
+        val removes = amount.peekWord().signum() == 0
         return line {
-            shown(part, commandVerb(part))
+            shown(part, if (removes) Display.Choice(mapOf(part.peekWord() to "Remove the approval of ")) else commandVerb(part))
             shown(spender, Display.Spender(call))
             text(" to spend ")
             shown(token, Display.Symbol(call))
-            text(" amount ")
+            text(if (removes) " (amount " else " amount ")
             shown(amount, Display.Allowance(call, token.peekAddress(), unlimited = MAX_UINT160))
-            text(" until ")
+            text(if (removes) ", expiry " else " until ")
             shown(expiration, Display.Date)
+            if (removes) text(")")
             if (inBatch) text(", in a batch permit")
             if (ContractCall.isUnlimited(amount.peekWord())) {
                 val who = spenderName(call, spender.peekAddress())

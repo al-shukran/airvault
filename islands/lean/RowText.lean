@@ -3,13 +3,13 @@
 
 `accountText` (`chains/solana/signer/.../SolanaReview.kt`) shows an account that an address lookup table supplies as
 `lookup table <address>, index <n> (can't be checked offline)`. The New Authority row of a removal shows
-`None (the authority is removed for good)`. An instruction the decoder does not read shows its data as `0x` and the hex text
+`None (the authority is removed for good)` for a mint or freeze authority and `None (the authority is removed)` for any other. An instruction the decoder does not read shows its data as `0x` and the hex text
 of its bytes (`Instruction Data`, from `SolanaInstruction.Raw.dataHex`, which is `toHex()` of the bytes).
 
 This file proves that a reader who reads the lookup-table text the way it is written gets back its address and its index
 (`read_lookupText`), that the data text reads back to the data bytes (`read_rawData`), and that no two lookup-table accounts show
-the same text (`lookupText_injective`). `lookup_not_address` and `noAuthority_not_address` show that neither of the other two
-texts is the text of a plain address: a base58 address has no space, and both of these texts have one.
+the same text (`lookupText_injective`). `lookup_not_address`, `noAuthority_not_address` and `removed_not_address` show that none of the other
+texts is the text of a plain address: a base58 address has no space, and each of these texts has one.
 
 Trusted base, not proved here: the base58 alphabet, which has neither a comma nor a space, so an address is read back as it is
 written (the TRUSTED codec, given as the hypothesis `',' ∉ a ∧ ' ' ∉ a`); the JDK's decimal text of an index that is not negative
@@ -141,8 +141,11 @@ def indexWord : String := ", index "
 /-- The note after the index: Lensly cannot check the table offline. -/
 def unknownNote : String := " (can't be checked offline)"
 
-/-- The New Authority text of a removal. -/
+/-- The New Authority text of a removed mint or freeze authority. -/
 def noAuthorityText : String := "None (the authority is removed for good)"
+
+/-- The New Authority text of any other removed authority (#4083). -/
+def removedText : String := "None (the authority is removed)"
 
 /-- The text `accountText` writes for an account that a lookup table supplies: the table's address `a` and the index `i`. -/
 def lookupText (a : List Char) (i : Nat) : List Char :=
@@ -210,6 +213,13 @@ theorem noAuthority_not_address (b : List Char) (hb : ' ' ∉ b) : noAuthorityTe
   rw [← h]
   decide
 
+/-- The same for the text of the other removed authorities. -/
+theorem removed_not_address (b : List Char) (hb : ' ' ∉ b) : removedText.toList ≠ b := by
+  intro h
+  apply hb
+  rw [← h]
+  decide
+
 /-- The text of the data of an instruction the decoder does not read: `0x`, then the hex text of its bytes. -/
 def rawDataText (d : List Nat) : List Char := "0x".toList ++ hexText d
 
@@ -244,7 +254,10 @@ def transcribed : List (String × String) := [
     "        \"" ++ lookupStart ++ "${account.tableAddress}" ++ indexWord ++ "${account.tableIndex}" ++ unknownNote ++ "\"\n" ++
     "}\n"),
   ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
-    "?: textRow(\"New Authority\", \"" ++ noAuthorityText ++ "\", Fields.newAuthority),"),
+    "?: textRow(\"New Authority\", removedAuthorityText(instruction.authorityType), Fields.newAuthority),"),
+  ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
+    "private fun removedAuthorityText(type: Int): String =\n" ++
+    "    if (type == 0 || type == 1) \"" ++ noAuthorityText ++ "\" else \"" ++ removedText ++ "\"\n"),
   ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaReview.kt",
     r#"add(textRow("Instruction Data", "0x" + raw.dataHex, Fields.data))"#),
   ("../chains/solana/signer/src/main/kotlin/app/airvault/chains/solana/signer/SolanaInstructionDecoder.kt",
@@ -434,7 +447,7 @@ def pinCheck (file : String) (within : Option String) (snippet source : String) 
 
 /-- The declaration that holds each pinned piece that does not start one: the piece's first line, and the declaration's first line. -/
 def pinWithin : List (String × String) :=
-  [("?: textRow(\"New Authority\", \"None (the authority is removed for good)\", Fields.newAuthority),",
+  [("?: textRow(\"New Authority\", removedAuthorityText(instruction.authorityType), Fields.newAuthority),",
    "private fun SolanaRequestReview.detailRows(instruction: SolanaInstruction, chain: ChainId): List<ReviewRow> = when (instruction) {"),
   ("add(textRow(\"Instruction Data\", \"0x\" + raw.dataHex, Fields.data))",
    "private fun SolanaRequestReview.rawRows(raw: SolanaInstruction.Raw, chain: ChainId): List<ReviewRow> = buildList {"),

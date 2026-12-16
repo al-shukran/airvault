@@ -348,7 +348,7 @@ class SolanaSignedBytesFromRowTextTest {
                 values.field("solana.authorityType", authorityTypeOf(rows.text("Change Authority")))
                 rows.account("Token Account")
                 val newAuthority = rows.text("New Authority")
-                values.field("solana.newAuthority", if (newAuthority == NO_NEW_AUTHORITY) "" else rows.account("New Authority"))
+                values.field("solana.newAuthority", if (newAuthority in NO_NEW_AUTHORITY) "" else rows.account("New Authority"))
                 rows.account("Current Authority")
             }
             is SolanaInstruction.TokenCloseAccount -> {
@@ -512,7 +512,7 @@ class SolanaSignedBytesFromRowTextTest {
 
         const val LAMPORT_DECIMALS = 9
         const val UP_TO = "up to "
-        const val NO_NEW_AUTHORITY = "None (the authority is removed for good)"
+        val NO_NEW_AUTHORITY = setOf("None (the authority is removed for good)", "None (the authority is removed)")
         const val BASE_UNITS_SUFFIX = " base units, decimals unknown"
 
         /** A checked amount of a token the list does not hold: its number, and the decimal places in brackets. */
