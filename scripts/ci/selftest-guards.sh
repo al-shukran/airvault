@@ -2630,6 +2630,19 @@ manifest_tree none "$off" "$off" "$off"
 rm "$work/mf/lumio/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml"
 expect_fail "a missing :lumio release manifest" "$manifest_guard"
 
+# --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
+net_tree() {
+    # net_tree <path>: a tree holding a copy of the guard and one Kotlin file with a network reference at <path>.
+    rm -rf "$work/net"
+    mkdir -p "$work/net/scripts/ci" "$work/net/$(dirname "$1")"
+    cp "$root/scripts/ci/check-test-network.sh" "$work/net/scripts/ci/"
+    printf 'val u = java.net.URL("https://example.com/x")\n' >"$work/net/$1"
+}
+net_tree chains/evm/signer/src/testFixtures/kotlin/p/Probe.kt
+bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain testFixtures source set was accepted"
+net_tree chains/evm/signer/src/test/kotlin/p/Probe.kt
+bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain test source set was accepted"
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
