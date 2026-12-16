@@ -198,7 +198,7 @@ private fun CountField(text: String, onText: (String) -> Unit, enabled: Boolean,
     val edge = when {
         error != null -> palette.rose
         focused -> palette.ink
-        else -> palette.hairline
+        else -> palette.ink3
     }
     val shape = RoundedCornerShape(16.dp)
     BasicTextField(
@@ -287,6 +287,7 @@ private fun <T> BulkNetworkControl(options: List<T>, selected: T, label: (T) -> 
                     .heightIn(min = 44.dp)
                     .clip(LenslyPillShape)
                     .background(if (chosen) palette.sheet else Color.Transparent)
+                    .border(1.dp, if (chosen) palette.ink3 else Color.Transparent, LenslyPillShape)
                     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(option) })
                     .padding(horizontal = ClearAirSpacing.sm, vertical = ClearAirSpacing.xxs),
                 contentAlignment = Alignment.Center,

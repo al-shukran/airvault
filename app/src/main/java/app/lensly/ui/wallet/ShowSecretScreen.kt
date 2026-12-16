@@ -325,6 +325,7 @@ private fun PartSelector(part: RevealPart, onSelect: (RevealPart) -> Unit) {
                     .heightIn(min = 36.dp)
                     .clip(RoundedCornerShape(percent = 50))
                     .background(if (chosen) palette.sheet else palette.raised)
+                    .border(1.dp, if (chosen) palette.ink3 else palette.raised, RoundedCornerShape(percent = 50))
                     .selectable(selected = chosen, role = Role.RadioButton, onClick = { onSelect(value) })
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,

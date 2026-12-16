@@ -304,7 +304,7 @@ fun LenslyTextField(
     val edge = when {
         error.isNotEmpty() -> palette.rose
         focused -> palette.ink
-        else -> palette.hairline
+        else -> palette.ink3
     }
     val shown = buildAnnotatedString {
         val cursor = { if (focused) withStyle(SpanStyle(color = palette.sparkText)) { append("_") } }

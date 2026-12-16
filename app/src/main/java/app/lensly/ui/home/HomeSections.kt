@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -168,7 +169,7 @@ internal fun ReadinessSection(
         ReadinessRow(
             label = "Networks",
             value = readiness.networkCount.toString(),
-            status = countStatus(readiness.networkCount),
+            ready = countStatus(readiness.networkCount),
             tag = READINESS_NETWORKS_TAG,
             first = true,
             onClick = onNetworks,
@@ -176,7 +177,7 @@ internal fun ReadinessSection(
         ReadinessRow(
             label = "Tokens",
             value = readiness.tokenCount.toString(),
-            status = countStatus(readiness.tokenCount),
+            ready = countStatus(readiness.tokenCount),
             tag = READINESS_TOKENS_TAG,
             first = false,
             onClick = onTokens,
@@ -184,7 +185,7 @@ internal fun ReadinessSection(
         ReadinessRow(
             label = "Catalog",
             value = readiness.catalogSequence?.let { "Sequence $it" } ?: "Built-in",
-            status = lenslyClearPalette().gain,
+            ready = true,
             tag = READINESS_CATALOG_TAG,
             first = false,
             onClick = onCatalog,
@@ -193,7 +194,7 @@ internal fun ReadinessSection(
             label = "Lockout",
             // The default cap reads as Default here, as it always has, so a vault that never changed it sees no change.
             value = if (readiness.lockout == FailureCapChoice.DEFAULT) "Default" else readiness.lockout.label,
-            status = lockoutStatus(readiness.lockout),
+            ready = lockoutStatus(readiness.lockout),
             tag = READINESS_LOCKOUT_TAG,
             first = false,
             onClick = onLockout,
@@ -301,16 +302,25 @@ private fun HomeWalletRow(
  * the dot and the arrow move under the label.
  */
 @Composable
-private fun ReadinessRow(label: String, value: String, status: Color, tag: String, first: Boolean, onClick: () -> Unit) {
+private fun ReadinessRow(label: String, value: String, ready: Boolean, tag: String, first: Boolean, onClick: () -> Unit) {
     val palette = lenslyClearPalette()
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
     val title: @Composable () -> Unit = { Text(text = label, style = HomeType.rowTitle, color = palette.ink) }
     val trailing: @Composable RowScope.() -> Unit = {
         Text(text = value, style = HomeType.body, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Box(modifier = Modifier.size(STATUS_DOT).clip(CircleShape).background(status))
+        if (ready) {
+            Box(modifier = Modifier.size(STATUS_DOT).clip(CircleShape).background(palette.gain))
+        } else {
+            Icon(imageVector = LenslyIcons.ClearWarning, contentDescription = null, tint = palette.sparkText, modifier = Modifier.size(16.dp))
+        }
         RowChevron()
     }
-    HomeRow(modifier = Modifier.testTag(tag), first = first, minHeight = READINESS_ROW_HEIGHT, onClick = onClick) {
+    HomeRow(
+        modifier = Modifier.testTag(tag).semantics { stateDescription = if (ready) "Ready" else "Warning" },
+        first = first,
+        minHeight = READINESS_ROW_HEIGHT,
+        onClick = onClick,
+    ) {
         if (large) {
             Column(modifier = Modifier.weight(1f)) {
                 title()
@@ -434,15 +444,13 @@ private fun OutcomeMark(outcome: ReviewOutcome) {
     }
 }
 
-/** A count is ready when the catalog holds any of it. The dot is the gain colour when ready and the spark when not. */
-@Composable
-private fun countStatus(count: Int): Color = lenslyClearPalette().let { if (count > 0) it.gain else it.spark }
+/** A count is ready when the catalog holds any of it. */
+private fun countStatus(count: Int): Boolean = count > 0
 
 /** A lockout under [SHORT_LOCKOUT_MS] warns. The default and the longer caps are ready. */
-@Composable
-private fun lockoutStatus(choice: FailureCapChoice): Color {
+private fun lockoutStatus(choice: FailureCapChoice): Boolean {
     val cap = choice.capMs
-    return lenslyClearPalette().let { if (cap != null && cap < SHORT_LOCKOUT_MS) it.spark else it.gain }
+    return cap == null || cap >= SHORT_LOCKOUT_MS
 }
 
 /** One line under a heading, for a list with nothing in it yet. */
