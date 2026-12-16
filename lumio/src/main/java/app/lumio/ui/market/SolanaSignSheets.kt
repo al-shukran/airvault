@@ -1,8 +1,12 @@
 package app.lumio.ui.market
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -150,15 +154,16 @@ private fun Warning(text: String) {
     }
 }
 
-/** A key with its value at the end of the row. At large text the value takes its own line, so neither is broken beside the other. */
+/** A key with its value at the end of the row. At large text the value goes under the key when the two do not fit on one line. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KeyValue(key: String, value: String, mono: Boolean = false) {
     val palette = LocalClearAirPalette.current
     val style = if (mono) ClearAirType.rowValue else ClearAirType.rowTitle
     if (LocalDensity.current.fontScale >= LARGE_TEXT) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-            Text(text = key, style = ClearAirType.small, color = palette.ink2)
-            Text(text = value, style = style, color = palette.ink)
+        FlowRow(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(text = key, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.align(Alignment.CenterVertically))
+            Text(text = value, style = style, color = palette.ink, modifier = Modifier.weight(1f).align(Alignment.CenterVertically).width(IntrinsicSize.Max), textAlign = TextAlign.End)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp)) {

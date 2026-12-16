@@ -50,6 +50,7 @@ fun SignatureScanScreen(
     steps: Int = SEND_STEPS,
     leaveLabel: String = "Cancel Send",
     onStartAgain: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -70,7 +71,7 @@ fun SignatureScanScreen(
         },
     ) {
         SendStepper(current = step, steps = steps)
-        ReplyScanCard(reading = reading, onText = onText, modifier = Modifier.padding(top = 14.dp), onStartAgain = onStartAgain)
+        ReplyScanCard(reading = reading, onText = onText, modifier = Modifier.padding(top = 14.dp), onStartAgain = onStartAgain, compact = compact)
         Text(
             text = "Point at Lensly's Reply",
             style = ClearAirType.titleL,

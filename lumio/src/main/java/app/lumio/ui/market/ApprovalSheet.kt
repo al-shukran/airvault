@@ -3,10 +3,13 @@ package app.lumio.ui.market
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -310,19 +313,30 @@ private fun Warning(text: String) {
     }
 }
 
-/** One named value with the hairline under it; at large text the name takes its own line. The name and the value are read together. */
+/** One named value with the hairline under it; at large text the value goes under the name when the two do not fit on one line. They are read together. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FactRow(name: String, large: Boolean, value: @Composable RowScope.() -> Unit) {
     val palette = LocalClearAirPalette.current
     val label: @Composable () -> Unit = { Text(text = name, style = ClearAirType.small, color = palette.ink2) }
-    Column(modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        if (large) Box(Modifier.padding(top = 8.dp)) { label() }
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().heightIn(min = ROW_HEIGHT)) {
-            if (!large) label()
+    val merged = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}.heightIn(min = ROW_HEIGHT)
+    if (large) {
+        FlowRow(modifier = merged.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.align(Alignment.CenterVertically)) { label() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (large) Arrangement.Start else Arrangement.End,
-                modifier = Modifier.weight(1f).padding(start = if (large) 0.dp else 12.dp),
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.weight(1f).align(Alignment.CenterVertically).width(IntrinsicSize.Max),
+                content = value,
+            )
+        }
+    } else {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = merged) {
+            label()
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.weight(1f).padding(start = 12.dp),
                 content = value,
             )
         }

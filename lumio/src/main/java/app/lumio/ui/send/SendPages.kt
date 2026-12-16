@@ -712,6 +712,7 @@ private const val GRID_COLUMNS = 5
  * The Show to Lensly page, step 4 of 5: the request as an animated code on a white card, so it reads in either theme, with the words that say the
  * code moves and the brightness rises. [parts] are the frames of the request. Next moves on to the scan of Lensly's reply, and [leaveLabel] ends it.
  * A cancel (#2805) passes its own [heading], its [steps] with the [step] it is on, the line [shows] naming what Lensly shows, and "Go Back" as [leaveLabel].
+ * A [compact] page, a site's request at a large font, has a smaller code and no crossing line, as its approved frame draws it.
  * A request that runs out of time passes [timeLimit], the warning that says so; at a large font it comes first, so the code never pushes it out of sight.
  */
 @Composable
@@ -730,6 +731,7 @@ fun SendShowPage(
     leaveLabel: String = "Cancel Send",
     timeLimit: String? = null,
     wrapAction: Boolean = false,
+    compact: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -746,7 +748,7 @@ fun SendShowPage(
         SendStepper(current = step, steps = steps)
         val large = LocalDensity.current.fontScale >= LARGE_FONT
         if (large) timeLimit?.let { TimeLimitWarning(it) }
-        CrossingLine()
+        if (!compact) CrossingLine()
         SendHeading(text = heading, top = 14.dp, bottom = 15.dp)
         Box(
             modifier = Modifier
@@ -757,7 +759,7 @@ fun SendShowPage(
             contentAlignment = Alignment.Center,
         ) {
             BrightnessWhileShown()
-            AnimatedQr(parts = parts, modifier = Modifier.size(QR_SIZE_DP))
+            AnimatedQr(parts = parts, modifier = Modifier.size(if (compact) QR_SIZE_COMPACT else QR_SIZE_DP))
         }
         Text(
             text = "This code moves. Hold steady until Lensly shows the details.",
@@ -832,6 +834,9 @@ private const val CROSSING_DOTS = 6
 private const val CROSSING_SPARK = 2
 
 private val QR_SIZE_DP = 204.dp
+
+/** The code on a compact page, so that the whole of it shows above the buttons at a large font (#3889). */
+private val QR_SIZE_COMPACT = 164.dp
 
 /**
  * The page an opt-in shows while its asset is read from the network, before its review opens. It holds no action; [notice] is why the read failed,

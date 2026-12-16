@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.ui.kit.saysWhole
+import app.lumio.ui.kit.breakableHost
 import app.lumio.market.ConnectedSite
 import app.lumio.market.provider.SiteOrigin
 import app.lumio.ui.kit.ClearAirDisc
@@ -150,7 +152,8 @@ private fun DisconnectContent(site: ConnectedSite, onDisconnect: () -> Unit, onK
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)) {
                 SiteDisc(site)
                 Spacer(Modifier.width(12.dp))
-                Text(text = "Disconnect $host?", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
+                val question = "Disconnect $host?"
+                Text(text = question.breakableHost(), style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(question))
             }
             Text(text = "$host has to ask again before Lumio gives it this address.", style = ClearAirType.body, color = palette.ink)
             Text(

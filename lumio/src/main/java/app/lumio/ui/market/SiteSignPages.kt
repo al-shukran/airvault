@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
@@ -113,8 +114,13 @@ internal fun SiteShowPage(parts: List<String>, expires: Boolean, onNext: () -> U
         leaveLabel = "Cancel Request",
         timeLimit = SOLANA_TIME_LIMIT.takeIf { expires },
         wrapAction = true,
+        compact = compact(),
     )
 }
+
+/** Show and Scan are drawn smaller at a large font, so that the code and the words under the camera show without a scroll (#3889). */
+@Composable
+private fun compact(): Boolean = LocalDensity.current.fontScale >= STACK_FONT_SCALE
 
 /** The scan of Lensly's reply to a site's request. */
 @Composable
@@ -139,6 +145,7 @@ internal fun SiteScanPage(
         steps = STEPS,
         leaveLabel = "Go Back",
         onStartAgain = onStartAgain,
+        compact = compact(),
     )
 }
 
