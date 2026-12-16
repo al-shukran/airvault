@@ -30,6 +30,7 @@ import java.time.ZoneOffset
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.junit.Test
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RobolectricTestRunner
 
@@ -40,6 +41,7 @@ import org.robolectric.RobolectricTestRunner
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h740dp-xhdpi")
 class RevealedContentSemanticsTest {
 
     @get:Rule
