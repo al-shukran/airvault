@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -288,7 +289,7 @@ private fun Fact(name: String, value: String, style: TextStyle) {
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(text = name, style = ClearAirType.small, color = LocalClearAirPalette.current.ink2, modifier = Modifier.alignByBaseline())
-        Text(text = value, style = style, color = LocalClearAirPalette.current.ink, textAlign = TextAlign.End, modifier = Modifier.weight(1f).alignByBaseline())
+        Text(text = value, style = style, color = LocalClearAirPalette.current.ink, textAlign = TextAlign.End, modifier = Modifier.weight(1f).alignByBaseline().width(IntrinsicSize.Max))
     }
     Rule()
 }

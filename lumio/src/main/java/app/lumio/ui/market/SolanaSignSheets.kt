@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -162,7 +163,7 @@ private fun KeyValue(key: String, value: String, mono: Boolean = false) {
     if (LocalDensity.current.fontScale >= LARGE_TEXT) {
         FlowRow(modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(text = key, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.align(Alignment.CenterVertically))
-            Text(text = value, style = style, color = palette.ink, modifier = Modifier.weight(1f).align(Alignment.CenterVertically), textAlign = TextAlign.End)
+            Text(text = value, style = style, color = palette.ink, modifier = Modifier.weight(1f).align(Alignment.CenterVertically).width(IntrinsicSize.Max), textAlign = TextAlign.End)
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp)) {

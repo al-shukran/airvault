@@ -11,15 +11,25 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
+import app.airvault.chains.evm.signer.TxType
+import app.airvault.chains.evm.signer.UnsignedTx
+import app.lensly.core.registry.RegistryLoader
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
+import app.lumio.evm.EvmChain
 import app.lumio.market.ConnectedSite
 import app.lumio.market.MarketApps
 import app.lumio.market.MarketChainFamily
 import app.lumio.market.positions.PositionState
-import app.lumio.market.sign.approval.ApprovalFixture
 import app.lumio.market.provider.SiteOrigin
+import app.lumio.ui.home.AssetIconSpec
+import app.lumio.market.sign.SolanaSheet
+import app.lumio.market.sign.approval.ApprovalFixture
+import app.lumio.market.sign.transaction.SiteTransactionResult
+import app.lumio.market.sign.transaction.SiteTransactions
+import java.io.File
 import java.math.BigInteger
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -28,6 +38,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+
+private const val LONG_NAME = "Family savings for the long term"
 
 /** The marketplace's pages at 200% font on a short phone (#3889): nothing hides behind a button that the approved frames show. */
 @RunWith(RobolectricTestRunner::class)
@@ -98,5 +110,43 @@ class LargeFontLayoutTest {
         assertTrue("$name and $value are on two lines", name.top < value.bottom && value.top < name.bottom)
         val warning = bounds("This spender can move up to 100 USDC, now and later.", unmerged = true)
         assertTrue("the warning is not before the rows", warning.bottom <= name.top)
+    }
+
+    private fun assertUnderItsName(value: String) {
+        val name = bounds("Account", unmerged = true)
+        val shown = bounds(value, unmerged = true)
+        assertTrue("$shown is beside $name, not under it", shown.top >= name.bottom)
+    }
+
+    @Test
+    fun aLongValueOfAnApprovalGoesUnderItsName() {
+        val draft = ApprovalFixture.draft(BigInteger.valueOf(100_000_000))
+        val facts = approvalFactsOf(draft.approval, "app.aave.com", LONG_NAME, "Ethereum", emptyList(), AssetIconSpec.Letter("U"), ZoneOffset.UTC)
+        show { ApprovalSheet(draft, facts, {}, {}) }
+
+        assertUnderItsName(LONG_NAME)
+    }
+
+    @Test
+    fun aLongValueOfASolanaSheetGoesUnderItsName() {
+        show { SolanaSignSheet("jup.ag", LONG_NAME, SolanaSheet(emptyList(), emptyList(), "0.000005 SOL", emptyList()), {}, {}) }
+
+        assertUnderItsName(LONG_NAME)
+    }
+
+    @Test
+    fun aLongValueOfATransactionSheetGoesUnderItsName() {
+        val gwei = BigInteger.TEN.pow(9)
+        val tx = UnsignedTx(
+            type = TxType.EIP1559, chainId = BigInteger.ONE, nonce = BigInteger.ONE, maxPriorityFeePerGas = gwei, maxFeePerGas = gwei, gasPrice = null,
+            gasLimit = BigInteger.valueOf(40_000), to = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8", value = BigInteger.ONE, data = "0x",
+        )
+        val chain = EvmChain(1L, "Ethereum", "ETH", 18, testnet = false, explorerUrl = null)
+        val registry = RegistryLoader.load { path -> File("../shared/src/main/assets/$path").takeIf { it.isFile }?.readText() }
+        val read = SiteTransactions.read(registry, chain, "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266", "app.aave.com", 0, 1L, tx, 1L, BigInteger.TEN.pow(18))
+        val transaction = (read as SiteTransactionResult.Ready).transaction
+        show { SiteTransactionSheet("app.aave.com", LONG_NAME, transaction, null, null, {}, {}) }
+
+        assertUnderItsName(LONG_NAME)
     }
 }

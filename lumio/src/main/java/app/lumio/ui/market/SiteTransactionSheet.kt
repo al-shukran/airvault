@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -232,7 +233,7 @@ private fun Fact(name: String, value: String, mono: Boolean = false, icon: Asset
     if (large) {
         FlowRow(modifier = merged, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(text = name, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.align(Alignment.CenterVertically))
-            shown(Modifier.weight(1f).align(Alignment.CenterVertically))
+            shown(Modifier.weight(1f).align(Alignment.CenterVertically).width(IntrinsicSize.Max))
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = merged) {
