@@ -26,6 +26,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -117,7 +120,7 @@ private fun CheckingPage(page: ApprovalsPage.Checking, iconOf: (ApprovalLine) ->
         Row {
             Text(text = page.title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.weight(1f).alignBy(FirstBaseline))
             Spacer(Modifier.width(10.dp))
-            Text(text = page.progress, style = ClearAirType.rowValue, color = palette.ink2, modifier = Modifier.alignBy(FirstBaseline))
+            Text(text = page.progress, style = ClearAirType.rowValue, color = palette.ink2, modifier = Modifier.alignBy(FirstBaseline).semantics { liveRegion = LiveRegionMode.Polite })
         }
         Row(modifier = Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             repeat(page.total) { index ->
@@ -131,7 +134,7 @@ private fun CheckingPage(page: ApprovalsPage.Checking, iconOf: (ApprovalLine) ->
                 )
             }
         }
-        Text(text = page.summary, style = ClearAirType.caption, color = palette.ink2)
+        Text(text = page.summary, style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
     }
     Eyebrow(NETWORKS_EYEBROW, top = 20.dp, bottom = 0.dp)
     page.networks.forEachIndexed { index, line -> NetworkRow(line, networkIconOf, divider = index > 0) }
@@ -284,13 +287,13 @@ private fun ApprovalRowItem(line: ApprovalLine, iconOf: (ApprovalLine) -> AssetI
         trailing = {
             Column(horizontalAlignment = Alignment.End) {
                 if (line.revoking) {
-                    Text(text = REVOKING, style = ClearAirType.rowValue, color = palette.sparkText, textAlign = TextAlign.End)
-                    Text(text = CONFIRMING, style = ROW_DESCRIPTION, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
+                    Text(text = REVOKING, style = ClearAirType.rowValue, color = palette.sparkText, textAlign = TextAlign.End, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                    Text(text = CONFIRMING, style = ROW_DESCRIPTION, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 } else {
                     Text(text = line.value, style = ClearAirType.rowValue, color = if (line.unlimited) palette.rose else palette.ink, textAlign = TextAlign.End)
                     // A revoke that did not end with the allowance at 0 (frame list-failed): the row stays, with what happened under its value.
                     line.revoke?.words?.let {
-                        Text(text = it, style = ClearAirType.caption, color = palette.sparkText, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
+                        Text(text = it, style = ClearAirType.caption, color = palette.sparkText, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp).semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
             }

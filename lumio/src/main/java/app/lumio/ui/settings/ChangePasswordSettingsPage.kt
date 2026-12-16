@@ -153,10 +153,6 @@ fun ChangePasswordSettingsPage(
         work.problem = null
     }
 
-    val reveal: @Composable () -> Unit = {
-        ClearAirEyeToggle(shown = shown, onToggle = { shown = !shown })
-    }
-
     KeyboardHost(focused = typing != null, onUnfocus = { typing = null }) {
         SettingsFrame(
             title = copy.title,
@@ -198,7 +194,7 @@ fun ChangePasswordSettingsPage(
                     onFocus = { typing = PasswordField.Current },
                     masked = !shown,
                     error = if (problem == PasswordChange.WrongCurrent) WRONG_CURRENT_PASSWORD else null,
-                    trailing = reveal,
+                    trailing = { ClearAirEyeToggle(shown = shown, field = "Current Password", onToggle = { shown = !shown }) },
                 )
                 tries?.let {
                     Spacer(Modifier.height(ClearAirSpacing.xs))
@@ -213,7 +209,7 @@ fun ChangePasswordSettingsPage(
                     placeholder = "At least $MIN_PASSWORD_LENGTH characters",
                     masked = !shown,
                     error = policyMessage(refused),
-                    trailing = reveal,
+                    trailing = { ClearAirEyeToggle(shown = shown, field = copy.newLabel, onToggle = { shown = !shown }) },
                 )
                 Spacer(Modifier.height(ClearAirSpacing.lg))
                 ClearAirKeyboardField(
@@ -223,7 +219,7 @@ fun ChangePasswordSettingsPage(
                     onFocus = { typing = PasswordField.Repeat },
                     masked = !shown,
                     error = if (refused == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
-                    trailing = reveal,
+                    trailing = { ClearAirEyeToggle(shown = shown, field = copy.repeatLabel, onToggle = { shown = !shown }) },
                 )
                 Spacer(Modifier.height(ClearAirSpacing.lg))
                 if (!filled) {

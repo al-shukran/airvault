@@ -16,6 +16,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -144,7 +147,7 @@ fun AddTokenScreen(
                     Row(modifier = Modifier.padding(top = ClearAirSpacing.md, bottom = ClearAirSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
                         ClearAirIcon(glyph = ClearAirGlyph.CHECK, color = palette.vaultBlue, size = 15.dp)
                         Spacer(Modifier.width(ClearAirSpacing.xs))
-                        Text(text = "Found on $chainName", style = ROW_DESCRIPTION, color = palette.ink2, modifier = Modifier.testTag("token-found"))
+                        Text(text = "Found on $chainName", style = ROW_DESCRIPTION, color = palette.ink2, modifier = Modifier.testTag("token-found").semantics { liveRegion = LiveRegionMode.Polite })
                     }
                 }
             }

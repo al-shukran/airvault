@@ -1,0 +1,45 @@
+package app.lumio.ui.kit
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import app.lensly.ui.theme.ClearAirTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The status and note texts of the Lumio kit are a polite live region, so a change in them is announced (WCAG 4.1.3, #4117). */
+@RunWith(RobolectricTestRunner::class)
+class ClearAirStatusLiveRegionTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun alertNoteIsPoliteLiveRegion() {
+        compose.setContent { ClearAirTheme { ClearAirAlertNote(text = ALERT) } }
+        compose.onNode(hasText(ALERT) and isPolite).assertExists()
+    }
+
+    @Test
+    fun noteIsPoliteLiveRegion() {
+        compose.setContent { ClearAirTheme { ClearAirNote(text = NOTE) } }
+        compose.onNode(hasText(NOTE) and isPolite).assertExists()
+    }
+
+    @Test
+    fun statusMarkIsPoliteLiveRegion() {
+        compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
+        compose.onNode(hasText("! $STATUS") and isPolite).assertExists()
+    }
+
+    private companion object {
+        const val ALERT = "Anyone can create a token with any name."
+        const val NOTE = "No tokens added yet."
+        const val STATUS = "Not sent"
+        val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+    }
+}

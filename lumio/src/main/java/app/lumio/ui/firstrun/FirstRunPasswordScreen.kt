@@ -192,7 +192,7 @@ internal fun FirstRunPasswordScreen(
                 onFocus = { typingRepeat = false },
                 masked = !shown,
                 error = policyMessage(problem),
-                trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
+                trailing = { ClearAirEyeToggle(shown = shown, field = copy.label, onToggle = onToggleShown) },
             )
             Spacer(Modifier.height(8.4.dp))
             StrengthLine(segments = password.read(::strengthSegments))
@@ -204,7 +204,7 @@ internal fun FirstRunPasswordScreen(
                 onFocus = { typingRepeat = true },
                 masked = !shown,
                 error = if (problem == NewPasswordProblem.Mismatch) "The passwords don't match" else null,
-                trailing = { ClearAirEyeToggle(shown = shown, onToggle = onToggleShown) },
+                trailing = { ClearAirEyeToggle(shown = shown, field = copy.repeatLabel, onToggle = onToggleShown) },
             )
             Spacer(Modifier.height(18.7.dp))
             NoteCard(
