@@ -1,7 +1,9 @@
 package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -16,6 +18,7 @@ import app.lumio.evm.EvmAdvancedFields
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import app.lensly.core.wallet.AccountAddresses
@@ -370,10 +373,18 @@ class NetworkFeeSheetTest {
         assertEquals(suggested, fee.edited)
     }
 
-    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }) {
+    /** Advanced reveals its fields as a polite live region, so a screen reader announces them when Advanced opens (#4127). */
+    @Test
+    fun advancedRevealsItsFieldsAsAPoliteLiveRegion() {
+        showSheet(initiallyAdvanced = false)
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite) and hasAnyDescendant(hasText("Gas Limit")), useUnmergedTree = true).assertExists()
+    }
+
+    private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }, initiallyAdvanced: Boolean = true) {
         compose.setContent {
             ClearAirTheme {
-                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = true, inUse = inUse, least = least, onApply = onApply, onClose = onClose)
+                SendFeeSheet(visible = true, suggested = suggested, current = suggested, timing = "Arrives in about 1 second", initiallyAdvanced = initiallyAdvanced, inUse = inUse, least = least, onApply = onApply, onClose = onClose)
             }
         }
     }
