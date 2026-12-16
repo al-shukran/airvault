@@ -1258,6 +1258,10 @@ class OffChainSignatureReviewTest {
         assertEquals(dangersOf(lighterReviewOf(LIGHTER_MESSAGE)), dangersOf(review))
         assertShownWhole(review, message)
         assertNoStoppingWarning(review)
+
+        val oddParity = lighterEcdsaRegister("03" + compressedKey.drop(2))
+        assertEquals(rows + ("Public key" to "0x03${compressedKey.drop(2)}"), lighterRows(lighterReviewOf(oddParity)))
+        assertEquals(dangersOf(review), dangersOf(lighterReviewOf(oddParity)))
     }
 
     @Test
@@ -1268,7 +1272,14 @@ class OffChainSignatureReviewTest {
 
             assertEquals("Remove an API key from a Lighter account", lighterRows(review)["Action"], message)
             assertTrue(dangersOf(review).isEmpty(), message)
-            assertTrue(cautionsOf(review).any { it.message.contains("removes any key there") }, message)
+            val caution = cautionsOf(review).single()
+            assertEquals("evm.personal-message.lighter", caution.code, message)
+            assertEquals(
+                "This sets the API key at this index of your Lighter account to the zero key, which removes any key there. " +
+                    "Sign only if you want that key removed.",
+                caution.message,
+            )
+            assertEquals("I understand this removes an API key from my Lighter account.", caution.acknowledge, message)
             assertShownWhole(review, message)
         }
     }
