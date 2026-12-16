@@ -760,7 +760,18 @@ class EvmReviewBuilder(
                     unregistered = unregistered,
                     sentence = listOf(sendOf(call.value, token?.decimals, token?.symbol, sender, checksum(call.to))),
                 )
-                is ContractCall.Approve -> CallPart(
+                // On a contract outside the token list the number is an allowance or an NFT's token id, and Lensly cannot tell which, so it
+                // is not stated as a spend and it is warned (#4170). An unlimited value keeps the unlimited warning below.
+                is ContractCall.Approve -> if (token == null && !call.unlimited) {
+                    CallPart(
+                        function = "${call.name} (token or NFT)",
+                        params = listOf(addressParam("spender", call.spender), ParamRow("amount or tokenId", DisplayValue.Number(call.value), "value")),
+                        warnings = listOf(CallWarning(Danger.DANGER, CODE_TOKEN_OR_NFT, TOKEN_OR_NFT_APPROVAL_WARNING, ACK_TOKEN_OR_NFT, "value")),
+                        note = null,
+                        unregistered = true,
+                        sentence = listOf(plain("Approves "), party(call.spender), plain(" for a token amount or an NFT token ID: ${call.value}.")),
+                    )
+                } else CallPart(
                     function = call.name,
                     params = listOf(addressParam("spender", call.spender), ParamRow("value", text(amountText(call.value, token)), "value")),
                     warnings = unlimitedWarnings(call.unlimited, symbol, "value"),
@@ -1305,6 +1316,10 @@ internal const val UNKNOWN_TOKEN_NAME = "Unknown token"
 /** The warning on `setApprovalForAll(operator, true)`: the operator controls every token of the contract. */
 internal const val ALL_NFTS_WARNING = "Grants control of ALL your NFTs in this collection"
 
+internal const val TOKEN_OR_NFT_APPROVAL_WARNING = "Approval: Lensly cannot tell whether this contract is a token or an NFT collection. " +
+    "The number can be an NFT token ID, which lets the spender take that NFT, or an amount of tokens the spender can spend."
+internal const val ACK_TOKEN_OR_NFT = "I understand this approval can let the spender take an NFT or tokens."
+
 /** The warning on a call Lensly cannot read that the signed whitelist does not approve. */
 internal const val UNKNOWN_CALL_WARNING =
     "Unknown contract call. Lensly does not read this call, so it cannot say what it does. Check the contract and the calldata before you sign."
@@ -1385,6 +1400,7 @@ internal const val CODE_UNLIMITED = "evm.unlimited-approval"
 internal const val CODE_UNREAD_PERMIT = "evm.unread-permit"
 internal const val CODE_TRANSFER_AUTHORIZATION = "evm.transfer-authorization"
 internal const val CODE_ALL_NFTS = "evm.approval-for-all"
+internal const val CODE_TOKEN_OR_NFT = "evm.approval-token-or-nft"
 internal const val CODE_FOREIGN_FROM = "evm.foreign-from"
 internal const val CODE_UNKNOWN_CALL = "evm.unknown-call"
 internal const val CODE_STRANDED_VALUE = "evm.stranded-value"

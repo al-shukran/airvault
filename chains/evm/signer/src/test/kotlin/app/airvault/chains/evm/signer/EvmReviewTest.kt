@@ -246,7 +246,23 @@ class EvmReviewTest {
     fun anApprovalOfZeroOnAnUnlistedContractIsNotReadAsARemoval() {
         val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, BigInteger.ZERO).encode()!!))
 
-        assertEquals("Approves $SPENDER to spend 0 base units.", review.summary.text())
+        assertEquals("Approves $SPENDER for a token amount or an NFT token ID: 0.", review.summary.text())
+    }
+
+    /** #4170: the number in an approve on an unlisted contract can be an NFT's token id, so it is warned and not stated as a spend. */
+    @Test
+    fun anApproveOnAnUnlistedContractWarnsThatTheNumberMayBeAnNftTokenId() {
+        val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, BigInteger.valueOf(1234)).encode()!!))
+
+        assertEquals("approve (token or NFT)", review.title)
+        assertEquals("Approves $SPENDER for a token amount or an NFT token ID: 1234.", review.summary.text())
+        val arguments = review.sections.single { it.heading == "Arguments" }.rows
+        assertEquals(listOf("spender", "amount or tokenId"), arguments.map { it.label })
+        assertEquals("1234", arguments[1].value.text())
+        val warning = review.warnings.single { it.code == "evm.approval-token-or-nft" }
+        assertEquals(Danger.DANGER, warning.level)
+        assertTrue("NFT token ID" in warning.message)
+        assertTrue(warning.acknowledge != null)
     }
 
     @Test
