@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -88,6 +91,7 @@ fun AddTokenScreen(
 ) {
     val clipboard = LocalClipboardManager.current
     val palette = LocalClearAirPalette.current
+    val field = remember { FocusRequester() }
     // A pasted address may arrive grouped, as the app writes it, so its spaces go before the lookup reads it.
     val addressChanged: (String) -> Unit = { onAddress(it.filterNot(Char::isWhitespace)) }
     SettingsFrame(
@@ -117,6 +121,7 @@ fun AddTokenScreen(
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.gutter)) {
             ClearAirField(
                 label = "Token Contract Address",
+                modifier = Modifier.focusRequester(field),
                 value = address,
                 onValueChange = addressChanged,
                 placeholder = "0x…",
@@ -129,7 +134,8 @@ fun AddTokenScreen(
                     ClearAirIconButton(
                         glyph = ClearAirGlyph.PASTE,
                         label = "Paste",
-                        onClick = { clipboard.getText()?.text?.let { addressChanged(it); onLookUp() } },
+                        // The paste only fills the field. Done, or leaving the field, starts the lookup, once the owner has seen the address.
+                        onClick = { clipboard.getText()?.text?.let { addressChanged(it); field.requestFocus() } },
                         enabled = !busy,
                         modifier = Modifier.testTag("token-paste"),
                     )
