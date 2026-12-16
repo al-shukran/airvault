@@ -215,10 +215,10 @@ class EvmReviewTest {
 
     /**
      * #2762 T3: the revoke Lumio builds, pinned byte for byte in Lumio's EvmRevokeTest (REVOKE_PAYLOAD): an EIP-1559 transaction to USDC of value 0
-     * with approve(SPENDER, 0). Lensly reads it as an approval of 0 and warns of nothing.
+     * with approve(SPENDER, 0). Lensly reads it as a removal of the approval (#4083) and warns of nothing.
      */
     @Test
-    fun lumiosRevokeReadsAsApprovingZeroWithNoWarning() {
+    fun lumiosRevokeReadsAsARemovalWithNoWarning() {
         val payload = "0x02f86d0107843b9aca0084b2d05e0083010d8894a0b86991c6218b36c1d19d4a2e9eb0ce3606eb4880b844" +
             "095ea7b3000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000" +
             "00000000c0"
@@ -235,8 +235,16 @@ class EvmReviewTest {
 
         val review = reviewOf(EvmRequestParser.parsedOf(request))
 
-        assertEquals("Approves $SPENDER to spend 0 USDC.", review.summary.text())
+        assertEquals("Removes the approval of $SPENDER to spend USDC.", review.summary.text())
         assertTrue(review.warnings.isEmpty(), "warnings: ${review.warnings.map { it.message }}")
+    }
+
+    /** On a contract outside the token list, approve(spender, 0) can approve an NFT's token 0, so it is not worded as a removal (#4083). */
+    @Test
+    fun anApprovalOfZeroOnAnUnlistedContractIsNotReadAsARemoval() {
+        val review = reviewOf(txParsed(NFT, ContractCall.Approve(SPENDER, BigInteger.ZERO).encode()!!))
+
+        assertEquals("Approves $SPENDER to spend 0 base units.", review.summary.text())
     }
 
     @Test

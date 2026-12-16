@@ -41,11 +41,20 @@ enum class SolanaWarning {
     TOKEN_2022,
 
     /**
-     * An instruction hands control to another address: a token approval gives a delegate the right to spend, an authority change or a
-     * nonce authority change gives the new authority the account, and an assign gives the account to another program. The review shows
+     * An instruction hands control to another address: a token approval above 0 gives a delegate the right to spend, an authority change that
+     * names a new authority or a nonce authority change gives the new authority the account, and an assign gives the account to another program. The review shows
      * this at error level, as the owner cannot take it back by signing again.
      */
     HANDS_OVER_CONTROL,
+
+    /** A token approval of 0 (#4083): it gives its delegate no amount to spend. */
+    ZERO_APPROVAL,
+
+    /**
+     * An authority change that names no new authority (#4083). It hands control to no address. A removed mint or freeze authority cannot be
+     * set again; the owner of a token account can set its close authority again, so the text says only that the removal can be permanent.
+     */
+    REMOVES_AUTHORITY,
 
     /**
      * An instruction creates an account and gives it to a program that is not the System Program or a token program. That program decides
@@ -216,6 +225,8 @@ class SolanaRequestReview internal constructor(
             if (lookups.isNotEmpty()) add(SolanaWarning.LOOKUP_TABLE)
             if (instructions.any { it.isToken2022Transfer }) add(SolanaWarning.TOKEN_2022)
             if (instructions.any { it.handsOverControl }) add(SolanaWarning.HANDS_OVER_CONTROL)
+            if (instructions.any { it is SolanaInstruction.TokenApprove && it.amount == 0uL }) add(SolanaWarning.ZERO_APPROVAL)
+            if (instructions.any { it is SolanaInstruction.TokenSetAuthority && it.newAuthority == null }) add(SolanaWarning.REMOVES_AUTHORITY)
             if (instructions.any { it is SolanaInstruction.SystemCreateAccount && it.owner !in SYSTEM_AND_TOKEN_PROGRAMS }) {
                 add(SolanaWarning.NEW_ACCOUNT_OWNER)
             }
@@ -275,9 +286,13 @@ private val SIGNATURE_VERIFY_PROGRAMS = listOf(
 /** The programs a new account can be given to without a warning. */
 private val SYSTEM_AND_TOKEN_PROGRAMS = setOf(SYSTEM_PROGRAM, TOKEN_PROGRAM, TOKEN_2022_PROGRAM)
 
-/** Whether this instruction gives another address the right to spend an account's tokens, or ownership of an account. */
+/**
+ * Whether this instruction gives another address the right to spend an account's tokens, or ownership of an account. An approval of 0 and an
+ * authority change with no new authority give neither.
+ */
 private val SolanaInstruction.handsOverControl: Boolean
-    get() = this is SolanaInstruction.TokenApprove || this is SolanaInstruction.TokenSetAuthority ||
+    get() = (this is SolanaInstruction.TokenApprove && amount != 0uL) ||
+        (this is SolanaInstruction.TokenSetAuthority && newAuthority != null) ||
         this is SolanaInstruction.AuthorizeNonce || this is SolanaInstruction.SystemAssign
 
 /** Whether this instruction is one of the compute budget instructions Lensly reads: they set the fee and the limits, and move nothing. */

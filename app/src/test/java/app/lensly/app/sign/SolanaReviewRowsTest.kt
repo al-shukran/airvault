@@ -659,7 +659,7 @@ class SolanaReviewRowsTest {
             Triple(review(4, listOf(1, 3, 2, 0), byteArrayOf(13) + le64(1000L) + byteArrayOf(6)), "Delegate" to address(9), true),
             // SetAuthority (6): [account, current authority], authority type, flag 1 and the new authority. Flag 0 removes the authority.
             Triple(review(4, listOf(1, 0), byteArrayOf(6, 2, 1) + key(9)), "New Authority" to address(9), true),
-            Triple(review(4, listOf(1, 0), byteArrayOf(6, 3, 0)), "New Authority" to "None (the authority is removed for good)", true),
+            Triple(review(4, listOf(1, 0), byteArrayOf(6, 3, 0)), "New Authority" to "None (the authority is removed for good)", false),
             // CloseAccount (9): [account, destination, owner]. Burn (8): [account, mint, authority]. BurnChecked (15) adds decimals.
             Triple(review(4, listOf(1, 2, 0), byteArrayOf(9)), "Remaining SOL To" to address(9), false),
             Triple(review(4, listOf(1, 3, 0), byteArrayOf(8) + le64(5L)), "Token Burn" to "5 base units, decimals unknown", false),
@@ -680,6 +680,37 @@ class SolanaReviewRowsTest {
             val warning = review.toReview().warnings.singleOrNull { it.code == "solana.hands-over-control" }
             assertEquals(hasControlWarning, warning?.acknowledge != null, "$row")
         }
+    }
+
+    /**
+     * #4083: an approval of 0, checked or not, and an authority change with no new authority give no address control. Each says what it is, with
+     * no tick. Beside an approval above 0, the control warning stays.
+     */
+    @Test
+    fun aZeroApprovalAndAnAuthorityRemovalAreNotWordedAsGivingControl() {
+        // Keys as in instructionsThatSpendOrHandOverControlAreDecodedNotRaw.
+        fun review(vararg instructions: Pair<List<Int>, ByteArray>) = transaction(
+            legacy(
+                keys = listOf(key(1), key(3), key(9), key(4), TOKEN, SYSTEM, RECENT_BLOCKHASHES, RENT),
+                instructions = instructions.map { (accounts, data) -> Instruction(4, accounts, data) },
+                readonly = 4,
+            ),
+        )
+        val approveZero = listOf(1, 2, 0) to byteArrayOf(4) + le64(0L)
+        val cases = listOf(
+            review(approveZero) to "solana.zero-approval",
+            review(listOf(1, 3, 2, 0) to byteArrayOf(13) + le64(0L) + byteArrayOf(6)) to "solana.zero-approval",
+            review(listOf(1, 0) to byteArrayOf(6, 0, 0)) to "solana.removes-authority",
+            review(listOf(1, 0) to byteArrayOf(6, 3, 0)) to "solana.removes-authority",
+        )
+        for ((review, code) in cases) {
+            val warnings = review.toReview().warnings
+            assertTrue(warnings.none { it.code == "solana.hands-over-control" }, "$code: ${warnings.map { it.code }}")
+            assertEquals(null, warnings.single { it.code == code }.acknowledge, code)
+        }
+
+        val both = review(approveZero, listOf(1, 2, 0) to byteArrayOf(4) + le64(1L)).toReview().warnings.map { it.code }
+        assertContains(both, "solana.hands-over-control")
     }
 
     /** A new account owned by a program that is not System or a token program, and a token account closed to another address, each warn at CAUTION. */

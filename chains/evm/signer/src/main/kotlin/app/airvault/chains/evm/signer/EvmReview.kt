@@ -766,13 +766,19 @@ class EvmReviewBuilder(
                     warnings = unlimitedWarnings(call.unlimited, symbol, "value"),
                     note = note,
                     unregistered = unregistered,
-                    sentence = listOf(
-                        plain("Approves "),
-                        party(call.spender),
-                        plain(" to spend "),
-                        amountPart(call.value, token, call.unlimited),
-                        plain("."),
-                    ),
+                    // An approval of 0 of a listed token removes the allowance. On an unlisted contract the number can be an NFT's token id, so
+                    // it keeps the sentence of an approval.
+                    sentence = if (token != null && call.value.signum() == 0) {
+                        listOf(plain("Removes the approval of "), party(call.spender), plain(" to spend ${token.symbol}."))
+                    } else {
+                        listOf(
+                            plain("Approves "),
+                            party(call.spender),
+                            plain(" to spend "),
+                            amountPart(call.value, token, call.unlimited),
+                            plain("."),
+                        )
+                    },
                 )
                 is ContractCall.TransferFrom -> if (token != null) {
                     CallPart(
