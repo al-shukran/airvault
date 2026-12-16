@@ -14,6 +14,7 @@ import app.lumio.send.algorand.AlgorandAssets
 import app.lumio.send.algorand.AlgorandFunds
 import app.lumio.send.algorand.AlgorandSend
 import app.lumio.send.algorand.AsaSend
+import app.lumio.send.algorand.algorandRows
 import app.lensly.ui.components.groupAddress
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.OPT_IN_HINT
@@ -213,12 +214,7 @@ class AlgorandSendScreenshotTest {
             toAddress = recipientAddress,
             validLine = "Address is valid on Algorand Testnet",
             firstTime = null,
-            rows = listOf(
-                SummaryRow("Amount", AlgorandAssets.amountText(assetPlan, "USDC", 6)),
-                SummaryRow("Network Fee", AlgorandFormat.amount(assetPlan.fee)),
-                SummaryRow("Network", "Algorand Testnet"),
-                SummaryRow("From", groupAddress(sender)),
-            ),
+            rows = algorandRows(assetPlan, "USDC", 6, "Algorand Testnet"),
             warnings = emptyList(),
             notice = null,
             onShow = {},
