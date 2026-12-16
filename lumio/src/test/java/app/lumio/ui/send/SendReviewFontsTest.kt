@@ -3,9 +3,11 @@ package app.lumio.ui.send
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.AnnotatedString
@@ -129,7 +131,8 @@ class SendReviewFontsTest {
     fun theFromRowsFullAddressIsInTheAddressFaceAndNeverCut() {
         val from = InternalAccount(displayName = "PulsarNova", autoName = "Air 1 5", label = null, walletName = "Air 1", index = 5)
         compose.setContent { ClearAirTheme { reviewPage(rows = listOf(fromRowOf(evm, from, "PulsarNova", 5, "Air 1"))) } }
-        val node = compose.onNodeWithText(groups, useUnmergedTree = true)
+        // The To grid speaks the same groups as one node with no text layout, so the From row's drawn address is the one that has one.
+        val node = compose.onNode(hasText(groups) and SemanticsMatcher.keyIsDefined(SemanticsActions.GetTextLayoutResult), useUnmergedTree = true)
         assertEquals(ClearAirType.address.fontFamily, node.fontFamily())
         val layouts = mutableListOf<TextLayoutResult>()
         node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
