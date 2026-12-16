@@ -20,6 +20,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.TokenEntry
@@ -167,7 +170,12 @@ private fun CheckingRow(modifier: Modifier = Modifier) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         DotProgress(description = "Checking the Package", color = spark, diameter = 5.dp, pitch = 9.dp)
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Text(text = "Checking the Package", style = ClearAirType.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            text = "Checking the Package",
+            style = ClearAirType.label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 
@@ -178,12 +186,13 @@ private fun InstalledResult(state: ImportState.Installed, modifier: Modifier = M
             text = "INSTALLED · SEQUENCE ${state.sequence}",
             style = ClearAirType.eyebrow,
             color = LocalLumenPalette.current.positive,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         Text(
             text = "+${state.networks.size} NETWORKS  +${state.tokens.size} TOKENS",
             style = ClearAirType.rowValue,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(top = ClearAirSpacing.xxs),
+            modifier = Modifier.padding(top = ClearAirSpacing.xxs).semantics { liveRegion = LiveRegionMode.Polite },
         )
         NetworkList(networks = state.networks)
         TokenList(tokens = state.tokens, chains = state.chains)

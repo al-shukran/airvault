@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
@@ -38,6 +39,9 @@ import kotlinx.coroutines.withContext
 /** How often the countdown on the Show Secret screen is updated. */
 private const val COUNTDOWN_TICK_MS = 1_000L
 
+/** Spoken when the countdown ends and the secret hides, so a screen reader user knows it is gone. */
+private const val SECRET_HIDDEN_ANNOUNCEMENT = "Secret hidden"
+
 /**
  * Show Secret, in the hidden graph. The owner enters the App Password again through the gate's unlock, reads a warning,
  * and then sees the secret one page at a time. The secret is cleared when the countdown ends, when the owner leaves, when
@@ -56,6 +60,7 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
     var length by remember { mutableIntStateOf(0) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = LocalActivity.current
+    val view = LocalView.current
     val awaitingPassword = (step as? RevealStep.Password)?.busy == false
     var triesLeft by remember { mutableStateOf<Int?>(null) }
 
@@ -88,7 +93,12 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
     // A lock has its own navigation, so LOCKED does nothing here.
     LaunchedEffect(step) {
         when ((step as? RevealStep.Cleared)?.reason) {
-            ClearReason.TIMEOUT, ClearReason.DONE -> navController.popBackStack()
+            // The screen leaves at the timeout, so the expiry is spoken before the route pops back.
+            ClearReason.TIMEOUT -> {
+                view.announceForAccessibility(SECRET_HIDDEN_ANNOUNCEMENT)
+                navController.popBackStack()
+            }
+            ClearReason.DONE -> navController.popBackStack()
             ClearReason.VAULT_CLOSED -> navController.openHidden(HiddenRoute.GATE)
             ClearReason.UNAVAILABLE -> navController.openHidden(HiddenRoute.UNAVAILABLE)
             ClearReason.UNREADABLE -> navController.openHidden(HiddenRoute.UNREADABLE_WALLET)

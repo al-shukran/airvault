@@ -57,6 +57,7 @@ fun ClearAirStopSlider(
     surface: Color? = null,
     labelLift: Dp = 0.dp,
     labelStyle: TextStyle = ClearAirType.label,
+    spoken: List<String> = labels,
 ) {
     val palette = LocalClearAirPalette.current
     val last = (labels.size - 1).coerceAtLeast(1)
@@ -75,7 +76,7 @@ fun ClearAirStopSlider(
                         0f..last.toFloat(),
                         (labels.size - 2).coerceAtLeast(0),
                     )
-                    stateDescription = labels.getOrElse(selected) { "" }
+                    stateDescription = spoken.getOrElse(selected) { "" }
                     setProgress { target ->
                         onSelect(target.roundToInt().coerceIn(0, last))
                         true

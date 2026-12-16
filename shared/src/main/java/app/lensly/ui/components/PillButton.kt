@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -85,11 +84,14 @@ private fun Capsule(text: String, onClick: () -> Unit, modifier: Modifier, enabl
     val off = clear?.takeIf { !enabled }
     // A busy capsule takes no tap at all; only its look differs from a disabled one.
     val live = enabled && !busy
+    // From LARGE_TEXT_SCALE a capsule keeps 8 dp at its sides, in either look.
+    val sides = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) 8.dp else if (clear != null) 24.dp else 28.dp
     Box(
         modifier = modifier
             .then(if (busy) Modifier.alpha(BUSY_ALPHA) else Modifier)
-            .then(if (clear != null) Modifier.heightIn(min = 52.dp) else Modifier.height(56.dp))
+            .heightIn(min = if (clear != null) 52.dp else 56.dp)
             .pressFeedback(interaction, enabled = enabled || clear != null)
+            .focusRing(interaction, LenslyPillShape, label)
             .clip(LenslyPillShape)
             .background(off?.raised ?: fill)
             .tapHaptic(haptics, live)
@@ -100,14 +102,14 @@ private fun Capsule(text: String, onClick: () -> Unit, modifier: Modifier, enabl
                 role = Role.Button,
                 onClick = onClick,
             )
-            .padding(horizontal = if (clear != null) (if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) 8.dp else 24.dp) else 28.dp, vertical = if (clear != null) 4.dp else 0.dp),
+            .padding(horizontal = sides, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = if (LocalUppercaseLabels.current) text.uppercase() else text,
             style = MaterialTheme.typography.labelLarge,
             color = off?.ink2 ?: label,
-            textAlign = if (clear != null) TextAlign.Center else TextAlign.Unspecified,
+            textAlign = TextAlign.Center,
         )
     }
 }

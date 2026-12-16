@@ -12,7 +12,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.layout.Box
@@ -260,7 +262,7 @@ private fun BulkProgress(derived: Int, count: Int) {
         text = "Deriving $derived of $count",
         style = ClearText.caption,
         color = palette.ink2,
-        modifier = Modifier.padding(top = ClearAirSpacing.xs),
+        modifier = Modifier.padding(top = ClearAirSpacing.xs).semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 

@@ -1,5 +1,6 @@
 package app.lensly.ui.components
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.lensly.ui.theme.fullLine
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
@@ -176,6 +177,7 @@ fun ListRow(
     val haptics = rememberKeyHaptics()
     val tapModifier = if (onClick != null) {
         Modifier
+            .focusRing(interaction, RoundedCornerShape(8.dp), MaterialTheme.colorScheme.onSurface, outsetX = 8.dp)
             .pressFeedback(interaction, enabled = enabled)
             .tapHaptic(haptics, enabled)
             .clickable(
