@@ -1,5 +1,6 @@
 package app.lumio.ui.kit
 
+import androidx.compose.foundation.layout.Column
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -60,6 +61,29 @@ class AddressGridSpokenTest {
         val spoken = spokenText(groups.joinToString(" "))
 
         assertEquals(groups, verbatimOf(spoken))
+    }
+
+    @Test
+    fun noGridLetsAScreenReaderReachAGroupOnItsOwn() {
+        compose.setContent {
+            ClearAirTheme {
+                Column {
+                    ClearAirAddressGrid(address = ADDRESS, cells = AddressCells(gap = 6.dp, pitch = 30.dp))
+                    AddressGrid(address = ADDRESS)
+                }
+            }
+        }
+        val pieces = (canonicalGroups() + groupAddress(ADDRESS).split(' ') + "0x").toSet()
+
+        assertEquals(emptyList(), readablePieces(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), pieces))
+    }
+
+    /** The texts among [pieces] on nodes a screen reader can reach: not hidden, and not below a node that clears its children's semantics. */
+    private fun readablePieces(node: SemanticsNode, pieces: Set<String>): List<String> {
+        val hidden = node.config.contains(SemanticsProperties.HideFromAccessibility)
+        val own = if (hidden) emptyList() else node.config.getOrNull(SemanticsProperties.Text).orEmpty().map { it.text }.filter { it in pieces }
+        val below = if (node.config.isClearingSemantics) emptyList() else node.children.flatMap { readablePieces(it, pieces) }
+        return own + below
     }
 
     private fun canonicalGroups(): List<String> = groupAddress(canonicalAddress(ADDRESS)).split(' ')
