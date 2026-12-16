@@ -141,6 +141,8 @@ internal fun HoldToSignButton(
     var touchHold by remember { mutableStateOf<Job?>(null) }
     // The hold started by a hardware key, which ends on the key up.
     var keyHold by remember { mutableStateOf<Job?>(null) }
+    // The key that started it, until that key is let go. No other key starts a hold or ends this one.
+    var heldKey by remember { mutableStateOf<Key?>(null) }
     // A hold that is cut off by the control becoming disabled leaves no bar behind.
     LaunchedEffect(enabled) {
         if (!enabled) {
@@ -165,13 +167,14 @@ internal fun HoldToSignButton(
         view.viewTreeObserver.addOnWindowFocusChangeListener(onFocusChange)
         onDispose { view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(onFocusChange) }
     }
-    // Another app's activity over Lensly pauses it. A pause ends a long-press hold or a key hold, and leaves no bar behind. A key up
+    // Another app's activity over Lensly pauses it. A pause ends a running hold and leaves no bar behind. A key up
     // may go to that activity, so a key hold cannot wait for it.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_PAUSE && (assistiveHold?.isActive == true || keyHold?.isActive == true)) {
+            if (event == Lifecycle.Event.ON_PAUSE && (assistiveHold?.isActive == true || touchHold?.isActive == true || keyHold?.isActive == true)) {
                 assistiveHold?.cancel()
+                touchHold?.cancel()
                 keyHold?.cancel()
                 scope.launch { fill.snapTo(0f) }
             }
@@ -221,7 +224,10 @@ internal fun HoldToSignButton(
                 when (event.type) {
                     KeyEventType.KeyDown -> {
                         // Only the first key down starts a hold: a held key repeats, and a repeat starts none.
-                        if (event.nativeKeyEvent.repeatCount == 0 && keyHold?.isActive != true && currentEnabled && windowInfo.isWindowFocused) {
+                        if (event.nativeKeyEvent.repeatCount == 0 && (heldKey == null || heldKey == event.key) && keyHold?.isActive != true &&
+                            currentEnabled && windowInfo.isWindowFocused
+                        ) {
+                            heldKey = event.key
                             tick.tap()
                             keyHold = scope.launch {
                                 fill.animateTo(1f, tween(HOLD_TO_SIGN_MILLIS, easing = LinearEasing))
@@ -233,10 +239,17 @@ internal fun HoldToSignButton(
                         true
                     }
                     KeyEventType.KeyUp -> {
-                        // Letting go ends a hold that is not full, and runs the bar back, as lifting a finger does.
-                        keyHold?.cancel()
-                        keyHold = null
-                        scope.launch { fill.animateTo(0f, tween(RELEASE_MILLIS)) }
+                        // Letting go ends a hold that is not full, and runs the bar back, as lifting a finger does. A hold that a touch or a
+                        // long press took over is already cancelled, and its bar is theirs.
+                        if (event.key == heldKey) {
+                            val hold = keyHold
+                            heldKey = null
+                            keyHold = null
+                            if (hold?.isCancelled == false) {
+                                hold.cancel()
+                                scope.launch { fill.animateTo(0f, tween(RELEASE_MILLIS)) }
+                            }
+                        }
                         true
                     }
                     else -> false
@@ -247,6 +260,7 @@ internal fun HoldToSignButton(
                 if (!it.isFocused && keyHold != null) {
                     keyHold?.cancel()
                     keyHold = null
+                    heldKey = null
                     scope.launch { fill.snapTo(0f) }
                 }
             }
