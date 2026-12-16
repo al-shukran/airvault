@@ -27,7 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -81,6 +83,7 @@ import app.lumio.ui.kit.canonicalAddress
 import app.lumio.ui.kit.lineWidth
 import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.kit.spokenMint
+import app.lumio.ui.kit.verbatimGroups
 import app.lumio.ui.kit.valuesStack
 import app.lumio.ui.shell.LumioPageScreen
 import kotlin.math.floor
@@ -662,7 +665,9 @@ internal fun AddressGrid(address: String, modifier: Modifier = Modifier) {
     val gap = 11.dp
     // A line holds up to five whole groups, and fewer when the width beside the prefix's column takes no more (#1972). A line breaks only between groups,
     // and a later line starts with a transparent prefix of the same width, so its groups line up under the first line's.
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+    // The address is one node that says every group verbatim, so the groups read as one address and not as the separate texts drawn.
+    val spoken = verbatimGroups(listOf(groups.mapIndexed { index, group -> if (index == 0) prefix + group else group }))
+    BoxWithConstraints(modifier = modifier.fillMaxWidth().clearAndSetSemantics { text = spoken }) {
         val gapPx = with(LocalDensity.current) { gap.toPx() }
         val groupPx = maxOf(measurer.measure("0000", style).size.width, measurer.measure("0000", edgeStyle).size.width).toFloat()
         val slotPx = if (prefix.isEmpty()) 0f else measurer.measure(prefix, style).size.width + gapPx

@@ -1,6 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -95,6 +96,25 @@ class LumioPressTest {
     }
 
     @Test
+    fun aKeyHeldWhileFocusMovesActivatesNeitherSurface() {
+        var taps = 0
+        compose.setContent {
+            LumenTheme {
+                Column {
+                    for (tag in listOf(TAG, OTHER)) {
+                        Box(Modifier.size(100.dp).testTag(tag).lumioPress(scale = SCALE, onClick = { taps++ }))
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag(TAG).requestFocus()
+        compose.onNodeWithTag(TAG).performKeyInput { keyDown(Key.Enter) }
+        compose.onNodeWithTag(OTHER).requestFocus()
+        compose.onNodeWithTag(OTHER).performKeyInput { keyUp(Key.Enter) }
+        assertEquals(0, taps)
+    }
+
+    @Test
     fun disabledIsNotFocusable() {
         compose.setPressable(enabled = false) { }
         compose.onNodeWithTag(TAG).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Focused))
@@ -102,6 +122,7 @@ class LumioPressTest {
 
     private companion object {
         const val TAG = "pressable"
+        const val OTHER = "other"
         const val SCALE = 0.5f
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -51,7 +50,7 @@ fun ClearAirAddressGrid(
         groups.forEachIndexed { index, group ->
             if (index > 0) append(if (groupsPerLine != null && index % groupsPerLine == 0) '\n' else ' ')
             val ink2 = dimmed || (index % 2 == 1 && !(lastGroupInk && index == groups.lastIndex))
-            withStyle(SpanStyle(color = if (ink2) palette.ink2 else palette.ink)) { append(group) }
+            withStyle(SpanStyle(color = if (ink2) palette.ink2 else palette.ink)) { withVerbatim(group) }
         }
     }
     if (cells == null) {
@@ -63,9 +62,9 @@ fun ClearAirAddressGrid(
     val middle = SpanStyle(color = palette.ink2, fontWeight = FontWeight.Medium)
     val prefix = groups.first().takeIf { it.startsWith("0x") }?.let { "0x" }
     val bare = listOf(groups.first().removePrefix(prefix.orEmpty())) + groups.drop(1)
-    val spoken = groups.chunked(perLine).joinToString("\n") { it.joinToString(" ") }
+    val spoken = verbatimGroups(groups.chunked(perLine))
     Layout(
-        modifier = modifier.semantics { text = AnnotatedString(spoken) },
+        modifier = modifier.semantics { text = spoken },
         content = {
             val silent = Modifier.semantics { hideFromAccessibility() }
             prefix?.let { Text(text = it, style = style.merge(SpanStyle(color = palette.ink3, fontWeight = FontWeight.Medium)), maxLines = 1, softWrap = false, modifier = silent) }
