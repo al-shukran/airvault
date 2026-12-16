@@ -255,18 +255,18 @@ class WalletPadTest {
     }
 
     @Test
-    fun trimKeepsALiveWalletLeftOnTheFreeListAndStillReachesAFullStep() {
+    fun trimKeepsAFullStepWhenALiveWalletIsLeftOnTheFreeList() {
         create()
         val real = unlock()
-        val wallet = real.createWallet()
+        val wallet = List(WALLET_SLOT_STEP + 1) { real.createWallet() }.first()
+        // Seventeen wallets need the second step, and one of them is listed as free.
         real.putRecord(wallet, "secret", byteArrayOf(1, 2, 3))
         val pad = WalletPad(layout, keys, real.copyOfVaultKey(), real.side)
-        pad.padTo(WALLET_SLOT_STEP * 2)
         pad.write(pad.freeSlots() + wallet)
 
         pad.trim()
 
-        assertEquals(WALLET_SLOT_STEP, folderCount())
+        assertEquals(WALLET_SLOT_STEP * 2, folderCount())
         assertContentEquals(byteArrayOf(1, 2, 3), real.getRecord(wallet, "secret"))
         pad.close()
         real.close()
