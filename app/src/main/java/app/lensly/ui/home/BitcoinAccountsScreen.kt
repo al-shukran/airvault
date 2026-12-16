@@ -34,6 +34,7 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.lenslyClearPalette
 
 /** The name of a Script Type, as the filter and the rows show it. */
@@ -77,6 +78,7 @@ fun BitcoinAccountsScreen(
     modifier: Modifier = Modifier,
 ) = LenslyClearTheme {
     val haptics = rememberKeyHaptics()
+    val reduced = LocalReducedMotion.current
     val haptic = LocalHapticFeedback.current
     val palette = lenslyClearPalette()
     val listState = rememberLazyListState()
@@ -158,7 +160,7 @@ fun BitcoinAccountsScreen(
                     item(key = "${account.scriptType}-${account.network}-${account.index}") {
                         AccountRow(
                             divider = divider,
-                            modifier = Modifier.animateItem(),
+                            modifier = if (reduced) Modifier else Modifier.animateItem(),
                             onClick = openAccount,
                             onLongClick = longPress,
                             avatar = { ProfileAvatar(identity = accountIdentity(position), size = 36.dp) },

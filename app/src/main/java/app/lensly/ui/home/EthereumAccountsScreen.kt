@@ -31,6 +31,7 @@ import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.lenslyClearPalette
 
 /** What an App screen's options sheet is open on: the App's options, or one account with its address as it was when it opened. */
@@ -72,6 +73,7 @@ fun EthereumAccountsScreen(
     listState: LazyListState = rememberLazyListState(),
 ) = LenslyClearTheme {
     val haptics = rememberKeyHaptics()
+    val reduced = LocalReducedMotion.current
     val palette = lenslyClearPalette()
     val haptic = LocalHapticFeedback.current
     var selecting by remember { mutableStateOf(false) }
@@ -189,7 +191,7 @@ fun EthereumAccountsScreen(
                         item(key = addresses[index]) {
                             AccountRow(
                                 divider = divider,
-                                modifier = Modifier.animateItem(),
+                                modifier = if (reduced) Modifier else Modifier.animateItem(),
                                 onClick = if (selecting) toggle else openAccount,
                                 onLongClick = if (selecting) null else longPress,
                                 // The row takes the tap, so the checkbox itself has no handler.
