@@ -151,6 +151,17 @@ class AddressTextTest {
     }
 
     @Test
+    fun theCopyActionOfAnAddressWithNoOnClickCopiesTheFullAddress() {
+        setAddress()
+
+        val action = compose.onNodeWithTag(ADDRESS_TEXT_TAG).fetchSemanticsNode().config[SemanticsActions.OnLongClick]
+        compose.runOnUiThread { action.action?.invoke() }
+
+        assertEquals(COPY_ADDRESS_LABEL, action.label)
+        assertEquals(ADDRESS, clipboardText())
+    }
+
+    @Test
     fun aRowShowsNoEthereumLogoUnlessItAsksForOne() {
         setAddress()
 
