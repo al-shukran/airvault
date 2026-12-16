@@ -1,5 +1,7 @@
 package app.lumio.tokens
 
+import app.lumio.ui.kit.insertedAtOnce
+import kotlin.test.assertFalse
 import app.lumio.evm.RpcFailure
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -52,6 +54,13 @@ class TypedAddressLookupTest {
         lookup.commit()
         advanceUntilIdle()
         assertEquals(listOf(usdcAddress), reads)
+    }
+
+    @Test
+    fun aCharacterTypedInTheMiddleIsNotAPaste() {
+        assertFalse(insertedAtOnce("abcd", "abXcd"))
+        assertFalse(insertedAtOnce("abcd", "abXd"))
+        assertTrue(insertedAtOnce("abcd", "abXYcd"))
     }
 
     /** The text as typing leaves it: the last character arrives on its own. */

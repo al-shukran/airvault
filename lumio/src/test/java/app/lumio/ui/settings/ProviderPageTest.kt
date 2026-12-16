@@ -149,6 +149,20 @@ class ProviderPageTest {
     }
 
     @Test
+    fun aKeyTypedOverAPastedOneIsMaskedAgain() {
+        show()
+        compose.runOnIdle {
+            val clipboard = ApplicationProvider.getApplicationContext<Context>().getSystemService(ClipboardManager::class.java)
+            clipboard.setPrimaryClip(ClipData.newPlainText("key", "7f3a9c12"))
+        }
+        compose.onNodeWithTag("api-key-paste").performClick()
+
+        compose.onNodeWithTag("api-key").performTextReplacement("q")
+
+        compose.onNodeWithTag("api-key").assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•")))
+    }
+
+    @Test
     fun theNetworksItServesAreCountedAndNamed() {
         show(networks = listOf("Ethereum", "Base", "Arbitrum"))
 

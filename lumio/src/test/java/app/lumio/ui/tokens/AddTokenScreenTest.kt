@@ -10,6 +10,10 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.assertTextContains
@@ -200,5 +204,18 @@ class AddTokenScreenTest {
         compose.onNodeWithTag("token-address").assertIsFocused().performImeAction()
         assertEquals(1, looked)
         assertNull(added)
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aHardwareEnterLooksThePastedAddressUp() {
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("address", "0x6b175474e89094c44da98b954eedeac495271d0f"))
+        show()
+        compose.onNodeWithTag("token-paste").performClick()
+
+        compose.onNodeWithTag("token-address").performKeyInput { pressKey(Key.Enter) }
+
+        assertEquals(1, looked)
     }
 }

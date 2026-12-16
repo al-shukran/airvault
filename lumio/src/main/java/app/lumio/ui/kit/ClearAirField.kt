@@ -168,7 +168,8 @@ fun ClearAirField(
                         focused = state.isFocused
                     }
                     .onPreviewKeyEvent { event ->
-                        val enterKey = secret && event.key == Key.Enter
+                        // A field with onCommit holds one value, so a hardware Enter applies it too and adds no line break.
+                        val enterKey = (secret || onCommit != null) && event.key == Key.Enter
                         if (enterKey && event.type == KeyEventType.KeyDown) enter()
                         enterKey
                     },

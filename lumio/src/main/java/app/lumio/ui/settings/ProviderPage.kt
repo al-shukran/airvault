@@ -331,7 +331,8 @@ internal fun ApiKeyEntry(required: Boolean, error: String?, onSave: (String) -> 
         label = if (required) "API Key (Required)" else "API Key (Optional)",
         value = draft,
         onValueChange = {
-            pasted = it.isNotEmpty() && (pasted || insertedAtOnce(draft, it))
+            // A key typed over the whole field starts again from one character, so it is masked again.
+            pasted = insertedAtOnce(draft, it) || (pasted && it.length > 1)
             draft = it
         },
         placeholder = "Paste a key for higher limits",
