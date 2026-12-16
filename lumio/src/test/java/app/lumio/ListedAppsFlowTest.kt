@@ -267,6 +267,8 @@ class ListedAppsFlowTest {
         // It places orders with an API key that the wallet registers by a signed message, under the trading key warning.
         val register = """["${hex(LIGHTER_REGISTER.toByteArray())}","$from"]"""
         sign("personal_sign", register, listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", "0x" + "ab".repeat(40))
+        val registerEcdsa = """["${hex(LIGHTER_REGISTER_ECDSA.toByteArray())}","$from"]"""
+        sign("personal_sign", registerEcdsa, listOf(TRADING_KEY_WARNING), "Allow Trading Without Lensly?", "0x02" + "ab".repeat(32))
         refusals()
     }
 
@@ -977,6 +979,8 @@ class ListedAppsFlowTest {
         const val AGENT = "0x1111111111111111111111111111111111111111"
         val LIGHTER_REGISTER = "Register Lighter Account\n\npubkey: 0x${"ab".repeat(40)}\nnonce: 0x0000000000000001\n" +
             "account index: 0x0000000000000002\napi key index: 0x0000000000000003\nOnly sign this message for a trusted client!"
+        val LIGHTER_REGISTER_ECDSA = "Register Lighter Account\n\npubkey: 0x02${"ab".repeat(32)}\nnonce: 0x0000000000000001\n" +
+            "account index: 0x0000000000000002\napi key index: 0x0000000000000003\nexpired at: 0x0000019b2a1c0000\nchainId: 0x0000000000000130"
 
         val SYSTEM = ByteArray(32)
         const val TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"

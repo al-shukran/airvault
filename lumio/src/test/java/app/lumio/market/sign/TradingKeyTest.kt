@@ -225,6 +225,20 @@ class TradingKeyTest {
         }
     }
 
+    /** lighter-go, IsZeroSchnorrPubKey and IsZeroECDSAPubKey: the zero key revokes, so it grants nothing. */
+    @Test
+    fun aLighterRevocationIsANormalRequest() {
+        val revocations = listOf(
+            register.replace(lighterPub, "00".repeat(40)),
+            registerEcdsa.replace(lighterEcdsaPub, "02" + "00".repeat(32)),
+        )
+        for (text in revocations) {
+            for (host in listOf("app.lighter.xyz", "app.gmx.io", "beefy.finance")) {
+                assertEquals(TradingKeyDecision.NotTradingKey, decide(host, message(text), MarketApps.ALL), "$host $text")
+            }
+        }
+    }
+
     @Test
     fun aKeyThatCannotBeReadIsRefused() {
         val unread = listOf(
