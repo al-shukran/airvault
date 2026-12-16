@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import app.airvault.core.model.AccountId
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -49,15 +50,15 @@ class RevealedContentSemanticsTest {
     @Test
     fun theFoldRowOfTheWalletExposesItsExpandedState() {
         setWallet()
-        compose.onNodeWithText(moreAccountsTitle(2)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
-        compose.onNodeWithText(moreAccountsTitle(2)).performClick()
-        compose.onNodeWithText(moreAccountsTitle(2)).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        compose.onNodeWithText(moreAccountsTitle(2), substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        compose.onNodeWithText(moreAccountsTitle(2), substring = true).performClick()
+        compose.onNodeWithText(moreAccountsTitle(2), substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
     }
 
     @Test
     fun theAccountsTheFoldRowRevealsAreAPoliteLiveRegion() {
         setWallet()
-        compose.onNodeWithText(moreAccountsTitle(2)).performClick()
+        compose.onNodeWithText(moreAccountsTitle(2), substring = true).performClick()
         compose.onNode(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertExists()
     }
 
