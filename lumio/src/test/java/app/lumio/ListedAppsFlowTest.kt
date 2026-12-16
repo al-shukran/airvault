@@ -305,7 +305,7 @@ class ListedAppsFlowTest {
     @Test
     fun sky() = appTest("Sky", "app.sky.money", reader = true) {
         connectEthereum()
-        approval(approve(USDS, SUSDS), SUSDS, UNREGISTERED)
+        approval(approve(USDS, SUSDS), SUSDS, TOKEN_OR_NFT, UNREGISTERED)
         call(transaction(SUSDS, data("deposit(uint256,address)", "100", from)))
         refusals()
     }
@@ -950,6 +950,9 @@ class ListedAppsFlowTest {
         const val APPROVAL_NOTE = "Check the spender and the amount on Lensly before you approve."
         const val APPROVAL_TITLE = "Let a Contract Spend Your USDC?"
         const val SPEND = "This spender can move up to 100 USDC, now and later."
+        /** Lensly's warning on an approve of a contract outside its token list (#4170). */
+        const val TOKEN_OR_NFT = "Approval: Lensly cannot tell whether this contract is a token or an NFT collection. " +
+            "The number can be an NFT token ID, which lets the spender take that NFT, or an amount of tokens the spender can spend."
         const val UNREGISTERED = "This contract is not in Lensly's token registry, so Lensly cannot check its name or decimals."
         const val TYPED_WARNING = "Lumio cannot check what this signature allows. It can be used later, with no further request to you."
         const val TRADING_KEY_WARNING =
