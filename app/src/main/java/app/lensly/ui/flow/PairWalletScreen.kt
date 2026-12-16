@@ -296,12 +296,14 @@ internal fun PairWizard(
     // The check is held by a view model of the screen's back stack entry, so a rotation still routes its outcome (#3608).
     val work = viewModel { PasswordCheckWork() }
     val checking = work.checking
+    var refused by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
+                refused = false
                 work.stopped()
             }
         }
@@ -322,12 +324,12 @@ internal fun PairWizard(
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
+                refused = false
                 step = PairStep.INSTRUCTIONS
             }
         }
     }
     // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
-    var refused by remember { mutableStateOf(false) }
     val result = work.result
     LaunchedEffect(result) {
         when (result) {
@@ -336,7 +338,7 @@ internal fun PairWizard(
             // one that ends once the password step is no longer shown, as on a wizard that a rotation started again.
             PasswordCheck.Accepted ->
                 if (passwordAsked && work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-            PasswordCheck.Rejected -> refused = true
+            PasswordCheck.Rejected -> refused = passwordAsked
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }

@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,7 @@ import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -162,6 +164,42 @@ class GateRotationTest {
         awaitUntil { showing(GALLERY_TITLE) }
         assertTrue(showing(GALLERY_TITLE), "the password typed before the rotation opens the photos after it")
         assertEquals(emptyList(), routed)
+    }
+
+    @Test
+    fun aWrongPasswordAtTheGateIsAnnouncedToAScreenReader() {
+        runBlocking { assertEquals(CreateResult.Created, vault.create(APP.toCharArray())) }
+        showHidden()
+
+        assertWrongPasswordAnnounced()
+    }
+
+    @Test
+    fun aWrongPasswordAtTheGalleryGateIsAnnouncedToAScreenReader() {
+        runBlocking { assertEquals(CreateResult.Created, vault.create(APP.toCharArray())) }
+        showGallery()
+
+        assertWrongPasswordAnnounced()
+    }
+
+    private fun assertWrongPasswordAnnounced() {
+        val announced = { compose.onAllNodesWithContentDescription(REFUSED_ANNOUNCEMENT).fetchSemanticsNodes() }
+        assertTrue(announced().isEmpty(), "nothing was refused yet")
+
+        type(WRONG)
+        done()
+        awaitUntil { announced().isNotEmpty() }
+
+        assertEquals(1, announced().size, "the wrong try is announced")
+
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        // The keyboard ignores keys until the first check has been routed.
+        awaitUntil { !showing(UNLOCKING) }
+        submitHeld(WRONG)
+        assertTrue(announced().isEmpty(), "the next check clears it, so a second refusal is a new announcement")
+        release()
+        awaitUntil { announced().isNotEmpty() }
+        assertEquals(1, announced().size, "the second wrong try is announced")
     }
 
     /** Creates the vault with an erase after the fewest wrong tries, and makes all of them but the last. */

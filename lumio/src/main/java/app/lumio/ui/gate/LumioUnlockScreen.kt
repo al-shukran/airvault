@@ -31,6 +31,7 @@ import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.navigation.UnlockUi
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -82,6 +83,7 @@ fun LumioUnlockScreen(state: UnlockUi) {
                     focused = focused && !state.busy,
                     placeholder = "Type your password",
                 )
+                RefusalAnnouncement(state.refused)
                 Spacer(Modifier.height(ClearAirSpacing.sm))
                 GateStatus(state)
 

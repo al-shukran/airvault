@@ -27,7 +27,7 @@ enum class ShredOutcome {
 /** Where a destructive flow is: the App Password, then the warning with its confirmation, then the outcome. */
 sealed interface ShredStep {
     /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean) : ShredStep
+    data class Password(val busy: Boolean, val refused: Boolean = false) : ShredStep
 
     /** The password was right. Nothing is erased until the owner confirms. [busy] while the erase runs. */
     data class Confirm(val busy: Boolean) : ShredStep
@@ -71,7 +71,7 @@ class ShredFlow(private val ports: ShredPorts) {
                         accepted = check
                         ShredStep.Confirm(busy = false)
                     }
-                    ShredCheck.Rejected -> ShredStep.Password(busy = false)
+                    ShredCheck.Rejected -> ShredStep.Password(busy = false, refused = true)
                     ShredCheck.Erased -> ShredStep.Ended(ShredOutcome.VAULT_ERASED)
                     ShredCheck.Unavailable -> ShredStep.Ended(ShredOutcome.UNAVAILABLE)
                 }

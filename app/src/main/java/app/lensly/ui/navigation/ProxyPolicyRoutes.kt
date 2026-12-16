@@ -136,10 +136,10 @@ internal class ProxyPolicyWork : ViewModel() {
 
     /** Saves [step]'s policy behind [password], which the vault zeroes. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: ProxyPolicyStep.Password) {
-        this.step = step.copy(busy = true)
+        this.step = step.copy(busy = true, refused = false)
         viewModelScope.launch {
             when (val outcome = savePolicy(gate, password, step.policy)) {
-                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false)
+                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = true)
                 else -> exit = outcome
             }
         }

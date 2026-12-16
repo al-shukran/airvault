@@ -24,7 +24,7 @@ enum class EntryGestureOutcome {
  */
 sealed interface EntryGestureStep {
     /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean) : EntryGestureStep
+    data class Password(val busy: Boolean, val refused: Boolean = false) : EntryGestureStep
 
     /**
      * The password was right. The owner performs the new gesture on the practice surface. [busy] while it is saved.
@@ -68,7 +68,7 @@ class EntryGestureChangeFlow(
                 current.value = EntryGestureStep.Password(busy = true)
                 current.value = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> EntryGestureStep.Practice(busy = false)
-                    PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false)
+                    PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false, refused = true)
                     PasswordCheck.Erased -> EntryGestureStep.Ended(EntryGestureOutcome.ERASED)
                     PasswordCheck.Unavailable -> EntryGestureStep.Ended(EntryGestureOutcome.UNAVAILABLE)
                 }

@@ -89,6 +89,7 @@ fun EntryGestureChangeScreen(
         when (val current = step) {
             is EntryGestureStep.Password -> PasswordStep(
                 busy = current.busy,
+                refused = current.refused,
                 length = length,
                 onKey = { c ->
                     if (awaitingPassword && password.append(c)) length = password.length

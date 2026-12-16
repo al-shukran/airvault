@@ -51,6 +51,7 @@ fun ShredScreen(
     when (step) {
         is ShredStep.Password -> PasswordStep(
             busy = step.busy,
+            refused = step.refused,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,

@@ -50,6 +50,20 @@ class UnlockScreenTest {
     }
 
     @Test
+    fun theRefusalIsInTheAccessibilityTreeAScreenReaderReads() {
+        lateinit var view: android.view.View
+        compose.setContent {
+            view = androidx.compose.ui.platform.LocalView.current
+            CoverTheme { UnlockScreen(length = 0, busy = false, refused = true, onKey = {}, onBackspace = {}, onSubmit = {}) }
+        }
+        val id = compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).fetchSemanticsNode().id
+
+        val info = compose.runOnIdle { view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) }
+
+        assertEquals(REFUSED_ANNOUNCEMENT, info?.contentDescription?.toString())
+    }
+
+    @Test
     fun noRefusalIsAnnouncedBeforeAnyTryIsRefused() {
         setUnlock()
 

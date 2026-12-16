@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -22,12 +21,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.DotProgress
 import app.lensly.ui.theme.ClearAirPalette
@@ -181,12 +182,16 @@ const val REFUSED_ANNOUNCEMENT = "That password did not work. Try again."
 
 /**
  * Announces a refused try to a screen reader and draws nothing, so the screen looks as it did. The node stays composed, and its
- * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce.
+ * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce. It takes no
+ * room in the layout but is one pixel large, over the content above it: a node with empty bounds is left out of the accessibility tree.
  */
 @Composable
 fun RefusalAnnouncement(refused: Boolean) {
     Spacer(
-        Modifier.size(0.dp).semantics {
+        Modifier.layout { measurable, _ ->
+            val pixel = measurable.measure(Constraints.fixed(1, 1))
+            layout(0, 0) { pixel.place(0, -1) }
+        }.semantics {
             liveRegion = LiveRegionMode.Polite
             if (refused) contentDescription = REFUSED_ANNOUNCEMENT
         },

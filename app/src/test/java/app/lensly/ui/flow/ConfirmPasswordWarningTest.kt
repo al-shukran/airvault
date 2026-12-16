@@ -1,13 +1,21 @@
 package app.lensly.ui.flow
 
+import android.view.View
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.CoverTheme
+import app.lensly.ui.wallet.PasswordStep
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,5 +46,41 @@ class ConfirmPasswordWarningTest {
 
         compose.onNodeWithText("2 tries left before this vault is erased", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Checking", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun aRefusedTryIsInTheAccessibilityTreeOfTheSignPage() = assertAnnounced {
+        ConfirmPasswordScreen(length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, refused = true)
+    }
+
+    @Test
+    fun aRefusedTryIsInTheAccessibilityTreeOfThePasswordStep() = assertAnnounced {
+        PasswordStep(
+            busy = false,
+            length = 0,
+            onKey = {},
+            onBackspace = {},
+            onSubmit = {},
+            onBack = {},
+            modifier = Modifier,
+            title = "Show Secret",
+            prompt = "Enter your Application Password.",
+            stepCount = 2,
+            refused = true,
+        )
+    }
+
+    /** A screen reader reads the platform's accessibility tree, which leaves out a node with empty bounds. */
+    private fun assertAnnounced(page: @Composable () -> Unit) {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            CoverTheme(page)
+        }
+        val id = compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).fetchSemanticsNode().id
+
+        val info = compose.runOnIdle { view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) }
+
+        assertEquals(REFUSED_ANNOUNCEMENT, info?.contentDescription?.toString())
     }
 }

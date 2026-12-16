@@ -35,6 +35,7 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.settings.FailureCapChoice
 import app.lensly.ui.theme.LumenTheme
 import java.io.File
@@ -125,6 +126,7 @@ class SettingsRotationTest {
         awaitUntil { !showing(CHECKING) }
         assertEquals(FAILURE_CAP, route(), "a wrong password stays on the screen")
         assertFalse(showing(CHECKING), "a wrong password returns to the password step")
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertExists()
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
 
         submitHeld(APP)
@@ -176,6 +178,22 @@ class SettingsRotationTest {
         awaitUntil { route() == SETTINGS }
         assertEquals(SETTINGS, route(), "the saved policy returns to Settings after the rotation")
         assertEquals(ProxyPolicy.REFUSE_ALL_PROXIES, SettingsStore(gate.openSession()!!).load().proxyPolicy)
+    }
+
+    @Test
+    fun aWrongProxyPolicyPasswordIsAnnouncedAndTheNextCheckClearsIt() {
+        show(PROXY_POLICY)
+        choosePolicy()
+
+        WRONG.forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
+        compose.onNodeWithContentDescription("Done").performClick()
+        awaitUntil { !showing(CHECKING) }
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertExists()
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+
+        submitHeld(WRONG)
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
+        release()
     }
 
     /** Sets the fewest wrong tries before the erase, and makes all of them but the last. */

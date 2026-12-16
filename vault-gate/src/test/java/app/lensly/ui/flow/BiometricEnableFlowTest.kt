@@ -30,7 +30,7 @@ class BiometricEnableFlowTest {
 
         flow.submitPassword("wrong".toCharArray())
 
-        assertEquals(BiometricEnableStep.Password(busy = false), flow.state.value)
+        assertEquals(BiometricEnableStep.Password(busy = false, refused = true), flow.state.value)
         assertEquals(0, ports.prompts)
     }
 
