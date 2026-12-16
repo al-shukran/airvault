@@ -301,6 +301,7 @@ private fun ChainIsland(
                         incomplete = foldIncomplete,
                         divider = rows.isNotEmpty(),
                         valueLayout = ValueLayout(widthPx, foldPx, stacked),
+                        expanded = expanded,
                         onClick = { expanded = !expanded },
                     )
                 }
@@ -418,7 +419,7 @@ private fun accountValueLines(account: WalletAccount, topToken: String?, usd: Do
  * when one of them is [WalletAccount.incomplete]. Opening it shows them.
  */
 @Composable
-private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, incomplete: Boolean, divider: Boolean, valueLayout: ValueLayout?, onClick: () -> Unit) {
+private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolean, incomplete: Boolean, divider: Boolean, valueLayout: ValueLayout?, expanded: Boolean, onClick: () -> Unit) {
     ClearAirRow(
         title = moreAccountsTitle(count),
         description = summary,
@@ -434,6 +435,7 @@ private fun FoldRow(count: Int, summary: String, usd: Double?, showTotal: Boolea
                 }
             }
         },
+        expanded = expanded,
         onClick = onClick,
         divider = divider,
         chevron = false,
