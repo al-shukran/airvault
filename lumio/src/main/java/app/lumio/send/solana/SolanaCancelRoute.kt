@@ -434,6 +434,7 @@ internal fun SolanaCancelFlow(
                 offline = offline,
                 onBack = onLeave,
                 onLock = onLock,
+                overlayOpen = sheetOpen,
                 refusal = refusal,
             )
             SolanaFeeSheet(

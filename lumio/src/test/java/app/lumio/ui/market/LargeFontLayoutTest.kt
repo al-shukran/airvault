@@ -1,6 +1,17 @@
 package app.lumio.ui.market
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.core.app.ActivityOptionsCompat
+import app.lumio.ui.scan.CAMERA_DENIED_TEXT
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -41,6 +52,8 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val LONG_NAME = "Family savings for the long term"
 private const val ACCOUNT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+private const val COMPACT_CARD_WIDTH = 196.0
+private const val COMPACT_CARD_HEIGHT = 166.0
 
 /** The marketplace's pages at 200% font on a short phone (#3889): nothing hides behind a button that the approved frames show. */
 @RunWith(RobolectricTestRunner::class)
@@ -81,6 +94,41 @@ class LargeFontLayoutTest {
         assertTrue("the title ends at ${title.bottom}, the note starts at ${note.top}", title.bottom <= note.top)
     }
 
+    /** #4247: with the camera refused, the note takes the compact card's size at 200% font, so the title stays above the reject line and the words fit the note. */
+    @Test
+    fun theDeniedNoteOfTheSiteScanTakesTheCompactCardSize() {
+        val camera = RefusedCamera()
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        show { CompositionLocalProvider(LocalActivityResultRegistryOwner provides camera) { SiteScanPage(reading = null, notice = null, onText = {}, onBack = {}, onLock = {}) } }
+        compose.runOnUiThread { camera.refuse() }
+        compose.waitForIdle()
+
+        val note = compose.onNode(polite and hasAnyDescendant(hasText(CAMERA_DENIED_TEXT)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(COMPACT_CARD_WIDTH, (note.right - note.left).value.toDouble(), 0.5)
+        assertEquals(COMPACT_CARD_HEIGHT, (note.bottom - note.top).value.toDouble(), 0.5)
+        val title = bounds("Point at Lensly's Reply")
+        val reject = bounds("Lensly showed something you didn't expect? Reject it there.")
+        assertTrue("the title ends at ${title.bottom}, the reject line starts at ${reject.top}", title.bottom <= reject.top)
+        val words = bounds("Allow Camera in Settings, then come back here.")
+        assertTrue("the words end at ${words.bottom}, the note ends at ${note.bottom}", words.bottom <= note.bottom)
+        val open = bounds("Open Settings")
+        assertTrue("the button ends at ${open.bottom}, the note ends at ${note.bottom}", open.bottom <= note.bottom)
+    }
+
+    /** The camera prompt, refused by the test. */
+    private class RefusedCamera : ActivityResultRegistryOwner {
+        private val asked = mutableListOf<Int>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                asked += requestCode
+            }
+        }
+
+        fun refuse() {
+            assertTrue("the camera was not asked for", activityResultRegistry.dispatchResult(asked.single(), false))
+        }
+    }
+
     @Test
     fun thePositionNoteStartsItsLine() {
         val aave = MarketApps.ALL.first { it.name == "Aave" }
@@ -111,6 +159,70 @@ class LargeFontLayoutTest {
         assertTrue("$name and $value are on two lines", name.top < value.bottom && value.top < name.bottom)
         val warning = bounds("This spender can move up to 100 USDC, now and later.", unmerged = true)
         assertTrue("the warning is not before the rows", warning.bottom <= name.top)
+    }
+
+    /** A line of a title or caption ends after a space, a dot or a hyphen, never inside a label of the host. Zero-width breaks are not drawn. */
+    private fun assertBreaksOnlyBetweenLabels(text: String) {
+        val result = layout(text)
+        for (line in 0 until result.lineCount - 1) {
+            val kept = result.layoutInput.text.text.substring(result.getLineStart(line), result.getLineEnd(line)).replace(Char(0x200B).toString(), "")
+            assertTrue("line ${line + 1} of \"$text\" ends inside a label: \"$kept\"", kept.endsWith(" ") || kept.endsWith(".") || kept.endsWith("-"))
+        }
+    }
+
+    private fun assertLastLineHoldsMoreThanItsMark(text: String) {
+        val result = layout(text)
+        val last = result.lineCount - 1
+        assertTrue("the last line of \"$text\" holds only the mark", result.getLineEnd(last) - result.getLineStart(last) > 1)
+    }
+
+    private fun showSolanaSign(host: String) = show {
+        SolanaSignSheet(host, LONG_NAME, ACCOUNT, SolanaSheet(emptyList(), emptyList(), "0.000005 SOL", emptyList()), {}, {})
+    }
+
+    private fun assertSolanaTitleOf(host: String) {
+        showSolanaSign(host)
+        val title = "Sign a Request from $host?"
+        assertBreaksOnlyBetweenLabels(title)
+        assertLastLineHoldsMoreThanItsMark(title)
+    }
+
+    @Test
+    fun aSolanaTitleOf12CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.aave.com")
+
+    @Test
+    fun aSolanaTitleOf14CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.kamino.xyz")
+
+    @Test
+    fun aSolanaTitleOf16CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.marginfi.com")
+
+    @Test
+    fun aSolanaTitleOf20CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.jupiter.exchange")
+
+    @Test
+    fun aConnectedSiteRowBreaksOnlyBetweenLabels() {
+        val site = ConnectedSite(SiteOrigin.of("https://app.some-long-marketplace.example")!!, MarketChainFamily.ETHEREUM, "Aave", "Ethereum", "Demo 0")
+        show { ConnectedSitesPage(listOf(site), offline = null, onBack = {}, onLock = {}, onDisconnect = {}) }
+
+        assertBreaksOnlyBetweenLabels("app.some-long-marketplace.example")
+    }
+
+    @Test
+    fun anApprovalCaptionBreaksOnlyBetweenLabels() {
+        val host = "app.some-long-marketplace.example"
+        val draft = ApprovalFixture.draft(BigInteger.valueOf(100_000_000))
+        val facts = approvalFactsOf(draft.approval, host, LONG_NAME, ACCOUNT, "Ethereum", emptyList(), AssetIconSpec.Letter("U"), ZoneOffset.UTC)
+        show { ApprovalSheet(draft, facts, {}, {}) }
+
+        assertBreaksOnlyBetweenLabels("Requested by $host")
+    }
+
+    @Test
+    fun anExpiredRequestButtonBreaksOnlyBetweenLabels() {
+        val host = "app.some-long-marketplace.example"
+        show { RequestExpiredPage(host, onDone = {}, onLock = {}) }
+
+        assertBreaksOnlyBetweenLabels("Back to $host")
     }
 
     private fun assertUnderItsName(value: String) {

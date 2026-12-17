@@ -90,6 +90,7 @@ import app.lumio.ui.kit.FONT_ROUNDING
 import app.lumio.ui.kit.FrameColumn
 import app.lumio.ui.kit.cssLine
 import app.lumio.ui.kit.frameHeight
+import app.lumio.ui.kit.hiddenFromAccessibilityWhen
 import app.lumio.ui.kit.inLineBox
 import app.lumio.ui.kit.spacedLikeCss
 import app.lumio.ui.kit.splitAmount
@@ -157,6 +158,8 @@ internal fun AssetPage(
     onLock: () -> Unit,
     onAllActivity: () -> Unit,
     activity: @Composable () -> Unit,
+    /** An overlay the route draws over this page, such as the receive sheet, is open. */
+    overlayOpen: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     val senders = accounts.filter { it.onSend != null }
@@ -177,7 +180,7 @@ internal fun AssetPage(
             opening = null
         }
     }
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(overlayOpen || picker != null)) {
         AssetTopBar(name = name, watched = watched, onWatch = onWatch, onBack = onBack, onLock = onLock)
         // A lazy list, so the activity is composed when it scrolls in, not on the page's first frame. The sections above it are one frame column, so
         // each sits where the frame puts it at any density.

@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,7 +66,9 @@ import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.kit.LocalOpenSheets
 import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.hiddenFromAccessibilityWhen
 import app.lumio.ui.kit.saysWhole
 
 /** The sheet's offset from the top, and the one it has at a large font, where the sheet needs the room. */
@@ -100,9 +104,10 @@ internal fun BrowserScreen(
     sheet: @Composable () -> Unit = {},
     web: @Composable (Modifier) -> Unit,
 ) {
+    val openSheets = remember { mutableIntStateOf(0) }
     Box(modifier = modifier.fillMaxSize()) {
         // The page and the footer of a page that did not load end above the navigation bar.
-        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars)) {
+        Column(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.navigationBars).hiddenFromAccessibilityWhen(openSheets.intValue > 0)) {
             BrowserBar(visit.host, visit.unlisted, network, networkIcon, account, onClose, onLock)
             if (visit.unlisted) UnlistedStrip()
             // The line states no result of a signature, which only the site knows.
@@ -113,8 +118,10 @@ internal fun BrowserScreen(
                 if (visit.failed != null) DidNotLoad(visit.host, onTryAgain = { visit.retry()?.let(onOpenLink) }, onClose = onClose)
             }
         }
-        LeaveSheet(visit, onOpenLink)
-        sheet()
+        CompositionLocalProvider(LocalOpenSheets provides openSheets) {
+            LeaveSheet(visit, onOpenLink)
+            sheet()
+        }
     }
 }
 

@@ -82,6 +82,7 @@ import app.lumio.ui.kit.ClearAirTone
 import app.lumio.ui.kit.ValueLayout
 import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.decorativeMark
 import app.lumio.ui.kit.lineWidth
 import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.kit.spokenMint
@@ -181,9 +182,10 @@ internal fun SendPage(
     onLock: () -> Unit,
     bottomAction: (@Composable () -> Unit)? = null,
     close: Boolean = false,
+    overlayOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, close = close) {
+    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, close = close, overlayOpen = overlayOpen) {
         SendPageFrame(bottomAction = bottomAction, content = content)
     }
 }
@@ -371,12 +373,15 @@ fun SendAmountPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    /** An overlay drawn over this page, such as the coin picker, is open. */
+    overlayOpen: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
         title = "Send $symbol",
         backLabel = backLabel,
         offline = offline,
+        overlayOpen = overlayOpen,
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
@@ -504,6 +509,7 @@ fun SendReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    overlayOpen: Boolean = false,
     confirms: List<SendConfirm> = emptyList(),
     canShow: Boolean = true,
     lenslyShows: String = SAME_AMOUNT_HINT,
@@ -518,6 +524,7 @@ fun SendReviewPage(
         offline = offline,
         onBack = onBack,
         onLock = onLock,
+        overlayOpen = overlayOpen,
         bottomAction = {
             SendHint(text = lenslyShows, bottom = 14.dp)
             ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && waitsFor == null)
@@ -808,7 +815,7 @@ private fun TimeLimitWarning(text: String) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        Text(text = "!", style = ClearAirType.label, color = color)
+        Text(text = "!", style = ClearAirType.label, color = color, modifier = Modifier.decorativeMark())
         Text(text = text, style = ClearAirType.label, color = color, modifier = Modifier.weight(1f, fill = false))
     }
 }

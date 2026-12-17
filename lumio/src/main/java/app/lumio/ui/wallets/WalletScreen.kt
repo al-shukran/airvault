@@ -25,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -249,6 +250,8 @@ private fun ChainIsland(
 ) {
     val fold = foldAccounts(group, usdOf, tokenUsdOf = { tokenUsd[it] })
     var expanded by rememberSaveable(family) { mutableStateOf(false) }
+    // The names a screen reader hears when the fold opens are taken then (#4195), so a refresh that changes the folded set does not repeat them (#4246).
+    val revealedNames = remember(expanded) { fold.folded.joinToString(", ") { accountTitle(it) } }
     val measurer = rememberTextMeasurer()
     val amountOf: (Double) -> String = LocalFiat.current::amount
     val foldUsd = groupUsd(fold.folded, usdOf)
@@ -317,7 +320,7 @@ private fun ChainIsland(
                             onClick = { expanded = !expanded },
                         )
                         // A screen reader names the revealed accounts when the fold row opens (#4127). Names only: balances refresh.
-                        if (expanded) RevealAnnouncement(fold.folded.joinToString(", ") { accountTitle(it) })
+                        if (expanded) RevealAnnouncement(revealedNames)
                     }
                 }
             }

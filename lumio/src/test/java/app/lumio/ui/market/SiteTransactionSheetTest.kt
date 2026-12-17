@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.evm.signer.DataType
@@ -57,6 +59,7 @@ import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.TransactionDetails
 import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.kit.canonicalAddress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -66,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import app.lumio.evm.RpcFailure
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
@@ -364,8 +368,11 @@ class SiteTransactionSheetTest {
 
         show { SiteTransactionSheet("app.aave.com", "Demo 0", from, partly, null, null, {}, {}) }
 
-        assertShows("Data · 228 bytes", "Lensly cannot read this call.")
+        assertShows("Data · 228 bytes", "Lensly cannot read this call.", "app.aave.com")
         assertHides("Unknown Contract Calls")
+        // #4228: the warning's "!" mark and the host's initial in the disc are decorative, so neither is spoken.
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("A", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -422,6 +429,19 @@ class SiteTransactionSheetTest {
 
             assertEquals(PageProvider.INTERNAL, (refusing.await().exceptionOrNull() as ProviderFailure).code)
         }
+    }
+
+    /** #4224: a permit whose token read fails is refused on screen, and the site is not told the endpoint's words. */
+    @Test
+    fun aPermitWhoseTokenCannotBeReadIsRefusedOnScreen() = runBlocking {
+        val request = SiteRequest.TypedData(origin, 1L, from, JsonArray(listOf(JsonPrimitive(from), JsonPrimitive("{}"))))
+        val refusing = async(start = CoroutineStart.UNDISPATCHED) {
+            runCatching { requests.jobAfter(request) { throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "down") } }
+        }
+        withTimeout(20_000) { while (requests.refused == null && !refusing.isCompleted) delay(10) }
+        assertEquals("Lumio could not read the token of this approval. down", requests.refused?.reason)
+        requests.close()
+        assertEquals(PageProvider.INTERNAL, (refusing.await().exceptionOrNull() as ProviderFailure).code)
     }
 
     @Test
@@ -520,7 +540,7 @@ class SiteTransactionSheetTest {
         await { shows("Request Refused") }
         assertShows("From app.aave.com")
 
-        compose.onNodeWithText("Back to app.aave.com").performClick()
+        compose.onNodeWithText("Back to app.aave.com".breakableHost()).performClick()
 
         await { sent.any { "4200" in it } && !shows("Request Refused") }
     }

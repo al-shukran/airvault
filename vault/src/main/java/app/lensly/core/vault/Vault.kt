@@ -2823,7 +2823,7 @@ private fun resealTwin(source: File, realPhotoKey: ByteArray, publicKey: ByteArr
         false
     } finally {
         // Nothing is left after the rename; a copy that threw anything else must not leave its temp file, which shows a Duress Password.
-        temp?.delete()
+        if (!tempLeftByKillForTesting) temp?.delete()
         target.parentFile?.setLastModified(0L)
     }
 }
@@ -2869,10 +2869,17 @@ private fun writeRandomTwin(source: File, target: File) {
     } catch (e: IOException) {
         // The twin is left as it was.
     } finally {
-        temp?.delete()
+        if (!tempLeftByKillForTesting) temp?.delete()
         target.parentFile?.setLastModified(0L)
     }
 }
+
+/**
+ * Test hook: when true, a copy that ends early does not delete its temp file, as if the process died there. A real kill runs no cleanup, so the
+ * temp file stays until [repairPhotoFolders] shreds it at the next unlock (docs/auditing-airvault.md, 7.5).
+ */
+@Volatile
+internal var tempLeftByKillForTesting = false
 
 /**
  * Shreds the temp files that a kill left in the two photo folders, and every photo file that has no file of the same name in the other

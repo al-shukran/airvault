@@ -119,6 +119,16 @@ private val sheetOffset = spring<IntOffset>(dampingRatio = 0.9f, stiffness = 520
  */
 internal val LocalOpenSheets = compositionLocalOf<MutableIntState?> { null }
 
+/** Counts the caller as an open overlay of the page that provides [LocalOpenSheets] while it is in the composition, as a sheet does. */
+@Composable
+internal fun CountsAsOpenSheet() {
+    val openSheets = LocalOpenSheets.current
+    DisposableEffect(openSheets) {
+        openSheets?.let { it.intValue++ }
+        onDispose { openSheets?.let { it.intValue-- } }
+    }
+}
+
 /** Hides a page from accessibility while an overlay is open above it, so a screen reader reaches only the overlay. */
 internal fun Modifier.hiddenFromAccessibilityWhen(overlayOpen: Boolean): Modifier =
     if (overlayOpen) semantics { hideFromAccessibility() } else this

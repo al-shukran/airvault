@@ -197,6 +197,16 @@ class NetworkFeeSheetTest {
         assertEquals("9", fieldsFor(suggested, FeeStop.Fast, typed).nonce)
     }
 
+    /** #4228: the nonce warning's "!" mark is decorative, so TalkBack speaks the warning alone. */
+    @Test
+    fun theNonceWarningSpeaksNoExclamationMark() {
+        showSheet(inUse = inUse)
+        compose.onNode(hasSetTextAction() and hasText("7")).performTextReplacement("9")
+
+        compose.onNodeWithText("Nonces 7 to 8 are not used yet. This send can wait until they are.").assertExists()
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test
     fun aRefusedNonceIsDroppedWhenTheSheetCloses() {
         val applied = mutableListOf<PreparedSend>()
