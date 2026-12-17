@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -21,6 +22,8 @@ import app.lensly.app.VaultGate
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletRecords
 import app.lensly.app.WalletStore
+import app.lensly.app.AppNotInstalled
+import app.lensly.app.secretReadSeam
 import app.lensly.app.testVaultGate
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -29,6 +32,9 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.WalletRecordNames
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -306,6 +312,100 @@ class UnreadableSecretRoutesTest {
         }
 
         assertNotNull(gate.openSession(), "the vault stays open")
+    }
+
+    /** Set Up Again whose write fails after its screen left does not pop the screen that is shown now (#4236). */
+    @Test
+    fun setUpAgainWhoseWriteFailsWithAnIoErrorAfterTheScreenLeftDoesNotPop() = setUpAgainFailsAfterLeaving(java.io.IOException("disk"))
+
+    @Test
+    fun setUpAgainWhoseWriteIsRefusedAfterTheScreenLeftDoesNotPop() = setUpAgainFailsAfterLeaving(IllegalArgumentException("set up first"))
+
+    private fun setUpAgainFailsAfterLeaving(failure: Exception) {
+        val id = newWallet()
+        store.installApp(id, WalletApp.SOLANA)
+        damageSealedRecord(id, WalletRecordNames.SOLANA)
+        val nav = show(HiddenRoute.appUnreadable(id, WalletApp.SOLANA))
+        waitForText("This App Could Not Be Read")
+
+        assertNoNavigationAfterLeaving(nav, failure, HiddenRoute.APP_UNREADABLE, "This App Could Not Be Read") {
+            compose.onAllNodesWithText("Set Up Solana Again").onLast().performClick()
+        }
+    }
+
+    /** The write fails while the screen is still composed through its exit transition: the screen shown now is not popped (#4300 review). */
+    @Test
+    fun setUpAgainWhoseWriteFailsDuringTheExitDoesNotPop() {
+        val id = newWallet()
+        store.installApp(id, WalletApp.SOLANA)
+        damageSealedRecord(id, WalletRecordNames.SOLANA)
+        val nav = show(HiddenRoute.appUnreadable(id, WalletApp.SOLANA))
+        waitForText("This App Could Not Be Read")
+
+        assertNoNavigationAfterLeaving(nav, IOException("disk"), HiddenRoute.APP_UNREADABLE, "This App Could Not Be Read", releaseAtOnce = true) {
+            compose.onAllNodesWithText("Set Up Solana Again").onLast().performClick()
+        }
+    }
+
+    @Test
+    fun addAccountWhoseWriteFailsDuringTheExitDoesNotOpenTheAppsScreen() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        val nav = show(HiddenRoute.app(id, WalletApp.ETHEREUM))
+        waitForText("Ethereum Accounts")
+
+        assertNoNavigationAfterLeaving(nav, AppNotInstalled(WalletApp.ETHEREUM), HiddenRoute.APP, "Ethereum Accounts", releaseAtOnce = true) {
+            compose.onNodeWithText("Add Account").performClick()
+        }
+    }
+
+    /** Add Account whose write fails with AppNotInstalled after its screen left does not open the Apps screen (#4236). */
+    @Test
+    fun addAccountWhoseWriteFailsAfterTheScreenLeftDoesNotOpenTheAppsScreen() {
+        val id = walletWith(WalletApp.ETHEREUM)
+        val nav = show(HiddenRoute.app(id, WalletApp.ETHEREUM))
+        waitForText("Ethereum Accounts")
+
+        assertNoNavigationAfterLeaving(nav, AppNotInstalled(WalletApp.ETHEREUM), HiddenRoute.APP, "Ethereum Accounts") {
+            compose.onNodeWithText("Add Account").performClick()
+        }
+    }
+
+    /**
+     * Runs [tap], holds the write that reads the secret, leaves for the wallet list, then lets the write throw [failure]. The back stack
+     * must end where the leave put it.
+     */
+    private fun assertNoNavigationAfterLeaving(
+        nav: NavHostController,
+        failure: Exception,
+        leaving: String,
+        gone: String,
+        releaseAtOnce: Boolean = false,
+        tap: () -> Unit,
+    ) {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        secretReadSeam = {
+            entered.countDown()
+            release.await()
+            throw failure
+        }
+        try {
+            tap()
+            assertTrue(entered.await(10, TimeUnit.SECONDS), "the write started")
+            compose.runOnUiThread { nav.navigate(HiddenRoute.HOME) { popUpTo(leaving) { inclusive = true } } }
+            // At once, the write fails while the screen is still composed through its exit transition (#4300 review).
+            if (releaseAtOnce) release.countDown()
+            compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == HiddenRoute.HOME }
+            compose.waitUntil(timeoutMillis = 5_000) { compose.onAllNodesWithText(gone).fetchSemanticsNodes().isEmpty() }
+            val left = nav.currentBackStack.value.map { it.destination.route }
+            release.countDown()
+            Thread.sleep(500)
+            compose.waitForIdle()
+            assertEquals(left, nav.currentBackStack.value.map { it.destination.route }, "the failed write does not navigate")
+        } finally {
+            release.countDown()
+            secretReadSeam = null
+        }
     }
 
     /** Adds a Solana account to a wallet whose secret cannot be read, which shows the notice. */

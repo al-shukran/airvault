@@ -711,7 +711,11 @@ private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate
     LaunchedEffect(walletId, app) {
         whileUnlocked(navController, gate) {
             val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
-            if (meta == null || app !in meta.unreadableApps) navController.popBackStack() else wallet = meta
+            if (meta == null || app !in meta.unreadableApps) {
+                if (navController.isShowing(HiddenRoute.APP_UNREADABLE)) navController.popBackStack()
+            } else {
+                wallet = meta
+            }
         }
     }
 
@@ -735,7 +739,8 @@ private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate
                     } catch (e: IOException) {
                         // Nothing was written: the App stays unreadable, and the wallet page shows it so.
                     }
-                    navController.popBackStack()
+                    // A write that failed after the screen left must not pop the screen that is shown now (#4236).
+                    if (navController.isShowing(HiddenRoute.APP_UNREADABLE)) navController.popBackStack()
                 }
                 busy = false
             }
@@ -800,10 +805,19 @@ private fun refusalOf(write: () -> Unit): String? = try {
  * and the App's screens, the App itself and any bulk run of it, leave the back stack, so Back never returns to them. Returns true when the
  * screen may show.
  */
-internal fun NavController.keepInstalledApp(walletId: String, app: WalletApp, installed: Set<WalletApp>): Boolean {
+internal suspend fun NavController.keepInstalledApp(walletId: String, app: WalletApp, installed: Set<WalletApp>, route: String): Boolean {
     if (app in installed) return true
-    showAppsScreen(walletId)
+    if (isShowing(route)) showAppsScreen(walletId)
     return false
+}
+
+/**
+ * True when the screen of [route] is the one shown and its coroutine is still active. A read or write that failed after its screen left
+ * must not navigate from it, since the entry popped or replaced would be the screen shown now (#4236).
+ */
+private suspend fun NavController.isShowing(route: String): Boolean {
+    currentCoroutineContext().ensureActive()
+    return currentBackStackEntry?.destination?.route == route
 }
 
 /**
@@ -832,7 +846,7 @@ private fun AppRoute(navController: NavHostController, gate: VaultGate, walletId
     LaunchedEffect(walletId, app) {
         whileUnlocked(navController, gate) {
             val installed = withContext(Dispatchers.IO) { WalletStore(session).installedApps(walletId) }
-            allowed = navController.keepInstalledApp(walletId, app, installed)
+            allowed = navController.keepInstalledApp(walletId, app, installed, HiddenRoute.APP)
         }
     }
     if (!allowed) return
@@ -888,7 +902,7 @@ private fun AppRoute(navController: NavHostController, gate: VaultGate, walletId
                             }
                         } catch (e: AppNotInstalled) {
                             // Ethereum was uninstalled while this list was open, so there is nothing to add to: the Apps screen is shown.
-                            navController.showAppsScreen(walletId)
+                            if (navController.isShowing(HiddenRoute.APP)) navController.showAppsScreen(walletId) // not from a screen that has left (#4236)
                             return@whileUnlocked
                         }
                         ethereum = withContext(Dispatchers.IO) { reads.ethereumAccounts(walletId) }
@@ -1070,7 +1084,7 @@ private fun ExportAccountsRoute(navController: NavHostController, gate: VaultGat
         whileUnlocked(navController, gate) {
             val meta = withContext(Dispatchers.IO) { WalletStore(session).meta(walletId) }
             if (meta == null || indices.isEmpty() || indices.any { it !in 0 until meta.accountCount }) {
-                navController.popBackStack()
+                if (navController.isShowing(HiddenRoute.EXPORT_ACCOUNTS)) navController.popBackStack()
                 return@whileUnlocked
             }
             wallet = meta
@@ -1109,7 +1123,7 @@ private fun BulkRoute(navController: NavHostController, gate: VaultGate, walletI
     LaunchedEffect(walletId, app) {
         whileUnlocked(navController, gate) {
             val installed = withContext(Dispatchers.IO) { WalletStore(session).installedApps(walletId) }
-            allowed = navController.keepInstalledApp(walletId, app, installed)
+            allowed = navController.keepInstalledApp(walletId, app, installed, HiddenRoute.BULK)
         }
     }
     if (!allowed) return
