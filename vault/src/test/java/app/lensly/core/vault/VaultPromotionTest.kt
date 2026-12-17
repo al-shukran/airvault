@@ -18,6 +18,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -1382,7 +1383,7 @@ class VaultPromotionTest {
     fun aRootTempLeftByAKillIsShreddedAtUnlockAndRealFilesStay() {
         create(P1)
         unlocked(P1).close()
-        val names = listOf("unlock.bin", "header.bin", "spare.bin", "promote.bin", "wipe.bin", "failures.bin", "failures.bak")
+        val names = listOf("unlock.bin", "header.bin", "promote.bin", "wipe.bin", "failures.bin", "failures.bak")
         val temps = names.map { File(layout.root, "$it.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) } }
         val unrelated = File(layout.root, "keep.k1.tmp").apply { writeBytes(ByteArray(3)) }
         val real = names.map { File(layout.root, it) }.filter { it.exists() }.associateWith { it.readBytes().size }
@@ -1392,6 +1393,29 @@ class VaultPromotionTest {
         assertTrue(temps.none { it.exists() }, "a root temp survived: " + temps.filter { it.exists() }.map { it.name })
         assertTrue(unrelated.exists(), "a file that is no atomic target's temp was removed")
         real.forEach { (file, size) -> assertTrue(file.exists() && file.length() > 0, "${file.name} was removed or emptied (was $size)") }
+    }
+
+    /** #4296: `spare.bin` temps belong to an open session's wallet pad write (its own lock), so the sweep leaves them alone. */
+    @Test
+    fun aSpareTempIsNotSweptBecauseASessionMayBeWritingIt() {
+        create(P1)
+        unlocked(P1).close()
+        val spare = File(layout.root, "spare.bin.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) }
+        unlocked(P1).close()
+        assertTrue(spare.exists(), "a spare.bin temp was shredded: a live wallet pad write could lose its temp")
+    }
+
+    /** #4296: the biometric unlock path shreds root temps too. */
+    @Test
+    fun aRootTempLeftByAKillIsShreddedAtBiometricUnlock() {
+        create(P1)
+        val first = unlocked(P1)
+        val vaultKey = first.copyOfVaultKey()
+        first.close()
+        val temps = listOf("unlock.bin", "header.bin", "failures.bin").map { File(layout.root, "$it.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) } }
+        assertNotNull(runBlocking { vault.unlockWithVaultKey(vaultKey, 0) }).close()
+        assertTrue(temps.none { it.exists() }, "a root temp survived: " + temps.filter { it.exists() }.map { it.name })
+        assertTrue(layout.vaultKey.isFile && layout.header.isFile)
     }
 
     private class Killed : Error()

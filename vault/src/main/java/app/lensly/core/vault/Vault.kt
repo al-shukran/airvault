@@ -2117,11 +2117,11 @@ class Vault constructor(
 
     /**
      * Shreds the temp files that a kill left beside the atomic files of the vault's root (`<name>.<random>.tmp`, see [AtomicFile]): after
-     * the recovery above and under the vault lock, so no write is half way. An `unlock.bin` temp that the marker still names is kept; it
+     * the recovery above and under the vault lock, so no write of these files is half way (`spare.bin` is not swept: an open session writes it under the wallet pad's own lock, not this one, so the sweep could shred a live write). An `unlock.bin` temp that the marker still names is kept; it
      * holds a complete sealed key file. Only `.tmp` files of the known names go, never the files themselves. A failure is left to the next unlock.
      */
     private fun sweepRootTempsLocked() = bestEffort {
-        val targets = listOf(layout.vaultKey, layout.header, File(layout.root, "spare.bin"), layout.promotionMarker, layout.wipeMarker, File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME))
+        val targets = listOf(layout.vaultKey, layout.header, layout.promotionMarker, layout.wipeMarker, File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME))
         val files = layout.root.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") }
         files.filter { file -> targets.any { file.name.startsWith("${it.name}.") } }
             .filterNot { file -> file.name.startsWith("${layout.vaultKey.name}.") && markerState(VaultKeyFile.digestOf(readVaultFile(file))) != PromotionMarker.NONE }
