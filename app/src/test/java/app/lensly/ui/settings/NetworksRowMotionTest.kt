@@ -1,7 +1,9 @@
 package app.lensly.ui.settings
 
 import android.provider.Settings
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.lensly.core.registry.FeeModel
@@ -19,16 +21,27 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+/** The row the scroll test opens: far enough down the list that the opened part reaches the bottom of the screen. */
+private const val ROW_NEAR_BOTTOM = 7
+
 /** Opening a network row (#4157): with reduced motion on, the row opens at once, with no size animation. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
 class NetworksRowMotionTest {
 
+    /** On a device the window's recomposer carries the system animator scale to every animation; the test rule must be given it. */
+    private val durationScale = object : MotionDurationScale {
+        override var scaleFactor = 1f
+    }
+
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createComposeRule(durationScale)
 
     private val first = NetworkEntry(chainId = 1L, name = "Alpha Chain", nativeSymbol = "ETH", feeModel = FeeModel.L1, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
+    private val manyNetworks = (1..14).map {
+        NetworkEntry(chainId = it.toLong(), name = "Network $it", nativeSymbol = "ETH", feeModel = FeeModel.L1, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
+    }
     private val second = NetworkEntry(chainId = 10L, name = "Beta Rollup", nativeSymbol = "ETH", feeModel = FeeModel.L2_ROLLUP, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
 
     @Test
@@ -65,11 +78,47 @@ class NetworksRowMotionTest {
         return opened to gap()
     }
 
+    /**
+     * A row far down a long list opens, and the list may scroll the row into view. The row's top, as the row opens and once it has settled.
+     */
+    private fun cardTopAfterOpening(reduced: Boolean): Pair<Float, Float> {
+        setAnimatorScale(if (reduced) 0f else 1f)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                NetworksScreen(networks = manyNetworks, tokens = emptyList(), onBack = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(manyNetworks[ROW_NEAR_BOTTOM].name).performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(48)
+        val opened = cardTop()
+        compose.mainClock.advanceTimeBy(2_000)
+        return opened to cardTop()
+    }
+
+    private fun cardTop(): Float =
+        compose.onNodeWithTag("network-card-" + manyNetworks[ROW_NEAR_BOTTOM].chainId).fetchSemanticsNode().positionInRoot.y
+
     private fun gap(): Float =
         compose.onNodeWithText(second.name).fetchSemanticsNode().positionInRoot.y -
             compose.onNodeWithText(first.name).fetchSemanticsNode().positionInRoot.y
 
+    @Test
+    fun aRowNearTheBottomDoesNotScrollWhenReducedMotionIsOn() {
+        val (opened, settled) = cardTopAfterOpening(reduced = true)
+        assertEquals(settled, opened, "the list scrolled the opened row over time while reduced motion is on")
+    }
+
+    @Test
+    fun aRowNearTheBottomScrollsIntoViewWithoutReducedMotion() {
+        val (opened, settled) = cardTopAfterOpening(reduced = false)
+        assertNotEquals(settled, opened, "the list did not scroll the opened row into view")
+    }
+
     private fun setAnimatorScale(scale: Float) {
+        durationScale.scaleFactor = scale
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 }
