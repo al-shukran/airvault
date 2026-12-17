@@ -8,7 +8,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -33,6 +32,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import app.lensly.ui.theme.ClearAirPaperPalette
 import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LumenMotion
 
@@ -72,7 +72,7 @@ fun Modifier.lumioPress(
         .indication(interaction, LocalIndication.current)
         .onFocusChanged { if (!it.isFocused) keyDown = false }
         .focusable(enabled = enabled, interactionSource = focus)
-        .focusRing(focus, shape ?: RectangleShape, MaterialTheme.colorScheme.onSurface)
+        .focusRing(focus, shape ?: RectangleShape, ClearAirPaperPalette.spark)
         .onKeyEvent { event ->
             if (!enabled || event.key !in ACTIVATE_KEYS) return@onKeyEvent false
             if (event.type == KeyEventType.KeyDown) {

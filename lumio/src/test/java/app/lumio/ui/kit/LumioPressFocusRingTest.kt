@@ -1,6 +1,7 @@
 package app.lumio.ui.kit
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.isNotFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.requestFocus
 import app.lensly.ui.theme.ClearAirTheme
+import kotlin.math.abs
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,8 +24,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * A keyboard focus draws a ring on a lumioPress control (#4253). The control's pixels differ once it holds focus. A semantics flag would not show
- * the drawing, so the pixels are compared.
+ * A keyboard focus draws the spark ring on a lumioPress control (#4253): the focus fill of the Clear Air design system, #F2A14A. The pixels are
+ * compared, because a semantics flag would not show the drawing.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,10 +45,10 @@ class LumioPressFocusRingTest {
     }
 
     /**
-     * Captures the control unfocused, then switches to keyboard input and focuses it, as a hardware keyboard does, and captures it again: a drawn
-     * ring changes at least one pixel.
+     * Captures the control unfocused, then switches to keyboard input and focuses it, as a hardware keyboard does, and captures it again. The
+     * focus must change pixels to the spark colour.
      */
-    private fun assertFocusDrawsARing() {
+    private fun assertFocusDrawsASparkRing() {
         compose.onNode(hasClickAction()).assert(isNotFocused())
         val unfocused = compose.onNode(hasClickAction()).captureToImage().toPixelMap()
         compose.runOnIdle { inputMode.requestInputMode(InputMode.Keyboard) }
@@ -54,31 +56,43 @@ class LumioPressFocusRingTest {
         compose.waitForIdle()
         compose.onNode(hasClickAction()).assert(isFocused())
         val focused = compose.onNode(hasClickAction()).captureToImage().toPixelMap()
-        val changed = differingPixels(unfocused, focused)
-        assertTrue("a keyboard focus drew no ring ($changed pixels changed)", changed > 0)
+        val spark = sparkPixels(unfocused, focused)
+        assertTrue("a keyboard focus drew no spark ring ($spark pixels)", spark > 0)
     }
 
     @Test
-    fun primaryButtonDrawsARingWhenFocused() {
+    fun primaryButtonDrawsASparkRingWhenFocused() {
         setKeyboardContent { ClearAirPrimaryButton(text = "Review", onClick = {}) }
-        assertFocusDrawsARing()
+        assertFocusDrawsASparkRing()
     }
 
     @Test
-    fun textActionDrawsARingWhenFocused() {
+    fun textActionDrawsASparkRingWhenFocused() {
         setKeyboardContent { ClearAirTextAction(text = "Undo", onClick = {}) }
-        assertFocusDrawsARing()
+        assertFocusDrawsASparkRing()
     }
 
     @Test
-    fun rowDrawsARingWhenFocused() {
+    fun rowDrawsASparkRingWhenFocused() {
         setKeyboardContent { ClearAirRow(title = "Demo wallet", onClick = {}) }
-        assertFocusDrawsARing()
+        assertFocusDrawsASparkRing()
     }
 
-    private fun differingPixels(a: PixelMap, b: PixelMap): Int {
+    /** The pixels that the focus changed to the spark colour. */
+    private fun sparkPixels(unfocused: PixelMap, focused: PixelMap): Int {
         var count = 0
-        for (x in 0 until a.width) for (y in 0 until a.height) if (a[x, y] != b[x, y]) count++
+        for (x in 0 until unfocused.width) for (y in 0 until unfocused.height) {
+            if (unfocused[x, y] != focused[x, y] && focused[x, y].isSpark()) count++
+        }
         return count
+    }
+
+    private fun Color.isSpark(): Boolean =
+        abs(red - SPARK.red) < TOLERANCE && abs(green - SPARK.green) < TOLERANCE && abs(blue - SPARK.blue) < TOLERANCE
+
+    private companion object {
+        /** The spark of the Clear Air palette, the focus fill of the design system. */
+        val SPARK = Color(0xFFF2A14A)
+        const val TOLERANCE = 0.01f
     }
 }
