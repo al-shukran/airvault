@@ -10,6 +10,7 @@
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess, signs with a chain primitive or, under chains/bitcoin/, casts to a KeyAccess type without being listed, or bitcoinReview builds an unscoped key holder (FS-657, #2658, #2656)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
+#   check-owasp-suppressions.sh  a suppression pin in app/owasp-suppressions.xml that matches no resolved dependency (#4279, #4278)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
@@ -2604,6 +2605,71 @@ net_tree chains/evm/signer/src/testFixtures/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain testFixtures source set was accepted"
 net_tree chains/evm/signer/src/test/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain test source set was accepted"
+
+# --- release.yml "Verify the signature and the permissions" (#4176, #4244): the step's run text runs unchanged, with stub build tools,
+# in a tree that holds the real Lumio allow-list. A Lumio APK may request only the allow-listed permissions; a Lensly APK may not request INTERNET.
+verify_step=$work/verify-step.sh
+yq -r '.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions") | .run' "$root/.github/workflows/release.yml" >"$verify_step"
+tools=$work/build-tools
+mkdir -p "$tools"
+cat >"$tools/zipalign" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat >"$tools/apksigner" <<'STUB'
+#!/usr/bin/env bash
+echo "Verified using v2 scheme (APK Signature Scheme v2): true"
+echo "Verified using v3 scheme (APK Signature Scheme v3): true"
+echo "Signer #1 certificate SHA-256 digest: 00"
+STUB
+cat >"$tools/aapt2" <<'STUB'
+#!/usr/bin/env bash
+cat "$PERMISSIONS_DUMP"
+STUB
+chmod +x "$tools/zipalign" "$tools/apksigner" "$tools/aapt2"
+# verify_apk <app> <aapt2 permissions dump>: runs the step on one APK. Prints its output; its status is the step's.
+verify_apk() {
+    local app=$1 tree=$work/verify
+    rm -rf "$tree"
+    mkdir -p "$tree/dist" "$tree/scripts/ci"
+    cp "$root/scripts/ci/lumio-permissions.txt" "$tree/scripts/ci/"
+    : >"$tree/dist/$app.apk"
+    printf '%s\n' "$2" >"$work/permissions-dump.txt"
+    : >"$work/github-env"
+    (cd "$tree" && APP=$app APK=$app.apk BUILD_TOOLS=$tools PERMISSIONS_DUMP=$work/permissions-dump.txt GITHUB_ENV=$work/github-env bash "$verify_step" 2>&1)
+}
+# permission_dump <permission...>: the lines that aapt2 dump permissions prints for these uses-permission entries.
+permission_dump() {
+    local permission
+    for permission in "$@"; do
+        printf "uses-permission: name='%s'\n" "$permission"
+    done
+}
+if ! output=$(verify_apk lumio "$(permission_dump android.permission.INTERNET android.permission.CAMERA)"); then
+    fail "a Lumio APK that requests only allow-listed permissions was rejected: $output"
+fi
+output=$(verify_apk lumio "$(permission_dump android.permission.INTERNET android.permission.READ_CONTACTS)") \
+    && fail "a Lumio APK that requests android.permission.READ_CONTACTS was accepted"
+grep -q 'android.permission.READ_CONTACTS' <<<"$output" || fail "the Lumio rejection does not name android.permission.READ_CONTACTS: $output"
+output=$(verify_apk lensly "$(permission_dump android.permission.INTERNET)") \
+    && fail "a Lensly APK that requests android.permission.INTERNET was accepted"
+grep -q 'must not request android.permission.INTERNET' <<<"$output" || fail "the Lensly rejection does not name android.permission.INTERNET: $output"
+
+# --- check-owasp-suppressions.sh: each packageUrl pin of app/owasp-suppressions.xml matches a resolved dependency (#4279, #4278).
+owasp=$root/scripts/ci/check-owasp-suppressions.sh
+expect_pass "the real OWASP suppression pins" "$owasp" "$root"
+owasp_tree=$work/owasp
+rm -rf "$owasp_tree"
+mkdir -p "$owasp_tree/app" "$owasp_tree/gradle"
+cp "$root/gradle/libs.versions.toml" "$root/gradle/verification-metadata.xml" "$owasp_tree/gradle/"
+# The pin of the #4278 incident: CVE-2012-2055 pinned to zxing-cpp 3.1.1 while the catalog resolves 3.2.2.
+perl -pe 's/android\@3\\\.2\\\.2\$/android\@3\\.1\\.1\$/' "$root/app/owasp-suppressions.xml" >"$owasp_tree/app/owasp-suppressions.xml"
+cmp -s "$root/app/owasp-suppressions.xml" "$owasp_tree/app/owasp-suppressions.xml" && fail "the stale-pin fixture changed nothing"
+expect_error_naming "a pin at a version the catalog no longer resolves" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
+printf '<suppressions>\n' >"$owasp_tree/app/owasp-suppressions.xml"
+expect_error_naming "a suppression file that cannot be parsed" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
+printf '<suppressions/>\n' >"$owasp_tree/app/owasp-suppressions.xml"
+expect_error_naming "a suppression file with no packageUrl" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
 
 if [ "$failed" -ne 0 ]; then
     exit 1
