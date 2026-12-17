@@ -61,7 +61,7 @@ class AddTokenScreenshotTest {
                     holding = TokenHolding("PulsarNova Holds", "1,200 PEPE"),
                     problem = null,
                     offline = null,
-                    onAddress = {},
+                    onAddress = { _, _ -> },
                     onLookUp = {},
                     onAdd = {},
                     onChangeNetwork = {},

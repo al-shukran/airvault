@@ -1,5 +1,8 @@
 package app.lumio.ui.tokens
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextInput
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -55,6 +58,7 @@ class AddTokenScreenTest {
     private var added: Token? = null
     private var removed: Token? = null
     private var changed = 0
+    private val pastes = mutableListOf<Boolean>()
 
     private fun show(
         defaults: List<Token> = listOf(usdc),
@@ -80,7 +84,10 @@ class AddTokenScreenTest {
                     holding = holding,
                     problem = problem,
                     offline = null,
-                    onAddress = { address = it },
+                    onAddress = { next, pasted ->
+                        address = next
+                        pastes += pasted
+                    },
                     onLookUp = { looked++ },
                     onAdd = { added = it },
                     onChangeNetwork = { changed++ },
@@ -204,6 +211,23 @@ class AddTokenScreenTest {
         compose.onNodeWithTag("token-address").assertIsFocused().performImeAction()
         assertEquals(1, looked)
         assertNull(added)
+    }
+
+    /** #4200: a paste over the whole field is a paste, also when it differs from the old address in one character. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aPasteOverTheWholeFieldThatDiffersInOneCharacterIsAPaste() {
+        show()
+        val field = compose.onNodeWithTag("token-address")
+        field.performTextInput("0x6b175474e89094c44da98b954eedeac495271d0")
+        field.performTextInput("f")
+        assertEquals(listOf(true, false), pastes)
+
+        field.performTextInputSelection(TextRange(0, address.length))
+        field.performTextInput("0x6b175474e89094c44da98b954eedeac495271d0e")
+
+        assertEquals("0x6b175474e89094c44da98b954eedeac495271d0e", address)
+        assertEquals(listOf(true, false, true), pastes)
     }
 
     @OptIn(ExperimentalTestApi::class)

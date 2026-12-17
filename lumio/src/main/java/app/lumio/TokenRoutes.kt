@@ -215,9 +215,9 @@ internal fun AddTokenRoute(
         holding = holding,
         problem = problem,
         offline = rememberSettingsOffline(),
-        onAddress = {
-            address = it
-            lookup.changed(it)
+        onAddress = { next, pasted ->
+            address = next
+            lookup.changed(next, pasted)
         },
         onLookUp = lookup::commit,
         onAdd = ::add,

@@ -1,7 +1,6 @@
 package app.lumio.tokens
 
 import app.lumio.evm.RpcFailure
-import app.lumio.ui.kit.insertedAtOnce
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -37,10 +36,9 @@ internal class TypedAddressLookup(
     /** The contract the lookup of the current text answered. An unreachable endpoint answers nothing, so leaving the field tries it again. */
     private var answered: String? = null
 
-    /** The owner's text changed, by typing or by a paste. A lookup of the old text is cancelled, and a paste starts none: [commit] does. */
-    fun changed(next: String) {
+    /** The owner's text changed, by typing or by a paste ([pasted]). A lookup of the old text is cancelled, and a paste starts none: [commit] does. */
+    fun changed(next: String, pasted: Boolean = false) {
         if (next == text) return
-        val pasted = insertedAtOnce(text, next)
         text = next
         job?.cancel()
         job = null

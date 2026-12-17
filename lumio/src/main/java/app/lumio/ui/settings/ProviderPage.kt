@@ -52,7 +52,6 @@ import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.home.ChainDots
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirField
-import app.lumio.ui.kit.insertedAtOnce
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
 import app.lumio.ui.kit.ClearAirIconButton
@@ -332,7 +331,11 @@ internal fun ApiKeyEntry(required: Boolean, error: String?, onSave: (String) -> 
         value = draft,
         onValueChange = {
             // A key typed over the whole field starts again from one character, so it is masked again.
-            pasted = insertedAtOnce(draft, it) || (pasted && it.length > 1)
+            pasted = pasted && it.length > 1
+            draft = it
+        },
+        onPaste = {
+            pasted = it.length > 1
             draft = it
         },
         placeholder = "Paste a key for higher limits",

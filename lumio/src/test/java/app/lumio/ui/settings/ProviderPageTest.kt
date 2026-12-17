@@ -1,5 +1,9 @@
 package app.lumio.ui.settings
 
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.ExperimentalTestApi
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -146,6 +150,37 @@ class ProviderPageTest {
         assertEquals(emptyList<String>(), saved)
         compose.onNodeWithTag("api-key").assertTextContains("7f3a9c12").performImeAction()
         assertEquals(listOf("7f3a9c12"), saved)
+    }
+
+    /** #4200: a paste over the whole key that differs in one character shows its characters, as any paste does. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aPasteOverTheWholeKeyThatDiffersInOneCharacterShowsIt() {
+        show()
+        val field = compose.onNodeWithTag("api-key")
+        field.performTextInput("7")
+        field.performTextInput("f")
+
+        field.performTextInputSelection(TextRange(0, 2))
+        field.performTextInput("7e")
+
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("7e")))
+    }
+
+    /** #4200: one character typed over part of a typed key is typing, so the key stays masked. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aCharacterTypedOverPartOfATypedKeyLeavesItMasked() {
+        show()
+        val field = compose.onNodeWithTag("api-key")
+        field.performTextInput("7")
+        field.performTextInput("f")
+        field.performTextInput("3")
+
+        field.performTextInputSelection(TextRange(2, 3))
+        field.performTextInput("a")
+
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•••")))
     }
 
     @Test
