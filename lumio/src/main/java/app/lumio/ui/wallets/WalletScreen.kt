@@ -9,6 +9,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import app.lumio.ui.kit.ROW_DESCRIPTION
+import app.lumio.ui.kit.RevealAnnouncement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -288,35 +289,36 @@ private fun ChainIsland(
             val stacked = valuesStack(valueRows + foldRows, widthPx)
             Column {
                 rows.forEachIndexed { index, account ->
-                    // The accounts a fold row reveals are a polite live region, so a screen reader announces them when they appear (#4127).
-                    Box(modifier = if (account in fold.folded) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
-                        AccountItem(
-                            account = account,
-                            tokens = tokenCounts[account] ?: 0,
-                            topToken = topTokens[account],
-                            usd = usdOf(account),
-                            showTotal = showTotal,
-                            showBalances = showBalances,
-                            slot = balanceSlotOf(account, reads),
-                            clock = clock,
-                            divider = index > 0,
-                            valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
-                            onClick = { onAccount(account) },
-                        )
-                    }
+                    AccountItem(
+                        account = account,
+                        tokens = tokenCounts[account] ?: 0,
+                        topToken = topTokens[account],
+                        usd = usdOf(account),
+                        showTotal = showTotal,
+                        showBalances = showBalances,
+                        slot = balanceSlotOf(account, reads),
+                        clock = clock,
+                        divider = index > 0,
+                        valueLayout = ValueLayout(widthPx, valuePxs[index], stacked),
+                        onClick = { onAccount(account) },
+                    )
                 }
                 if (fold.folded.isNotEmpty()) {
-                    FoldRow(
-                        count = fold.folded.size,
-                        summary = foldSummary(fold),
-                        usd = foldUsd,
-                        showTotal = showTotal,
-                        incomplete = foldIncomplete,
-                        divider = rows.isNotEmpty(),
-                        valueLayout = ValueLayout(widthPx, foldPx, stacked),
-                        expanded = expanded,
-                        onClick = { expanded = !expanded },
-                    )
+                    Box {
+                        FoldRow(
+                            count = fold.folded.size,
+                            summary = foldSummary(fold),
+                            usd = foldUsd,
+                            showTotal = showTotal,
+                            incomplete = foldIncomplete,
+                            divider = rows.isNotEmpty(),
+                            valueLayout = ValueLayout(widthPx, foldPx, stacked),
+                            expanded = expanded,
+                            onClick = { expanded = !expanded },
+                        )
+                        // A screen reader names the revealed accounts when the fold row opens (#4127). Names only: balances refresh.
+                        if (expanded) RevealAnnouncement(fold.folded.joinToString(", ") { accountTitle(it) })
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package app.lumio.ui.send
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.hasText
@@ -373,12 +374,17 @@ class NetworkFeeSheetTest {
         assertEquals(suggested, fee.edited)
     }
 
-    /** Advanced reveals its fields as a polite live region, so a screen reader announces them when Advanced opens (#4127). */
+    /** Advanced names its fields once when it opens, and no live region surrounds a field, so typing announces only the field (#4127, #4195). */
     @Test
-    fun advancedRevealsItsFieldsAsAPoliteLiveRegion() {
+    fun advancedAnnouncesItsFieldNamesWithNoLiveRegionAroundThem() {
         showSheet(initiallyAdvanced = false)
         compose.onNodeWithText("Advanced").performClick()
-        compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite) and hasAnyDescendant(hasText("Gas Limit")), useUnmergedTree = true).assertExists()
+        val isPolite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val announced = isPolite and hasContentDescription("Nonce, Gas Limit, Max Fee per Gas, Priority Fee")
+        compose.onNode(announced, useUnmergedTree = true).assertExists()
+        compose.onNode(hasSetTextAction() and hasText("7")).performTextReplacement("9")
+        compose.onNode(announced, useUnmergedTree = true).assertExists()
+        compose.onAllNodes(isPolite and (hasSetTextAction() or hasAnyDescendant(hasSetTextAction())), useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }, initiallyAdvanced: Boolean = true) {
