@@ -707,7 +707,7 @@ internal fun SendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = SendStep.Recipient },
                 onLock = onLock,
-                overlayOpen = assetSheet,
+                overlayOpen = assetSheet || fee.sheetOpen,
             )
             if (assets.size > 1) {
                 SendOptionSheet(
@@ -770,6 +770,7 @@ internal fun SendRoute(
                     offline = offline,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
+                    overlayOpen = fee.sheetOpen,
                     notice = amountError,
                 )
                 EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attempts)

@@ -509,6 +509,7 @@ fun SendReviewPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    overlayOpen: Boolean = false,
     confirms: List<SendConfirm> = emptyList(),
     canShow: Boolean = true,
     lenslyShows: String = SAME_AMOUNT_HINT,
@@ -523,6 +524,7 @@ fun SendReviewPage(
         offline = offline,
         onBack = onBack,
         onLock = onLock,
+        overlayOpen = overlayOpen,
         bottomAction = {
             SendHint(text = lenslyShows, bottom = 14.dp)
             ClearAirPrimaryButton(text = "Show to Lensly", onClick = onShow, enabled = canShow && waitsFor == null)

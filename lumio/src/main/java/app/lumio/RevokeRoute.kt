@@ -465,6 +465,7 @@ internal fun RevokeFlow(
                 backLabel = backLabel,
                 offline = offline,
                 onLock = onLock,
+                overlayOpen = fee.sheetOpen,
                 notice = notice,
                 )
                 if (read is RevokeReview.Ready) EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attemptList, inUse = inUse)

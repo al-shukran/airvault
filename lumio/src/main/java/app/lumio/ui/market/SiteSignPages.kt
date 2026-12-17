@@ -30,6 +30,7 @@ import app.lumio.market.sign.SignPage
 import app.lumio.market.sign.SiteSignFlow
 import app.lumio.scan.rememberScanPump
 import app.lumio.ui.kit.ClearAirGlyph
+import app.lumio.ui.kit.CountsAsOpenSheet
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.scan.ReplyReading
@@ -96,6 +97,8 @@ internal fun SiteSignPages(flow: SiteSignFlow, onLock: () -> Unit) {
 /** A page of the hand-off or of a send covers the site's page, which stays alive under it to take the answer, and takes every touch. */
 @Composable
 internal fun Cover(content: @Composable () -> Unit) {
+    // The browser hides its page from accessibility while the cover is up, as it does under a sheet (#4239).
+    CountsAsOpenSheet()
     Surface(modifier = Modifier.fillMaxSize(), color = LocalClearAirPalette.current.background, content = content)
 }
 

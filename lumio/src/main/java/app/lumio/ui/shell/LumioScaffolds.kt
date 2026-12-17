@@ -71,20 +71,28 @@ fun LumioRootScreen(
     var searchOpen by remember { mutableStateOf(DebugDemoData.flag("search")) }
     // The Settings tab draws no search icon, as its frame p1-26 shows (#1431).
     val openSheets = remember { mutableIntStateOf(0) }
+    // Sheets a tab draws inside its [content] cannot hide the content, which holds them: they hide the top bar and the tab bar (#4239).
+    val contentSheets = remember { mutableIntStateOf(0) }
     val openSearch: (() -> Unit)? = if (tab == LumioTab.SETTINGS) null else ({ searchOpen = true })
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(panelOpen || openSheets.intValue > 0)) {
-            ClearAirRootTopBar(
-                title = title,
-                switcher = tab == LumioTab.HOME,
-                emblem = panelWallets.firstOrNull { it.id == activeWalletId }?.tone ?: WalletEmblemTone.BLUE,
-                onPanel = { panelOpen = true },
-                onSearch = openSearch,
-                onLock = onLock,
-            )
-            offline?.let { ClearAirStatusBand(text = it) }
-            Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
-            ClearAirTabBar(selected = tab, onSelect = onTab)
+            Column(modifier = Modifier.fillMaxWidth().hiddenFromAccessibilityWhen(contentSheets.intValue > 0)) {
+                ClearAirRootTopBar(
+                    title = title,
+                    switcher = tab == LumioTab.HOME,
+                    emblem = panelWallets.firstOrNull { it.id == activeWalletId }?.tone ?: WalletEmblemTone.BLUE,
+                    onPanel = { panelOpen = true },
+                    onSearch = openSearch,
+                    onLock = onLock,
+                )
+                offline?.let { ClearAirStatusBand(text = it) }
+            }
+            CompositionLocalProvider(LocalOpenSheets provides contentSheets) {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth(), content = content)
+            }
+            Column(modifier = Modifier.fillMaxWidth().hiddenFromAccessibilityWhen(contentSheets.intValue > 0)) {
+                ClearAirTabBar(selected = tab, onSelect = onTab)
+            }
         }
         CompositionLocalProvider(LocalOpenSheets provides openSheets) { sheet() }
         ProfilePanel(
@@ -131,11 +139,17 @@ fun LumioPageScreen(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val openSheets = remember { mutableIntStateOf(0) }
+    // Sheets the page draws inside its [content] cannot hide the content, which holds them: they hide the top bar and the offline band (#4239).
+    val contentSheets = remember { mutableIntStateOf(0) }
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(overlayOpen || openSheets.intValue > 0)) {
-            ClearAirPageTopBar(title = title, backLabel = backLabel, onBack = onBack, onLock = onLock, close = close, index = index)
-            offline?.let { ClearAirStatusBand(text = it) }
-            Column(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), content = content)
+            Column(modifier = Modifier.fillMaxWidth().hiddenFromAccessibilityWhen(contentSheets.intValue > 0)) {
+                ClearAirPageTopBar(title = title, backLabel = backLabel, onBack = onBack, onLock = onLock, close = close, index = index)
+                offline?.let { ClearAirStatusBand(text = it) }
+            }
+            CompositionLocalProvider(LocalOpenSheets provides contentSheets) {
+                Column(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), content = content)
+            }
         }
         CompositionLocalProvider(LocalOpenSheets provides openSheets) { sheet() }
     }

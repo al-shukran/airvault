@@ -1,5 +1,7 @@
 package app.lumio.ui.kit
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,6 +45,16 @@ class ClearAirStatusLiveRegionTest {
         compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
         compose.onNode(isPolite).assertExists()
         assertEquals(STATUS, compose.onNode(isPolite).fetchSemanticsNode().config[SemanticsProperties.Text].first().text)
+    }
+
+    /** #4228 (validation): what a screen reader gets through the platform node is the words once, with no "!". */
+    @Test
+    fun theScreenReaderHearsTheWordsOnceWithoutTheMark() {
+        lateinit var view: View
+        compose.setContent { view = LocalView.current; ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
+        val id = compose.onNode(isPolite).fetchSemanticsNode().id
+        val info = compose.runOnIdle { view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) }
+        assertEquals(STATUS, info?.text?.toString())
     }
 
     private companion object {
