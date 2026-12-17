@@ -93,10 +93,11 @@ internal class SiteTransactionRequests(
      * screen, as any other is.
      */
     suspend fun jobAfter(request: SiteRequest.Signing, approvals: suspend (SiteRequest.Signing) -> SiteSignJob?): SiteSignJob? {
-        val approval = if (request is SiteRequest.SignTransaction || request is SiteRequest.SendTransaction) {
-            built(request.origin.shown) { approvals(request) }
-        } else {
-            approvals(request)
+        val approval = when (request) {
+            is SiteRequest.SignTransaction, is SiteRequest.SendTransaction -> built(request.origin.shown) { approvals(request) }
+            // A permit whose token cannot be read is refused on screen too, in its own words (#4224).
+            is SiteRequest.TypedData -> built(request.origin.shown, TOKEN_NOT_READ) { approvals(request) }
+            else -> approvals(request)
         }
         return approval ?: job(request)
     }
@@ -164,13 +165,13 @@ internal class SiteTransactionRequests(
     }
 
     /** What [build] makes of a transaction, or the refusal of one that it cannot build. */
-    private suspend fun <T> built(host: String, build: suspend () -> T): T = try {
+    private suspend fun <T> built(host: String, notBuilt: String = NOT_BUILT, build: suspend () -> T): T = try {
         build()
     } catch (e: IllegalArgumentException) {
         refuse(host, e.message.orEmpty(), NOTHING_SIGNED, PageProvider.INTERNAL)
     } catch (e: RpcFailure) {
         // The endpoint's words stay on the phone: the site is told only what Lumio did.
-        refuse(host, "$NOT_BUILT ${e.message}", NOTHING_SIGNED, PageProvider.INTERNAL, siteMessage = NOT_BUILT)
+        refuse(host, "$notBuilt ${e.message}", NOTHING_SIGNED, PageProvider.INTERNAL, siteMessage = notBuilt)
     }
 
     private class Prepared(val signer: SiteSigner, val result: SiteTransactionResult)
@@ -198,5 +199,6 @@ internal class SiteTransactionRequests(
     private companion object {
         const val NOTHING_SIGNED = "Nothing was signed."
         const val NOT_BUILT = "Lumio did not build the transaction."
+        const val TOKEN_NOT_READ = "Lumio could not read the token of this approval."
     }
 }
