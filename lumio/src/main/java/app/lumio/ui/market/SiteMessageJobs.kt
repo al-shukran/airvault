@@ -30,7 +30,7 @@ import kotlinx.serialization.json.JsonElement
  * The hand-off jobs of the message and typed data requests of a visit. [signer] reads what the connected account of a chain family signs with, and
  * [networkName] the name of an Ethereum chain. A request that is refused gets a job that shows why and has nothing for Lensly. A recorded
  * trading-key request gets the warning sheet or the refusal of [TradingKeyCheck], by the [apps] that are listed. A permit that grants gets no
- * job: the generic sheet does not say what it allows. A permit of 0 gets the generic sheet.
+ * job: the generic sheet does not say what it allows. A permit of 0 gets the generic sheet with its own warning, [PERMIT_ZERO_WARNING].
  */
 internal class MessageSignJobs(
     private val signer: suspend (MarketChainFamily, String) -> SiteSigner?,
