@@ -50,9 +50,6 @@ private val SHEET_TOP = 64.dp
 private val SHEET_TOP_LARGE_TEXT = 40.dp
 private const val LARGE_TEXT = 1.5f
 
-/** A longer host does not fit a title line, so it breaks after its dots. A shorter one takes the next line whole. */
-private const val LONGEST_WHOLE_HOST = 16
-
 /**
  * The refusal sheet and the send pages of the site in [visit]. A refusal is closed when the person opens a held link or the view shows another site.
  * The send pages stay until the person leaves them: they say what became of a transaction, wherever the view is.
@@ -103,7 +100,7 @@ internal fun SolanaSignSheet(host: String, account: String, accountAddress: Stri
             Column(modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = ClearAirSpacing.gutter)) {
                 val mark = remember(host) { markOf(host, MarketChainFamily.SOLANA) }
                 val title = "Sign a Request from $host?"
-                SheetHead(title, drawn = if (host.length > LONGEST_WHOLE_HOST) title.breakableHost() else title, mark = mark)
+                SheetHead(title, drawn = title.breakableHost(), mark = mark)
                 sheet.warnings.forEach { Warning(it) }
                 KeyValue("Account", account)
                 Hairline()
