@@ -1377,6 +1377,23 @@ class VaultPromotionTest {
         assertFalse(promotionMarked(), "no promotion is pending once the cleanup is done")
     }
 
+    /** #4296: a kill during a write of a root-level atomic file leaves `<name>.<random>.tmp`; the next unlock shreds it and nothing else. */
+    @Test
+    fun aRootTempLeftByAKillIsShreddedAtUnlockAndRealFilesStay() {
+        create(P1)
+        unlocked(P1).close()
+        val names = listOf("unlock.bin", "header.bin", "spare.bin", "promote.bin", "wipe.bin", "failures.bin", "failures.bak")
+        val temps = names.map { File(layout.root, "$it.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) } }
+        val unrelated = File(layout.root, "keep.k1.tmp").apply { writeBytes(ByteArray(3)) }
+        val real = names.map { File(layout.root, it) }.filter { it.exists() }.associateWith { it.readBytes().size }
+
+        unlocked(P1).close()
+
+        assertTrue(temps.none { it.exists() }, "a root temp survived: " + temps.filter { it.exists() }.map { it.name })
+        assertTrue(unrelated.exists(), "a file that is no atomic target's temp was removed")
+        real.forEach { (file, size) -> assertTrue(file.exists() && file.length() > 0, "${file.name} was removed or emptied (was $size)") }
+    }
+
     private class Killed : Error()
 
     private fun create(password: String) {

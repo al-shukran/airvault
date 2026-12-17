@@ -367,6 +367,7 @@ class Vault constructor(
                     return@withLock null
                 }
                 state?.let { recoverPromotionLocked(it.keyFileDigest) }
+                sweepRootTempsLocked()
                 val contents = verifiedKeyFile(state, header.format) ?: run {
                     eraseLocked()
                     return@withLock null
@@ -1449,6 +1450,7 @@ class Vault constructor(
         if (FailureDelay.eraseOwed(check.state)) return erasedFailureCheck()
         // A promotion that a crash cut short is finished or undone before the key file is read (see [recoverPromotionLocked]).
         recoverPromotionLocked(check.state.keyFileDigest)
+        sweepRootTempsLocked()
         // A key file that is not the one last written, that cannot be read as a key file, or whose format is not the header's, is unverifiable
         // too (see [verifiedKeyFile]).
         // With the key file read, every fact is known, and the island decides on all of them. The null test narrows the type, as at the header.
@@ -2111,6 +2113,19 @@ class Vault constructor(
             dropPromotionMarker()
             temp.delete()
         }
+    }
+
+    /**
+     * Shreds the temp files that a kill left beside the atomic files of the vault's root (`<name>.<random>.tmp`, see [AtomicFile]): after
+     * the recovery above and under the vault lock, so no write is half way. An `unlock.bin` temp that the marker still names is kept; it
+     * holds a complete sealed key file. Only `.tmp` files of the known names go, never the files themselves. A failure is left to the next unlock.
+     */
+    private fun sweepRootTempsLocked() = bestEffort {
+        val targets = listOf(layout.vaultKey, layout.header, File(layout.root, "spare.bin"), layout.promotionMarker, layout.wipeMarker, File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME))
+        val files = layout.root.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") }
+        files.filter { file -> targets.any { file.name.startsWith("${it.name}.") } }
+            .filterNot { file -> file.name.startsWith("${layout.vaultKey.name}.") && markerState(VaultKeyFile.digestOf(readVaultFile(file))) != PromotionMarker.NONE }
+            .forEachThenRethrow(::shredPhotoFile)
     }
 
     /** The temp files that a commit of `unlock.bin` leaves beside it until its rename. */
@@ -2876,7 +2891,7 @@ private fun writeRandomTwin(source: File, target: File) {
 
 /**
  * Test hook: when true, a copy that ends early does not delete its temp file, as if the process died there. A real kill runs no cleanup, so the
- * temp file stays until [repairPhotoFolders] shreds it at the next unlock (docs/auditing-airvault.md, 7.5).
+ * temp file stays until [repairPhotoFolders] shreds it at the next unlock (docs/auditing-airvault.md, 7.5); root temps go the same way ([sweepRootTempsLocked]).
  */
 @Volatile
 internal var tempLeftByKillForTesting = false
