@@ -5,6 +5,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.test.assertContentDescriptionContains
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -360,6 +361,7 @@ class SiteMessageSheetsTest {
             "After you sign, whoever holds this key can trade for your account without asking Lensly. Those trades can lose your funds.",
             "Demo 0",
             "Trading key",
+            "Account Address",
             "Lumio has not checked what else this key can do.",
             "Check the key address on Lensly before you sign.",
         )) {
@@ -368,6 +370,7 @@ class SiteMessageSheetsTest {
         // The account's address (#4169), then the key.
         val addresses = compose.onAllNodesWithTag(CONNECT_ADDRESS_TAG, useUnmergedTree = true)
         addresses.assertCountEquals(2)
+        addresses[0].assertTextEquals(AddressGroups.group(address))
         addresses[1].assertContentDescriptionContains("5FbD", substring = true)
         compose.onNodeWithText("Show to Lensly").performClick()
         compose.onNodeWithText("Refuse").performClick()
@@ -384,6 +387,24 @@ class SiteMessageSheetsTest {
             members = """{"name":"owner","type":"address"},{"name":"spender","type":"address"},{"name":"value","type":"uint256"},""" +
                 """{"name":"nonce","type":"uint256"},{"name":"deadline","type":"uint256"}""",
             message = """{"owner":"$address","spender":"$address","value":"1","nonce":"0","deadline":"1797244200"}""",
+        )
+        typedData(origin, permit)
+        answered("4200")
+
+        compose.runOnIdle { assertNull(site.signing.open) }
+    }
+
+    /** A DAI-style permit that grants (allowed true) has no amount, so it has no approval sheet and the site is answered as unsupported. */
+    @Test
+    fun aDaiStylePermitThatGrantsStaysUnsupported() {
+        val origin = browse("app.uniswap.org")
+
+        val permit = document(
+            chain = 1,
+            primary = "Permit",
+            members = """{"name":"holder","type":"address"},{"name":"spender","type":"address"},{"name":"nonce","type":"uint256"},""" +
+                """{"name":"expiry","type":"uint256"},{"name":"allowed","type":"bool"}""",
+            message = """{"holder":"$address","spender":"$address","nonce":"0","expiry":"0","allowed":true}""",
         )
         typedData(origin, permit)
         answered("4200")
