@@ -12,6 +12,7 @@ import fr.acinq.bitcoin.Satoshi
 import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.ScriptFlags
 import fr.acinq.bitcoin.ScriptWitness
+import fr.acinq.bitcoin.SpentOutputs
 import fr.acinq.bitcoin.Transaction
 import fr.acinq.bitcoin.TxHash
 import fr.acinq.bitcoin.TxIn
@@ -209,7 +210,7 @@ object BtcFixtures {
     fun verifies(tx: Transaction, prevouts: List<TxOut>): Boolean = tx.txIn.indices.all { index ->
         runCatching {
             Script.Runner(
-                Script.Context(tx, index, prevouts[index].amount, prevouts),
+                Script.Context(tx, index, prevouts[index].amount, SpentOutputs(prevouts)),
                 ScriptFlags.STANDARD_SCRIPT_VERIFY_FLAGS,
             ).verifyScripts(
                 tx.txIn[index].signatureScript.toByteArray(),

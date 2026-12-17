@@ -11,8 +11,8 @@ import fr.acinq.bitcoin.OP_PUSHDATA
 import fr.acinq.bitcoin.PublicKey
 import fr.acinq.bitcoin.Script
 import fr.acinq.bitcoin.ScriptFlags
-import fr.acinq.bitcoin.SpentOutputs
 import fr.acinq.bitcoin.ScriptWitness
+import fr.acinq.bitcoin.SpentOutputs
 import fr.acinq.bitcoin.Transaction
 import fr.acinq.bitcoin.TxOut
 import fr.acinq.bitcoin.psbt.DataEntry
