@@ -4,6 +4,7 @@ import app.lumio.DebugDemoData
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -24,9 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -50,6 +49,7 @@ import app.lumio.ui.kit.ClearAirLineBox
 import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStopSlider
+import app.lumio.ui.kit.RevealAnnouncement
 import java.math.BigDecimal
 import java.math.BigInteger
 
@@ -138,14 +138,17 @@ fun SendFeeSheet(
                 )
             }
             Spacer(Modifier.height(3.dp))
-            ClearAirRow(
-                title = "Advanced",
-                compact = true,
-                onClick = { advanced = !advanced },
-                expanded = advanced,
-            )
-            // The revealed fields are a polite live region, so a screen reader announces them when Advanced opens (#4127).
-            if (advanced) Column(modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+            Box {
+                ClearAirRow(
+                    title = "Advanced",
+                    compact = true,
+                    onClick = { advanced = !advanced },
+                    expanded = advanced,
+                )
+                // A screen reader names the revealed fields when Advanced opens (#4127).
+                if (advanced) RevealAnnouncement("Nonce, Gas Limit, Max Fee per Gas, Priority Fee")
+            }
+            if (advanced) Column(modifier = Modifier.fillMaxWidth()) {
                 ClearAirField(
                     label = "Nonce",
                     value = fields.nonce,

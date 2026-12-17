@@ -3,7 +3,9 @@ package app.lumio.ui.kit
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -35,8 +37,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The expanded state and the revealed content of the Lumio toggles that open content (#4127): the folded accounts row of the wallet, Technical Details of
- * a send's outcome, and Where Is Pair on Lensly? Each toggle says Expanded or Collapsed, and what it reveals is a polite live region, so a screen reader
- * announces it when it appears. Advanced fees is covered in NetworkFeeSheetTest.
+ * a send's outcome, and Where Is Pair on Lensly? Each toggle says Expanded or Collapsed, and a polite live region with static text tells a screen reader
+ * what appeared. Advanced fees is covered in NetworkFeeSheetTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -57,10 +59,12 @@ class RevealedContentSemanticsTest {
     }
 
     @Test
-    fun theAccountsTheFoldRowRevealsAreAPoliteLiveRegion() {
+    fun theFoldRowAnnouncesTheNamesItRevealsWithNoLiveRegionAroundTheRows() {
         setWallet()
         compose.onNodeWithText("More Accounts", substring = true).performClick()
-        compose.onNode(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertExists()
+        compose.onNode(isPolite and hasContentDescription("PulsarNova, FelixStone, Trading"), useUnmergedTree = true).assertExists()
+        // A row's balance refreshes, so no row may sit in a live region.
+        compose.onAllNodes(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
