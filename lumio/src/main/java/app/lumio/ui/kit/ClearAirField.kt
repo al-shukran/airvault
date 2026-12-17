@@ -260,7 +260,11 @@ fun ClearAirKeyboardField(
     val palette = LocalClearAirPalette.current
     val style = ClearAirType.body.copy(lineHeight = VALUE_LINE, lineHeightStyle = FieldLine)
     val empty = value.isEmpty()
-    val tap = Modifier.testTag(KEYBOARD_FIELD_TAG).clickable(role = Role.Button, onClick = onFocus)
+    // The error is bound to the tap target, the field's own node, as ClearAirField binds it: a screen reader reports it when it reaches the field.
+    val tap = Modifier
+        .testTag(KEYBOARD_FIELD_TAG)
+        .semantics { error?.let { this[SemanticsProperties.Error] = it } }
+        .clickable(role = Role.Button, onClick = onFocus)
     val bring = remember { BringIntoViewRequester() }
     LaunchedEffect(focused) {
         // The keyboard slides in under the page and the page's room shrinks, so the field is brought into view once the slide is over.

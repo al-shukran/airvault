@@ -145,7 +145,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
                 singleLine = true,
                 textStyle = ClearAirType.body.copy(color = palette.ink),
                 cursorBrush = SolidColor(palette.ink),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Search networks" },
             )
         }
     }
