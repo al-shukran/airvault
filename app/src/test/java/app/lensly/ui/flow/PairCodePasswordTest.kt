@@ -12,6 +12,7 @@ import androidx.lifecycle.LifecycleRegistry
 import app.lensly.app.AccountProfile
 import app.lensly.app.AppNotInstalled
 import app.lensly.app.NoAppsInstalled
+import app.lensly.app.UnreadableSecret
 import app.lensly.app.WalletApp
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
@@ -26,7 +27,11 @@ import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -256,6 +261,38 @@ class PairCodePasswordTest {
         assertEquals(0, unavailable, "the notice is about the wallet, not the device")
         compose.onNodeWithContentDescription(QR_CODE, substring = true).assertDoesNotExist()
         assertEquals(1, store.meta(id)?.accountCount, "no account is added")
+    }
+
+    /** A read that fails after the owner backed out of the code step does not send the owner to the notice from the screen now shown (#4300 review, class of #4236). */
+    @Test
+    fun aCodeReadThatFailsAfterTheOwnerLeftTheCodeStepDoesNotLeaveForTheNotice() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        var unreadable = 0
+        showCode(
+            check = { PasswordCheck.Accepted },
+            onUnreadable = { unreadable++ },
+            lumioParts = {
+                withContext(Dispatchers.IO) {
+                    entered.countDown()
+                    release.await()
+                    throw UnreadableSecret()
+                }
+            },
+        )
+        try {
+            type(APP_PASSWORD)
+            pressDone()
+            assertTrue(entered.await(10, TimeUnit.SECONDS), "the read started")
+            compose.onNodeWithContentDescription("Back").performClick()
+            compose.waitForIdle()
+            release.countDown()
+            Thread.sleep(500)
+            compose.waitForIdle()
+            assertEquals(0, unreadable, "a read that fails after the code step was left does not navigate")
+        } finally {
+            release.countDown()
+        }
     }
 
     /** The secret file is there but does not open: an unreadable wallet, not a missing one. */
