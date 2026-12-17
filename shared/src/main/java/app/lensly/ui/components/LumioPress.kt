@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -41,6 +43,7 @@ import app.lensly.ui.theme.LumenMotion
  * once. [shape] clips the ripple to the surface. [releaseSpring] brings the surface back to full size after a release. It is the only press feedback
  * of a tappable surface, and it gives the button role. The surface takes keyboard focus when enabled, and Enter, Space and the D-pad centre key
  * run [onClick] as a tap does.
+ * While it holds keyboard focus it draws a focus ring (see [focusRing]); a touch draws none.
  */
 fun Modifier.lumioPress(
     scale: Float,
@@ -69,6 +72,7 @@ fun Modifier.lumioPress(
         .indication(interaction, LocalIndication.current)
         .onFocusChanged { if (!it.isFocused) keyDown = false }
         .focusable(enabled = enabled, interactionSource = focus)
+        .focusRing(focus, shape ?: RectangleShape, MaterialTheme.colorScheme.onSurface)
         .onKeyEvent { event ->
             if (!enabled || event.key !in ACTIVATE_KEYS) return@onKeyEvent false
             if (event.type == KeyEventType.KeyDown) {
