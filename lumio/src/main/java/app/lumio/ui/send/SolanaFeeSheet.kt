@@ -30,6 +30,7 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirSwitchRow
+import app.lumio.ui.kit.decorativeMark
 
 /**
  * The pending send whose durable nonce a new Solana send reuses, as the fee sheet's Nonce section names it. [line] is its amount, recipient and the time it
@@ -113,7 +114,7 @@ private fun NonceReusedSection(pending: PendingNonceRow) {
     }
     // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
     Row(modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.xs, end = ClearAirSpacing.gutter).fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.decorativeMark())
         Spacer(Modifier.width(ClearAirSpacing.xxs))
         Text(text = NONCE_REUSED_WARNING, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
     }

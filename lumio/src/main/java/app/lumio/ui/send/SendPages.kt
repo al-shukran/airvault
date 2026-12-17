@@ -82,6 +82,7 @@ import app.lumio.ui.kit.ClearAirTone
 import app.lumio.ui.kit.ValueLayout
 import app.lumio.ui.kit.ValueRow
 import app.lumio.ui.kit.canonicalAddress
+import app.lumio.ui.kit.decorativeMark
 import app.lumio.ui.kit.lineWidth
 import app.lumio.ui.kit.spokenAddress
 import app.lumio.ui.kit.spokenMint
@@ -808,7 +809,7 @@ private fun TimeLimitWarning(text: String) {
         modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).semantics(mergeDescendants = true) {},
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
-        Text(text = "!", style = ClearAirType.label, color = color)
+        Text(text = "!", style = ClearAirType.label, color = color, modifier = Modifier.decorativeMark())
         Text(text = text, style = ClearAirType.label, color = color, modifier = Modifier.weight(1f, fill = false))
     }
 }

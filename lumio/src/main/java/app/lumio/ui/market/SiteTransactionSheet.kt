@@ -49,6 +49,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.decorativeMark
 import app.lumio.ui.kit.saysWhole
 
 private val SHEET_TOP = 64.dp
@@ -196,7 +197,7 @@ private fun RequestHead(title: String, host: String) {
     val mark = markOf(host)
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
         ClearAirDisc {
-            if (mark != null) mark() else Text(text = if (app != null) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink)
+            if (mark != null) mark() else Text(text = if (app != null) host.take(1).uppercase() else "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark())
         }
         Spacer(Modifier.width(12.dp))
         Text(text = title.breakableHost(), style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() }.saysWhole(title))
@@ -210,7 +211,7 @@ private fun Warnings(warnings: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(bottom = 4.dp)) {
         warnings.forEach { warning ->
             Row(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-                Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+                Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).decorativeMark(), textAlign = TextAlign.Center)
                 Spacer(Modifier.width(ClearAirSpacing.xs))
                 Text(text = warning, style = ClearAirType.label, color = palette.sparkText)
             }

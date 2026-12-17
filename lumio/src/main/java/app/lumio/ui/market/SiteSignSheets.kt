@@ -43,6 +43,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.decorativeMark
 import app.lumio.ui.kit.saysWhole
 
 /** The gap above a sheet of a site's request, so the site's address stays in view above it. */
@@ -62,7 +63,7 @@ fun SiteSignSheet(sheet: SignSheet, account: String, accountAddress: String, onS
         val large = LocalDensity.current.fontScale >= LARGE_TEXT
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
-                ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
                 Spacer(Modifier.width(12.dp))
                 Text(
                     text = sheet.title.breakableHost(),
@@ -110,7 +111,7 @@ fun TradingKeySheet(
         val footnote = warning.notes.last()
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
-                ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                ClearAirDisc { if (mark != null) mark() else Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(text = warning.title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
@@ -141,7 +142,7 @@ fun TradingKeyRefusedSheet(refusal: TradingKeyRefusal, onBack: () -> Unit, visib
         val palette = LocalClearAirPalette.current
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)) {
-                ClearAirDisc { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                ClearAirDisc { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(text = refusal.title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
@@ -179,7 +180,7 @@ internal fun RefusedSheet(visible: Boolean, host: String, reason: String, note: 
         val palette = LocalClearAirPalette.current
         SheetBody {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 16.dp)) {
-                ClearAirDisc { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+                ClearAirDisc { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text(text = "Request Refused", style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
@@ -231,7 +232,7 @@ private fun FooterNote(text: String) = Text(
 private fun Warning(text: String, first: Boolean) {
     val color = LocalClearAirPalette.current.sparkText
     Row(modifier = Modifier.padding(top = if (first) 0.dp else 2.dp, bottom = 4.dp).semantics(mergeDescendants = true) {}) {
-        Text(text = "!", style = ClearAirType.label, color = color, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+        Text(text = "!", style = ClearAirType.label, color = color, modifier = Modifier.width(16.dp).decorativeMark(), textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
         Text(text = text, style = ClearAirType.label, color = color)
     }
