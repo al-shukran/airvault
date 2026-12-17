@@ -302,6 +302,24 @@ class PendingSendRouteVaultTest {
         assertTrue(compose.onAllNodesWithText("Review Replacement").fetchSemanticsNodes().isEmpty(), "A send of another coin is offered for review.")
     }
 
+    /** #4270: a replacement of a listed token whose balance cannot be read says so, and never says the token cannot be sent. */
+    @Test
+    fun aReplacementOfAListedTokenWhoseBalanceCannotBeReadIsNotRefused() {
+        val token = Token(SEPOLIA_ID, "0x" + "ee".repeat(20), "TKN", "Test Token", 6)
+        val tokenSend = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = send.to, valueWei = BigInteger.valueOf(1_500_000), nonce = 41, gasLimit = BigInteger.valueOf(65_000),
+            maxFeePerGas = send.maxFeePerGas, maxPriorityFeePerGas = send.maxPriorityFeePerGas, balanceWei = send.balanceWei, token = token,
+            tokenBalance = BigInteger.valueOf(2_000_000), sendId = send.sendId,
+        )
+        val opened = openVaultWithPendingSend(tokenSend)
+        app.lumio.tokens.CustomTokenStore.add(opened.vault.session, token)
+        goOnline()
+        showReplaceRoute(opened)
+
+        awaitText("The balance of this token could not be read.")
+        assertTrue(compose.onAllNodesWithText("This token cannot be sent from here.").fetchSemanticsNodes().isEmpty(), "A failed read is shown as a refusal about the funds.")
+    }
+
     /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */
     @Test
     fun aReplacementWhoseAddressBookCannotBeReadWarnsAndWaitsForTheTick() {

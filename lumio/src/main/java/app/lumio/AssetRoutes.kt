@@ -194,7 +194,7 @@ internal fun AssetRoute(
     var receiveOpening by remember { mutableIntStateOf(0) }
     val networkIcon = AssetRows.nativeIcon(asset.network, symbol, app.registry::network)
     // A token on an EVM network that no token list holds cannot be sent: the send opens only for the tokens Lumio lists (#4270).
-    val sendListed = asset.contract == null || !asset.network.isEvm || remember(session) { CustomTokenStore.read(session) }.let { custom ->
+    val sendListed = asset.contract == null || !asset.network.isEvm || remember(session, listVersion) { CustomTokenStore.read(session) }.let { custom ->
         TokenCatalog.onChain(app.defaultTokens, custom, Networks.evmIdOf(asset.network.chain)).any { it.contract.equals(asset.contract, ignoreCase = true) }
     }
     val coinAccounts = accounts.filter { canHold(it, asset) }.map { account ->
