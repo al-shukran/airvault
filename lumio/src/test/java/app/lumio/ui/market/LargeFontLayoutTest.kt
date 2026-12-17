@@ -1,6 +1,17 @@
 package app.lumio.ui.market
 
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasText
+import androidx.core.app.ActivityOptionsCompat
+import app.lumio.ui.scan.CAMERA_DENIED_TEXT
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -41,6 +52,8 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val LONG_NAME = "Family savings for the long term"
 private const val ACCOUNT = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+private const val COMPACT_CARD_WIDTH = 196.0
+private const val COMPACT_CARD_HEIGHT = 166.0
 
 /** The marketplace's pages at 200% font on a short phone (#3889): nothing hides behind a button that the approved frames show. */
 @RunWith(RobolectricTestRunner::class)
@@ -79,6 +92,41 @@ class LargeFontLayoutTest {
         val title = bounds("Point at Lensly's Reply")
         val note = bounds("Lensly showed something you didn't expect? Reject it there.")
         assertTrue("the title ends at ${title.bottom}, the note starts at ${note.top}", title.bottom <= note.top)
+    }
+
+    /** #4247: with the camera refused, the note takes the compact card's size at 200% font, so the title stays above the reject line and the words fit the note. */
+    @Test
+    fun theDeniedNoteOfTheSiteScanTakesTheCompactCardSize() {
+        val camera = RefusedCamera()
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        show { CompositionLocalProvider(LocalActivityResultRegistryOwner provides camera) { SiteScanPage(reading = null, notice = null, onText = {}, onBack = {}, onLock = {}) } }
+        compose.runOnUiThread { camera.refuse() }
+        compose.waitForIdle()
+
+        val note = compose.onNode(polite and hasAnyDescendant(hasText(CAMERA_DENIED_TEXT)), useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(COMPACT_CARD_WIDTH, (note.right - note.left).value.toDouble(), 0.5)
+        assertEquals(COMPACT_CARD_HEIGHT, (note.bottom - note.top).value.toDouble(), 0.5)
+        val title = bounds("Point at Lensly's Reply")
+        val reject = bounds("Lensly showed something you didn't expect? Reject it there.")
+        assertTrue("the title ends at ${title.bottom}, the reject line starts at ${reject.top}", title.bottom <= reject.top)
+        val words = bounds("Allow Camera in Settings, then come back here.")
+        assertTrue("the words end at ${words.bottom}, the note ends at ${note.bottom}", words.bottom <= note.bottom)
+        val open = bounds("Open Settings")
+        assertTrue("the button ends at ${open.bottom}, the note ends at ${note.bottom}", open.bottom <= note.bottom)
+    }
+
+    /** The camera prompt, refused by the test. */
+    private class RefusedCamera : ActivityResultRegistryOwner {
+        private val asked = mutableListOf<Int>()
+        override val activityResultRegistry = object : ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?) {
+                asked += requestCode
+            }
+        }
+
+        fun refuse() {
+            assertTrue("the camera was not asked for", activityResultRegistry.dispatchResult(asked.single(), false))
+        }
     }
 
     @Test
