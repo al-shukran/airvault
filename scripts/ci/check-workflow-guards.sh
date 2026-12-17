@@ -42,7 +42,7 @@
 #
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
 # WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script, NDK_SCRIPT another NDK install script and CMAKE_LISTS
-# another CMakeLists.txt; scripts/ci/selftest-guards.sh uses them to
+# another CMakeLists.txt and DEPENDABOT_CONFIG another dependabot.yml; scripts/ci/selftest-guards.sh uses them to
 # check the guard against broken copies.
 
 set -euo pipefail
@@ -52,6 +52,7 @@ cd "$root"
 workflows=${WORKFLOWS_DIR:-.github/workflows}
 sign_script=${SIGN_SCRIPT:-scripts/ci/sign-release.sh}
 ndk_script=${NDK_SCRIPT:-scripts/ci/install-ndk.sh}
+dependabot=${DEPENDABOT_CONFIG:-.github/dependabot.yml}
 
 failed=0
 fail() {
@@ -182,7 +183,8 @@ release.yml secrets.LUMIO_KEYSTORE_PASS
 #  - Every step after the refusal has only the keys name, id, run, env, uses and with, so no if (in any letter case), continue-on-error
 #    or timeout-minutes can make a step run, or keep running, after the refusal failed. The one exception is the keystore cleanup
 #    step: name "Delete the decoded keystore", only name, if and run, with if exactly "always()", which reads no secret.
-SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" "$ndk_script" <<'PY' || failed=1
+SECRET_ALLOW=$secret_allow BASE_SIGN_PINS=$base_pins python3 -I - "$workflows" "$sign_script" "$ndk_script" "$dependabot" <<'PY' || failed=1
+import fnmatch
 import hashlib
 import json
 import os
@@ -824,6 +826,87 @@ def check_screenshots(doc):
     needs = job.get("needs") or []
     if "build" in ([needs] if isinstance(needs, str) else needs):
         errors.append("nightly.yml screenshots needs build, so it waits for build's lint and compile: it must need changes and run beside build")
+    # The job pushes goldens-refresh and writes its compare link to the run summary. Actions may not create pull requests (#4168,
+    # #4219), so the job holds no pull-requests write and runs no gh pr create (#4263).
+    permissions = job.get("permissions", doc.get("permissions"))
+    if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("pull-requests") == "write"):
+        errors.append("nightly.yml screenshots grants pull-requests: write, but Actions may not create pull requests (#4168, #4219)")
+    runs = [step["run"] for step in job.get("steps") or [] if isinstance(step, dict) and isinstance(step.get("run"), str)]
+    if any("gh pr create" in run for run in runs):
+        errors.append("nightly.yml screenshots runs gh pr create; it pushes goldens-refresh and writes the compare link to the run summary instead (#4168, #4219)")
+    compare = "compare/master...goldens-refresh"
+    if not any("git push" in run and "goldens-refresh" in run and compare in run and "GITHUB_STEP_SUMMARY" in run for run in runs):
+        errors.append("nightly.yml screenshots has no step that pushes goldens-refresh and writes %s to $GITHUB_STEP_SUMMARY" % compare)
+
+
+# codeql-kotlin.yml writes no result to code scanning (#4251): its Analyze step sets upload: never, and its job grants no
+# security-events write. Without upload: never the step uploads its SARIF file, which the daily issue of codeql.yml then counts.
+def check_codeql_kotlin(doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    job = jobs.get("analyze") if isinstance(jobs, dict) else None
+    if not isinstance(job, dict):
+        errors.append("codeql-kotlin.yml has no analyze job")
+        return
+    analyze = [s for s in job.get("steps") or [] if isinstance(s, dict) and str(s.get("uses", "")).startswith("github/codeql-action/analyze@")]
+    with_ = analyze[0].get("with") if len(analyze) == 1 else None
+    if not isinstance(with_, dict) or with_.get("upload") != "never":
+        errors.append("codeql-kotlin.yml Analyze step lacks upload: never, so its SARIF file goes to code scanning (#4251)")
+    permissions = job.get("permissions", doc.get("permissions"))
+    if permissions == "write-all" or (isinstance(permissions, dict) and permissions.get("security-events") == "write"):
+        errors.append("codeql-kotlin.yml job analyze grants security-events: write, but the workflow writes no result to code scanning (#4251)")
+
+
+# An action used under more than one path (github/codeql-action/init and /analyze, for one) is a family. Every pin of a family in
+# .github/workflows has one SHA, and the github-actions entry of dependabot.yml has a group that covers every path, so a half-merged
+# pair never runs two versions of one action in one workflow run (#4252). A pin is a uses: value with an @; a local path (./) or a
+# docker:// image is not one.
+def uses_values(obj):
+    if isinstance(obj, dict):
+        for key, value in obj.items():
+            if key == "uses" and isinstance(value, str):
+                yield value
+            else:
+                yield from uses_values(value)
+    elif isinstance(obj, list):
+        for item in obj:
+            yield from uses_values(item)
+
+
+def check_action_families(dependabot):
+    pins = {}
+    for path in files:
+        try:
+            docs = parse(path)
+        except (OSError, subprocess.CalledProcessError, ValueError):
+            continue  # the loop above reports a file it cannot parse
+        for doc in docs:
+            for value in uses_values(doc):
+                if "@" in value and not value.startswith(("./", "docker://")):
+                    name, sha = value.split("@", 1)
+                    pins.setdefault(name, set()).add(sha)
+    families = {}
+    for name in pins:
+        families.setdefault("/".join(name.split("/")[:2]), []).append(name)
+    try:
+        config = parse(dependabot)
+    except (OSError, subprocess.CalledProcessError, ValueError) as e:
+        errors.append("%s cannot be read: %s" % (dependabot, e))
+        return
+    entries = [u for doc in config if isinstance(doc, dict) for u in (doc.get("updates") or []) if isinstance(u, dict) and u.get("package-ecosystem") == "github-actions"]
+    if len(entries) != 1:
+        errors.append("%s needs exactly one github-actions entry, found %d" % (dependabot, len(entries)))
+        return
+    groups = entries[0].get("groups") if isinstance(entries[0].get("groups"), dict) else {}
+    patterns = [p for group in groups.values() if isinstance(group, dict) for p in (group.get("patterns") or [])]
+    for family, names in sorted(families.items()):
+        if len(names) < 2:
+            continue
+        shas = set().union(*(pins[name] for name in names))
+        if len(shas) > 1:
+            errors.append("the %s actions are pinned at more than one SHA (%s): one SHA per action keeps a pair of its steps on one version (#4252)" % (family, ", ".join(sorted(shas))))
+        uncovered = [name for name in sorted(names) if not any(fnmatch.fnmatchcase(name, p) for p in patterns)]
+        if uncovered:
+            errors.append("%s is used under more than one path, but no group of the github-actions entry in %s covers %s, so Dependabot opens separate pull requests for them (#4252)" % (family, dependabot, ", ".join(uncovered)))
 
 
 # nightly.yml: a job runs scripts/ci/check-reproducible-build.sh (#1944), so a build that depends on its folder fails the night it
@@ -880,10 +963,13 @@ for path in files:
         check_prune(docs[0])
         check_screenshots(docs[0])
         check_reproducible(docs[0])
+    if path.name == "codeql-kotlin.yml" and len(docs) == 1:
+        check_codeql_kotlin(docs[0])
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
         check_wrapper(docs[0] if len(docs) == 1 else None)
 check_ndk_script(sys.argv[3])
+check_action_families(sys.argv[4])
 try:
     sign_hash = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 except OSError as e:
@@ -901,6 +987,7 @@ PY
 # (e) The CVE scan covers :lumio. nightly.yml and the local security gate (run-extended.sh security) each make one Gradle call of
 # dependencyCheckAnalyze that names :app and :lumio with --continue (one failing scan does not hide the other) and --no-parallel (the
 # two analyses share one NVD database and run one after the other). lumio/build.gradle.kts applies the plugin, so the :lumio task exists (#3681).
+# Both calls also pass --no-configuration-cache: the Analyze task cannot be stored in the configuration cache (#4260).
 check_owasp_call() {
     local file=$1 calls count flag
     calls=$(grep -E '\./gradlew .*dependencyCheckAnalyze' "$file" || true)
@@ -909,7 +996,7 @@ check_owasp_call() {
         fail "$file must have exactly one Gradle call of dependencyCheckAnalyze, found $count"
         return
     fi
-    for flag in --continue --no-parallel ' :app:dependencyCheckAnalyze' ' :lumio:dependencyCheckAnalyze'; do
+    for flag in --continue --no-parallel --no-configuration-cache ' :app:dependencyCheckAnalyze' ' :lumio:dependencyCheckAnalyze'; do
         case "$calls" in *"$flag"*) ;; *) fail "$file: its OWASP Gradle call lacks '$flag'" ;; esac
     done
 }
@@ -920,4 +1007,4 @@ grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags and the OWASP scan of :app and :lumio"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags, the OWASP scan of :app and :lumio, the nightly screenshots push, the codeql-kotlin upload and the action families"

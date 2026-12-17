@@ -97,11 +97,12 @@ case "$kind" in
     security)
         # Guideline 2.7: lint and OWASP in one Gradle invocation, then check-manifest.sh (offline, so it runs after the online
         # call has fetched the dependencies). --continue keeps one failing scan from hiding the other: :app and :lumio are both
-        # analysed one after the other (--no-parallel), because they share one NVD database (#3681).
+        # analysed one after the other (--no-parallel), because they share one NVD database (#3681). The OWASP Analyze task cannot be
+        # stored in the configuration cache, so the call turns it off (#4260).
         #
         # NVD_API_KEY is optional and read from the environment by app/build.gradle.kts. Without it
         # the NVD API is rate-limited, so the scan takes longer but still runs.
-        ./gradlew --continue --no-parallel :app:lintDebug :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze
+        ./gradlew --continue --no-parallel --no-configuration-cache :app:lintDebug :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze
         "$ROOT/scripts/ci/check-manifest.sh"
         ;;
     fuzz)

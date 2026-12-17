@@ -433,6 +433,38 @@ expect_fail "a ci.yml push group that another push shares" guard_with
 # nightly.yml: screenshots runs beside build, so it does not need build.
 mutate nightly.yml '.jobs.screenshots.needs = "build"'
 expect_fail "a nightly screenshots job that needs build" guard_with
+# nightly.yml screenshots (#4263): no pull-requests write, no gh pr create, and the push step writes the compare link to the run summary.
+mutate nightly.yml '.jobs.screenshots.permissions["pull-requests"] = "write"'
+expect_environment_error "a nightly screenshots job with pull-requests: write" 'screenshots grants pull-requests: write'
+mutate nightly.yml '.jobs.screenshots.steps += [{"name": "Open the pull request", "run": "gh pr create --head goldens-refresh"}]'
+expect_environment_error "a nightly screenshots job that runs gh pr create" 'screenshots runs gh pr create'
+mutate nightly.yml 'sed:/^ *} >> "\$GITHUB_STEP_SUMMARY"$/d'
+expect_environment_error "a nightly screenshots job without the compare link in the run summary" 'writes compare/master...goldens-refresh to'
+# codeql-kotlin.yml writes no result to code scanning (#4251): its Analyze step sets upload: never, and its job grants no security-events write.
+mutate codeql-kotlin.yml 'del(.jobs.analyze.steps[] | select(.uses | test("codeql-action/analyze")) | .with.upload)'
+expect_environment_error "a codeql-kotlin Analyze step without upload: never" 'Analyze step lacks upload: never'
+mutate codeql-kotlin.yml '.jobs.analyze.permissions["security-events"] = "write"'
+expect_environment_error "a codeql-kotlin job with security-events: write" 'analyze grants security-events: write'
+# Action families (#4252): the github-actions entry of dependabot.yml covers every path of a family used under more than one path, and each family has one SHA.
+# DEPENDABOT_CONFIG names the copy of dependabot.yml; the other workflow files stay the real ones.
+dependabot_with() { DEPENDABOT_CONFIG=$work/dependabot.yml "$guards"; }
+mutate_dependabot() {
+    # mutate_dependabot <yq expression>: a copy of the real dependabot.yml with one change.
+    cp .github/dependabot.yml "$work/dependabot.yml"
+    yq -i "$1" "$work/dependabot.yml"
+    if cmp -s .github/dependabot.yml "$work/dependabot.yml"; then fail "the mutation of dependabot.yml changed nothing: $1"; fi
+}
+expect_dependabot_error() {
+    # expect_dependabot_error <name> <pattern>: the guard rejects the copy and its message matches the pattern.
+    local name=$1 output
+    if output=$(dependabot_with 2>&1); then fail "$name was accepted"; elif ! grep -q "$2" <<<"$output"; then fail "$name was rejected for another reason: $output"; fi
+}
+mutate_dependabot 'del(.updates[] | select(.package-ecosystem == "github-actions") | .groups)'
+expect_dependabot_error "a github-actions entry with no groups" 'no group of the github-actions entry'
+mutate_dependabot '(.updates[] | select(.package-ecosystem == "github-actions") | .groups.codeql-action.patterns) = ["actions/checkout"]'
+expect_dependabot_error "a codeql-action group that does not cover github/codeql-action/*" 'no group of the github-actions entry'
+mutate codeql.yml 'sed:s|codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c|codeql-action/init@0000000000000000000000000000000000000000|'
+expect_environment_error "a codeql-action init pinned at another SHA than analyze" 'pinned at more than one SHA'
 # nightly.yml: a job runs check-reproducible-build.sh on the schedule only, and report needs it (#1944).
 mutate nightly.yml 'del(.jobs.reproducible)'
 expect_fail "a nightly.yml with no job that runs check-reproducible-build.sh" guard_with
