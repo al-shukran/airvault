@@ -161,6 +161,28 @@ class TouchTargetTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-280dpi")
+    fun emptyWatchlistActionsAre48DpAt175PxPerDp() = emptyWatchlistActionsAre48Dp()
+
+    @Test
+    @Config(qualifiers = "w411dp-h2000dp-440dpi")
+    fun emptyWatchlistActionsAre48DpAt275PxPerDp() = emptyWatchlistActionsAre48Dp()
+
+    private fun emptyWatchlistActionsAre48Dp() {
+        compose.setContent {
+            ClearAirTheme {
+                HomeScreen(emptyList(), WatchlistSort.MARKET_CAP, false, null, {}, {}, {}, {}, {}, {})
+            }
+        }
+        // Strict: assertHeightIsAtLeast allows 0.5 dp less, which hides a press area of 47.6 dp at 2.75 px per dp.
+        for (label in listOf("Add to Watchlist", "Restore Top Coins")) {
+            val bounds = compose.onNode(clickTarget and hasText(label)).getUnclippedBoundsInRoot()
+            val height = bounds.bottom - bounds.top
+            assertTrue("$label press area is $height", height >= 48.dp)
+        }
+    }
+
+    @Test
     fun replaceChangeLinks() {
         compose.setContent {
             ClearAirTheme {

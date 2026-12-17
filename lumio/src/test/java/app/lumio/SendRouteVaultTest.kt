@@ -10,6 +10,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -639,6 +641,26 @@ class SendRouteVaultTest {
         assertTrue(shown("Send TST"), "The send changed its coin: ${compose.onRoot(useUnmergedTree = true).printToString()}")
     }
 
+    /** #4239: while the Asset sheet of the Amount page is open, the page is hidden from accessibility, and not once the sheet closes. */
+    @Test
+    fun theAssetSheetHidesTheAmountPageWhileItIsOpen() {
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        val address = wallet.accountId.caip10.substringAfterLast(':')
+        TokenBalanceCache.write(wallet.session, listOf(CachedTokenBalance(wallet.walletId, SEPOLIA_ID, address, TOKEN.contract, "5000000", 1_000L)))
+        compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController()) } } }
+        typeAmount()
+        assertFalse(pageHidden("Asset"))
+
+        compose.onNodeWithText("Asset").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("TST") }
+        assertTrue(pageHidden("Asset"))
+
+        compose.onNodeWithText("TST", substring = true).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Send TST") }
+        assertFalse(pageHidden("Send TST"))
+    }
+
     /** The native coin picked on a send that opened on a token stays the send's coin when the screen is recreated: the token does not come back. */
     @Test
     fun thePickedNativeCoinStaysTheSendsCoinAfterTheScreenIsRecreated() {
@@ -704,6 +726,20 @@ class SendRouteVaultTest {
     }
 
     private fun shown(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+
+
+    /** Whether a node with this text, or one of its parents, is hidden from accessibility. */
+    private fun pageHidden(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = true, useUnmergedTree = true).fetchSemanticsNodes().any { hiddenFromAccessibility(it) }
+
+    private fun hiddenFromAccessibility(node: SemanticsNode): Boolean {
+        var current: SemanticsNode? = node
+        while (current != null) {
+            if (current.config.contains(SemanticsProperties.HideFromAccessibility)) return true
+            current = current.parent
+        }
+        return false
+    }
 
     /** Show to Lensly is on the page before it is enabled: a send's own pending check finishes after the page is shown (#1894). */
     private fun showEnabled(): Boolean = compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty()

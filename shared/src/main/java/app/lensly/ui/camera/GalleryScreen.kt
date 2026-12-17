@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -157,9 +158,9 @@ fun GalleryScreen(
     if (opened != null) {
         MediaViewer(
             store = store,
-            file = opened.file,
-            isVideo = opened.isVideo,
-            label = mediaLabel(opened, openedIndex + 1, photos.size),
+            media = opened,
+            position = openedIndex + 1,
+            count = photos.size,
             onClose = { openedName = null },
             onDelete = {
                 deletedNotice = if (opened.isVideo) "Video deleted." else "Photo deleted."
@@ -182,9 +183,7 @@ fun GalleryScreen(
 private fun MediaTile(store: PhotoStore, media: SavedMedia, position: Int, count: Int, onClick: () -> Unit) {
     val file = media.file
     val isVideo = media.isVideo
-    val durationMs by produceState<Long?>(initialValue = null, store, file) {
-        value = if (isVideo) withContext(Dispatchers.IO) { store.videoSource(file)?.use { videoDurationMs(it) } } else null
-    }
+    val durationMs by rememberVideoDurationMs(store, media)
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -229,6 +228,13 @@ private fun mediaLabel(media: SavedMedia, position: Int, count: Int, durationMs:
     return "$kind $position of $count$length, taken $taken"
 }
 
+/** A video's length, read off the main thread. It stays null for a photo and until the file has been read. */
+@Composable
+private fun rememberVideoDurationMs(store: PhotoStore, media: SavedMedia): State<Long?> =
+    produceState<Long?>(initialValue = null, store, media.file) {
+        value = if (media.isVideo) withContext(Dispatchers.IO) { store.videoSource(media.file)?.use { videoDurationMs(it) } } else null
+    }
+
 private val CAPTURE_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
 /** The length of a video in a small dark tag. It appears once the length has been read from the file. */
@@ -250,14 +256,19 @@ private fun DurationBadge(durationMs: Long?, modifier: Modifier = Modifier) {
 @Composable
 private fun MediaViewer(
     store: PhotoStore,
-    file: File,
-    isVideo: Boolean,
-    label: String,
+    media: SavedMedia,
+    position: Int,
+    count: Int,
     onClose: () -> Unit,
     onDelete: () -> Unit,
 ) {
     BackHandler(onBack = onClose)
     var confirmingDelete by remember { mutableStateOf(false) }
+    val file = media.file
+    val isVideo = media.isVideo
+    // The viewer speaks its tile's label, a video's length included, so it reads the length the tile reads.
+    val durationMs by rememberVideoDurationMs(store, media)
+    val label = mediaLabel(media, position, count, durationMs)
     val kind = if (isVideo) "video" else "photo"
 
     Box(
@@ -266,7 +277,7 @@ private fun MediaViewer(
             .background(MaterialTheme.colorScheme.background),
     ) {
         if (isVideo) {
-            VideoPlayer(store = store, file = file, modifier = Modifier.fillMaxSize())
+            VideoPlayer(store = store, file = file, label = label, modifier = Modifier.fillMaxSize())
         } else {
             PhotoImage(
                 store = store,
@@ -355,13 +366,13 @@ private fun MediaViewer(
 
 /**
  * Plays a saved video with the system's media controls. The video is decrypted as the player reads it. It starts when opened and stops
- * when closed. A video the store cannot open, or the player cannot play, shows the app's own error state.
+ * when closed. A video the store cannot open, or the player cannot play, shows the app's own error state. The box speaks [label].
  */
 @Composable
-private fun VideoPlayer(store: PhotoStore, file: File, modifier: Modifier = Modifier) {
+private fun VideoPlayer(store: PhotoStore, file: File, label: String, modifier: Modifier = Modifier) {
     val source = remember(store, file) { store.videoSource(file) }
     var unplayable by remember(store, file) { mutableStateOf(false) }
-    Box(modifier, contentAlignment = Alignment.Center) {
+    Box(modifier.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         if (unplayable || source == null) {
             ErrorState(
                 icon = CameraIcons.Photos,
