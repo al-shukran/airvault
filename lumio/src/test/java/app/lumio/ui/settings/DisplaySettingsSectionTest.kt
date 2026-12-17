@@ -4,7 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -155,6 +163,34 @@ class DisplaySettingsSectionTest {
 
         compose.onNodeWithText("Dark").assertDoesNotExist()
         assertEquals(null, theme)
+    }
+
+    /** #4249: the Hide Small Balances slider speaks its stop's amount in the chosen currency, and speaks the next stop after a step. */
+    @Test
+    fun theSmallBalanceSliderSpeaksItsStopInTheChosenCurrencyAndFollowsAStep() {
+        val eur = Fiat.of(FiatCurrency.EUR, FiatRate(FiatCurrency.EUR, 0.5))
+        var threshold by mutableStateOf(1.0)
+        compose.setContent {
+            ClearAirHarness {
+                CompositionLocalProvider(LocalFiat provides eur) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        DisplaySettingsSection(
+                            settings = DisplaySettings(currency = FiatCurrency.EUR, smallBalanceUsd = threshold),
+                            notice = null,
+                            onShowTotal = {},
+                            onShowAssets = {},
+                            onOpenCurrency = {},
+                            onOpenTheme = {},
+                            onSmallBalance = { threshold = it },
+                        )
+                    }
+                }
+            }
+        }
+        val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "€0.50"))
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { setProgress -> setProgress(5f) }
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "€1.25"))
     }
 }
 

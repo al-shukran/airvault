@@ -298,6 +298,9 @@ private fun ApprovalRowItem(line: ApprovalLine, iconOf: (ApprovalLine) -> AssetI
                 }
             }
         },
+        // A row whose revoke is confirming has no action, so the press that merges its descendants is absent: the row merges them itself, and its title,
+        // Revoking and spender read as one screen reader stop (#4229).
+        modifier = if (line.revoking) Modifier.semantics(mergeDescendants = true) {} else Modifier,
         // A row whose revoke is confirming has no action: a second revoke would cost a second fee for nothing (Decision 2026-12-10). It keeps its chevron.
         onClick = if (line.revoking) null else ({ onRevoke(line) }),
         chevron = true,
