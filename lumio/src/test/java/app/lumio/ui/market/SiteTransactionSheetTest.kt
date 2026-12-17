@@ -8,8 +8,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.evm.signer.DataType
@@ -364,8 +366,11 @@ class SiteTransactionSheetTest {
 
         show { SiteTransactionSheet("app.aave.com", "Demo 0", from, partly, null, null, {}, {}) }
 
-        assertShows("Data · 228 bytes", "Lensly cannot read this call.")
+        assertShows("Data · 228 bytes", "Lensly cannot read this call.", "app.aave.com")
         assertHides("Unknown Contract Calls")
+        // #4228: the warning's "!" mark and the host's initial in the disc are decorative, so neither is spoken.
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("A", useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test

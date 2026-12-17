@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.lensly.ui.theme.ClearAirTheme
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +35,14 @@ class ClearAirStatusLiveRegionTest {
     fun statusMarkIsPoliteLiveRegion() {
         compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
         compose.onNode(hasText("! $STATUS") and isPolite).assertExists()
+    }
+
+    /** #4228: the "!" mark is decorative, so the status is spoken in its words alone; the drawn line keeps the mark. */
+    @Test
+    fun theWarningMarkIsNotSpoken() {
+        compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
+        compose.onNode(isPolite).assertExists()
+        assertEquals(STATUS, compose.onNode(isPolite).fetchSemanticsNode().config[SemanticsProperties.Text].first().text)
     }
 
     private companion object {

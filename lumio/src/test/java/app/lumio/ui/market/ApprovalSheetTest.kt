@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -65,6 +66,7 @@ class ApprovalSheetTest {
         compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("A", useUnmergedTree = true).assertCountEquals(0)
         sees(unlimitedWarning)
+        compose.onAllNodesWithText("Requested by app.aave.com", substring = true).onFirst().assertExists()
     }
 
     /** #4169: the account's whole address and the token's contract stand on the sheet, also for a token that has a name. */

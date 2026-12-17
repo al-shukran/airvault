@@ -76,6 +76,7 @@ class FeeRateSheetCoinsTest {
     fun aPendingSendsCoinsShowTheCoinsSectionWithNewCoinsPicked() {
         show(PendingCoinsRow(AnnotatedString(line), minRate = 18.0))
         compose.onNodeWithText("COINS").assertExists()
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText("New Coins").assertIsSelected()
         compose.onNodeWithText("Does not replace anything", substring = true).assertExists()
         compose.onNodeWithText("Coins of Your Pending Send").assertIsNotSelected()
