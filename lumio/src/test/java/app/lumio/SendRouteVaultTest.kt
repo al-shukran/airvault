@@ -580,6 +580,29 @@ class SendRouteVaultTest {
         assertTrue(shown("Send TST"), "The send changed its coin: ${compose.onRoot(useUnmergedTree = true).printToString()}")
     }
 
+    /** The native coin picked on a send that opened on a token stays the send's coin when the screen is recreated: the token does not come back. */
+    @Test
+    fun thePickedNativeCoinStaysTheSendsCoinAfterTheScreenIsRecreated() {
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        val address = wallet.accountId.caip10.substringAfterLast(':')
+        TokenBalanceCache.write(wallet.session, listOf(CachedTokenBalance(wallet.walletId, SEPOLIA_ID, address, TOKEN.contract, "5000000", 1_000L)))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
+        typeAmount()
+        compose.onNodeWithText("Asset").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("ETH") }
+        compose.onNodeWithText("ETH", substring = true).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Send ETH") }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Review") }
+        assertTrue(shown("Send ETH"), "The send changed its coin: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+    }
+
     private fun showSend(wallet: OpenWallet) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
