@@ -900,6 +900,34 @@ class VaultDuressPhotosTest {
     }
 
     @Test
+    fun aCopyKilledMidwayLeavesOnlyATempFileAndTheNextUnlockShredsIt() {
+        val session = unlocked(APP)
+        session.createWallet()
+        val photo = shoot()
+        copyTempHookForTesting = { throw IllegalStateException("killed") }
+        tempLeftByKillForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            copyTempHookForTesting = null
+            tempLeftByKillForTesting = false
+        }
+        session.close()
+
+        // Until the unlock the folder shows the leftover (the accepted residual); the old twin is not touched.
+        val twinFolder = layout.photoDir(1).list().orEmpty().toSet()
+        assertTrue(twinFolder.any { it.startsWith("${photo.name}.") && it.endsWith(".tmp") }, "a kill leaves its temp file: $twinFolder")
+        assertTrue(photo.name in twinFolder, "the old twin stays")
+
+        unlocked(APP).close()
+        awaitSealer()
+
+        assertEquals(setOf(photo.name), layout.photoDir(1).list().orEmpty().toSet(), "the unlock shreds the temp file only")
+        assertEquals(setOf(photo.name), layout.photoDir(0).list().orEmpty().toSet())
+    }
+
+    @Test
     fun aRandomTwinThatThrowsLeavesNoTempFile() {
         val session = unlocked(APP)
         session.createWallet()
