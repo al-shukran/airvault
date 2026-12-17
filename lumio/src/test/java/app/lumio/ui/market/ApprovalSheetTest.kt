@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
@@ -170,6 +171,29 @@ class ApprovalSheetTest {
         tap("Done")
         sees("app.aave.com asked for Unlimited. With a lower amount, the site can refuse the signature, or the next step can fail.")
     }
+
+    private fun spenderAndAmountAreOnTheFirstScreen(draft: ApprovalDraft) {
+        open(draft)
+        compose.onNodeWithText(AddressGroups.group(canonicalAddress(draft.approval.spender))).assertIsDisplayed()
+        compose.onNodeWithText("Amount").assertIsDisplayed()
+    }
+
+    /** #4235: the whole Spender address and the Amount are on the first screen at 360 x 740 dp, in each approval state. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theSpenderIsOnTheFirstScreenForASetAmount() = spenderAndAmountAreOnTheFirstScreen(ApprovalFixture.draft(hundred))
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theSpenderIsOnTheFirstScreenForUnlimited() = spenderAndAmountAreOnTheFirstScreen(ApprovalFixture.draft(max))
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theSpenderIsOnTheFirstScreenForAPermit() = spenderAndAmountAreOnTheFirstScreen(ApprovalFixture.draft(max, permit = true))
+
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theSpenderIsOnTheFirstScreenForAPermitWithALowerAmount() = spenderAndAmountAreOnTheFirstScreen(ApprovalFixture.draft(hundred, permit = true))
 
     @Test
     fun theWarningsOfTheFeeTheNonceAndLenslysReviewAreOnTheSheet() {
