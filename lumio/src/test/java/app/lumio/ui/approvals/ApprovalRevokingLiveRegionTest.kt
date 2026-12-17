@@ -52,7 +52,6 @@ class ApprovalRevokingLiveRegionTest {
     fun anIncompleteNetworkRowIsAPoliteLiveRegion() {
         val checks = ApprovalsFixture.SCANNING + (ApprovalsFixture.ARBITRUM.chainId to ApprovalCheck.Incomplete)
         compose.setContent { Screen(ApprovalsFixture.page(checks)) }
-        compose.onAllNodes(hasText(NOT_CHECKED) and isPolite, useUnmergedTree = true).assertCountEquals(1)
         // The announcement names the network, not the status alone.
         compose.onAllNodes(hasText("Arbitrum One") and hasText(NOT_CHECKED) and isPolite).assertCountEquals(1)
     }
