@@ -1,7 +1,11 @@
 package app.lensly.ui.settings
 
+import android.graphics.Bitmap
 import android.provider.Settings
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -10,9 +14,12 @@ import app.lensly.core.registry.FeeModel
 import app.lensly.core.registry.NetworkEntry
 import app.lensly.core.registry.NetworkKind
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
+import app.lensly.ui.theme.LocalReducedMotion
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,6 +30,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /** The row the scroll test opens: far enough down the list that the opened part reaches the bottom of the screen. */
 private const val ROW_NEAR_BOTTOM = 7
+
+/** A row near the top of the list: its reveal starts after 180 ms, so its first frame is not yet opaque without reduced motion. */
+private const val REVEALED_ROW = 3
 
 /** Opening a network row (#4157): with reduced motion on, the row opens at once, with no size animation. */
 @RunWith(RobolectricTestRunner::class)
@@ -115,6 +125,41 @@ class NetworksRowMotionTest {
     fun aRowNearTheBottomScrollsIntoViewWithoutReducedMotion() {
         val (opened, settled) = cardTopAfterOpening(reduced = false)
         assertNotEquals(settled, opened, "the list did not scroll the opened row into view")
+    }
+
+    @Test
+    fun theRowsAreShownOnTheFirstFrameWhenReducedMotionIsOn() {
+        val (firstFrame, settled) = firstFrameAndSettled(reduced = true)
+        assertTrue(firstFrame.sameAs(settled), "the rows faded in over time while reduced motion is on")
+    }
+
+    @Test
+    fun theRowsFadeInWithoutReducedMotion() {
+        val (firstFrame, settled) = firstFrameAndSettled(reduced = false)
+        assertFalse(firstFrame.sameAs(settled), "the rows did not fade in")
+    }
+
+    /** The pixels of a row that is revealed after a short delay, on its first frame and once every reveal has settled. */
+    private fun firstFrameAndSettled(reduced: Boolean): Pair<Bitmap, Bitmap> {
+        // The app's own setting decides the reveal. The animator scale stays 1, since 0 would make every tween instant in this rule.
+        setAnimatorScale(1f)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                CompositionLocalProvider(LocalReducedMotion provides reduced) {
+                    NetworksScreen(networks = manyNetworks, tokens = emptyList(), onBack = {})
+                }
+            }
+        }
+        compose.waitForIdle()
+        // The first frame is the one after the screen is composed, as the spec of this test says: one frame has passed.
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        val row = compose.onNodeWithText(manyNetworks[REVEALED_ROW].name)
+        val firstFrame = row.captureToImage().asAndroidBitmap()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.waitForIdle()
+        return firstFrame to row.captureToImage().asAndroidBitmap()
     }
 
     private fun setAnimatorScale(scale: Float) {

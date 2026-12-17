@@ -188,11 +188,13 @@ private val TEXT_INSET = NETWORK_ICON_SIZE + ClearAirSpacing.sm
  */
 @Composable
 private fun StaggeredReveal(index: Int, content: @Composable () -> Unit) {
+    // Under reduced motion the rows are shown at once, as the opened part is (#4231).
+    val reduced = LocalReducedMotion.current
     val state = remember { MutableTransitionState(false).apply { targetState = true } }
     val delay = if (index < WAVE_ROWS) index * WAVE_STEP_MS else 0
     AnimatedVisibility(
         visibleState = state,
-        enter = fadeIn(animationSpec = tween(durationMillis = REVEAL_MS, delayMillis = delay)),
+        enter = if (reduced) EnterTransition.None else fadeIn(animationSpec = tween(durationMillis = REVEAL_MS, delayMillis = delay)),
     ) {
         content()
     }

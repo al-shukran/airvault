@@ -793,7 +793,7 @@ private fun ViewfinderBottomBar(
 }
 
 @Composable
-private fun GalleryThumbnail(onClick: () -> Unit, enabled: Boolean, onPlaced: (LayoutCoordinates) -> Unit) {
+internal fun GalleryThumbnail(onClick: () -> Unit, enabled: Boolean, onPlaced: (LayoutCoordinates) -> Unit) {
     val haptics = rememberKeyHaptics()
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -831,7 +831,7 @@ private fun GalleryThumbnail(onClick: () -> Unit, enabled: Boolean, onPlaced: (L
 
 /** Takes a photo in photo mode. In video mode it starts a recording, and a second press stops it. */
 @Composable
-private fun ShutterButton(
+internal fun ShutterButton(
     mode: CameraMode,
     recording: Boolean,
     onClick: () -> Unit,
@@ -872,7 +872,7 @@ private fun ShutterButton(
 }
 
 @Composable
-private fun RoundControl(
+internal fun RoundControl(
     size: Dp,
     contentDescription: String,
     onClick: () -> Unit,
