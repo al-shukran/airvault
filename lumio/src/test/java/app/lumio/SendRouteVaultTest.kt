@@ -126,6 +126,14 @@ class SendRouteVaultTest {
 
     /** The RPC calls the route made, of any method. */
     private val calls = AtomicInteger()
+
+    /** What the stand-in RPC answers to a token's balanceOf: null refuses the call. */
+    @Volatile
+    private var tokenBalance: BigInteger? = null
+
+    /** While set, the stand-in RPC holds its balanceOf answer until the latch is released. */
+    @Volatile
+    private var holdBalance: CountDownLatch? = null
     private val database by lazy { LumioDatabase.open(ApplicationProvider.getApplicationContext(), File(tmp.root, "lumio.db")) }
 
     @Before
@@ -546,15 +554,66 @@ class SendRouteVaultTest {
     /** A token that is no longer in the holdings is never swapped for the native coin: the Recipient page says so and goes no further. */
     @Test
     fun aSendOfATokenThatIsNotHeldOffersNoSendOfTheNativeCoin() {
+        tokenBalance = BigInteger.ZERO
         val wallet = openVaultWithEthereumWallet(attached = true)
         CustomTokenStore.add(wallet.session, TOKEN)
         compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
         compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
-        compose.waitForIdle()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(TOKEN_NOT_OFFERED) }
 
         assertTrue(shown(TOKEN_NOT_OFFERED), "The page does not say the token cannot be sent: ${compose.onRoot(useUnmergedTree = true).printToString()}")
         assertFalse(compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Continue is offered for a token that is not held.")
+    }
+
+    /** #4270: a listed token the balance cache has no entry for is read live; a positive balance offers it, and the page never says it cannot be sent. */
+    @Test
+    fun aTokenWithNoCacheEntryButABalanceOnTheNetworkIsOffered() {
+        tokenBalance = BigInteger.valueOf(5_000_000)
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+
+        assertFalse(shown(TOKEN_NOT_OFFERED), "The page refuses a token the address holds.")
+    }
+
+    /** #4270: while the balance is read the page says so, and never says the token cannot be sent. */
+    @Test
+    fun aTokenWhoseBalanceIsBeingReadIsNotRefused() {
+        tokenBalance = BigInteger.valueOf(5_000_000)
+        val hold = CountDownLatch(1)
+        holdBalance = hold
+        try {
+            val wallet = openVaultWithEthereumWallet(attached = true)
+            CustomTokenStore.add(wallet.session, TOKEN)
+            compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
+            compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+            compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Reading the coin to send.") }
+
+            assertFalse(shown(TOKEN_NOT_OFFERED), "The page refuses a token while its balance is read.")
+        } finally {
+            hold.countDown()
+            holdBalance = null
+        }
+    }
+
+    /** #4270: a balance read that fails says it could not be read, and never claims the token cannot be sent. */
+    @Test
+    fun aTokenWhoseBalanceCannotBeReadIsNotRefused() {
+        tokenBalance = null
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("The balance of this token could not be read.") }
+
+        assertFalse(shown(TOKEN_NOT_OFFERED), "A failed read is shown as a refusal about the funds.")
+        assertFalse(compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Continue is offered with no balance read.")
     }
 
     /** The coin picked on the Amount page stays the send's coin when the screen is recreated, as by a rotation. */
@@ -664,6 +723,7 @@ class SendRouteVaultTest {
                 "eth_maxPriorityFeePerGas" -> "\"0x3b9aca00\""
                 "eth_estimateGas" -> "\"0x5208\""
                 "eth_getCode" -> "\"0x\""
+                "eth_call" -> run { holdBalance?.await(30, TimeUnit.SECONDS); tokenBalance }?.let { "\"0x" + it.toString(16).padStart(64, '0') + "\"" } ?: return MockResponse.Builder().code(400).build()
                 "eth_sendRawTransaction" -> return MockResponse.Builder().body("""{"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":"insufficient funds for gas * price + value"}}""").build()
                 else -> return MockResponse.Builder().code(400).build()
             }

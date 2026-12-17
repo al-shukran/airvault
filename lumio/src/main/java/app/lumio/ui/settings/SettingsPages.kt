@@ -63,9 +63,10 @@ fun SettingsFrame(
     backLabel: String = SETTINGS_BACK,
     sheet: @Composable () -> Unit = {},
     footer: (@Composable () -> Unit)? = null,
+    overlayOpen: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, sheet = sheet) {
+    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, sheet = sheet, overlayOpen = overlayOpen) {
         val scroll = rememberScrollState()
         RestoreScroll(scroll)
         val page = remember(scroll) { PageScroll(scroll) }

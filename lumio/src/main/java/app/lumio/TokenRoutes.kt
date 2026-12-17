@@ -225,6 +225,7 @@ internal fun AddTokenRoute(
         onRemove = ::remove,
         onBack = { navController.popBackStack() },
         onLock = onLock,
+        overlayOpen = choosingNetwork,
     )
 
     // Change picks another chain. The page for that chain replaces this one, so the typed address and the found token do not carry over.

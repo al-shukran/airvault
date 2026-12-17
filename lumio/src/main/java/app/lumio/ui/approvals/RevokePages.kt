@@ -78,6 +78,7 @@ internal fun RevokeReviewPage(
     backLabel: String,
     offline: String?,
     onLock: () -> Unit,
+    overlayOpen: Boolean = false,
     notice: String? = null,
     /** The send with the owner's fee and nonce edits, shown in Max Fee; null when the review is not Ready. */
     current: PreparedSend? = null,
@@ -106,6 +107,7 @@ internal fun RevokeReviewPage(
         offline = offline,
         onBack = onCancel,
         onLock = onLock,
+        overlayOpen = overlayOpen,
         bottomAction = {
             if (ready != null) {
                 Text(

@@ -3,6 +3,7 @@ package app.lumio.data.provider
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 
 class FailureForTest {
     @Test
@@ -28,6 +29,21 @@ class FailureForTest {
         val error = failureFor(429, retryAfter = null, banMs = 5000L)
         assertIs<ProviderError.RateLimited>(error)
         assertEquals(5000L, error.retryAfterMs)
+    }
+
+    @Test
+    fun anHttp435IsRateLimitedAndOnlyARetryAfterSetsItsWait() {
+        val none = failureFor(435, retryAfter = null, banMs = null)
+        assertIs<ProviderError.RateLimited>(none)
+        assertNull(none.retryAfterMs)
+
+        val banned = failureFor(435, retryAfter = null, banMs = 5000L)
+        assertIs<ProviderError.RateLimited>(banned)
+        assertNull(banned.retryAfterMs)
+
+        val retry = failureFor(435, retryAfter = "7", banMs = 5000L)
+        assertIs<ProviderError.RateLimited>(retry)
+        assertEquals(7000L, retry.retryAfterMs)
     }
 
     @Test

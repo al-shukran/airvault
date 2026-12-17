@@ -272,7 +272,7 @@ class HomeScreensScreenshotTest {
     }
 
     /**
-     * Home scrolled to its end, so Readiness is in view above the dock. The lockout here is one second, so its tile has the amber dot.
+     * Home scrolled to its end, so Readiness is in view above the dock. The lockout here is ten seconds, so its tile is ready.
      */
     @Test
     fun homeScrolledToReadiness() = compose.snapshot(

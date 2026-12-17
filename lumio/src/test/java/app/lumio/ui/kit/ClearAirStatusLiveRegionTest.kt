@@ -1,11 +1,14 @@
 package app.lumio.ui.kit
 
+import android.view.View
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import app.lensly.ui.theme.ClearAirTheme
+import kotlin.test.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,6 +37,24 @@ class ClearAirStatusLiveRegionTest {
     fun statusMarkIsPoliteLiveRegion() {
         compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
         compose.onNode(hasText("! $STATUS") and isPolite).assertExists()
+    }
+
+    /** #4228: the "!" mark is decorative, so the status is spoken in its words alone; the drawn line keeps the mark. */
+    @Test
+    fun theWarningMarkIsNotSpoken() {
+        compose.setContent { ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
+        compose.onNode(isPolite).assertExists()
+        assertEquals(STATUS, compose.onNode(isPolite).fetchSemanticsNode().config[SemanticsProperties.Text].first().text)
+    }
+
+    /** #4228 (validation): what a screen reader gets through the platform node is the words once, with no "!". */
+    @Test
+    fun theScreenReaderHearsTheWordsOnceWithoutTheMark() {
+        lateinit var view: View
+        compose.setContent { view = LocalView.current; ClearAirTheme { ClearAirStatusMark(glyph = "!", text = STATUS, tone = ClearAirTone.Failed) } }
+        val id = compose.onNode(isPolite).fetchSemanticsNode().id
+        val info = compose.runOnIdle { view.accessibilityNodeProvider.createAccessibilityNodeInfo(id) }
+        assertEquals(STATUS, info?.text?.toString())
     }
 
     private companion object {

@@ -66,6 +66,41 @@ class NetworksRowMotionTest {
         assertNotEquals(settled, opened, "the opened row did not grow over time")
     }
 
+    @Test
+    fun aRowClosesAtOnceWhenReducedMotionIsOn() {
+        val (closed, settled) = gapAfterClosing(reduced = true)
+        assertEquals(settled, closed, "the closed row shrank over time while reduced motion is on")
+    }
+
+    @Test
+    fun aRowClosesWithASizeAnimationWithoutReducedMotion() {
+        val (closed, settled) = gapAfterClosing(reduced = false)
+        assertNotEquals(settled, closed, "the closed row did not shrink over time")
+    }
+
+    /** The distance from the first row to the second on the first frame after the open row is closed, and once it has settled. */
+    private fun gapAfterClosing(reduced: Boolean): Pair<Float, Float> {
+        // The rule keeps animations at full length, so only the row's own guard can close it at once under reduced motion.
+        durationScale.scaleFactor = 1f
+        setSettingOnly(if (reduced) 0f else 1f)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            LumenTheme {
+                NetworksScreen(networks = listOf(first, second), tokens = emptyList(), onBack = {})
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(first.name).performClick()
+        compose.mainClock.advanceTimeBy(2_000)
+        compose.onNodeWithText(first.name).performClick()
+        compose.waitForIdle()
+        // A few frames let the list lay out the closed row, as they do for the opened one.
+        compose.mainClock.advanceTimeBy(48)
+        val closed = gap()
+        compose.mainClock.advanceTimeBy(2_000)
+        return closed to gap()
+    }
+
     /**
      * The distance from the first row to the second, as the first row opens, and once it has settled. The list may scroll as the row
      * opens, which moves both rows alike, so the distance between them shows only the opening.
@@ -164,6 +199,10 @@ class NetworksRowMotionTest {
 
     private fun setAnimatorScale(scale: Float) {
         durationScale.scaleFactor = scale
+        setSettingOnly(scale)
+    }
+
+    private fun setSettingOnly(scale: Float) {
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 }

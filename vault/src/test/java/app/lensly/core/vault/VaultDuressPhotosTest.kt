@@ -900,6 +900,63 @@ class VaultDuressPhotosTest {
     }
 
     @Test
+    fun aCopyKilledMidwayLeavesOnlyATempFileAndTheNextUnlockShredsIt() {
+        val session = unlocked(APP)
+        session.createWallet()
+        val photo = shoot()
+        copyTempHookForTesting = { throw IllegalStateException("killed") }
+        tempLeftByKillForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            copyTempHookForTesting = null
+            tempLeftByKillForTesting = false
+        }
+        session.close()
+
+        // Until the unlock the folder shows the leftover (the accepted residual); the old twin is not touched.
+        val twinFolder = layout.photoDir(1).list().orEmpty().toSet()
+        assertTrue(twinFolder.any { it.startsWith("${photo.name}.") && it.endsWith(".tmp") }, "a kill leaves its temp file: $twinFolder")
+        assertTrue(photo.name in twinFolder, "the old twin stays")
+
+        unlocked(APP).close()
+        awaitSealer()
+
+        assertEquals(setOf(photo.name), layout.photoDir(1).list().orEmpty().toSet(), "the unlock shreds the temp file only")
+        assertEquals(setOf(photo.name), layout.photoDir(0).list().orEmpty().toSet())
+    }
+
+    @Test
+    fun aRandomTwinKilledMidwayLeavesItsTempFileAndTheNextUnlockShredsIt() {
+        val session = unlocked(APP)
+        session.createWallet()
+        val photo = shoot()
+        // No twin: the reseal fails first (leaving its own temp file), then the random twin is written to a temp file of its own.
+        assertTrue(File(layout.photoDir(1), photo.name).delete())
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        copyTempHookForTesting = { if (calls.getAndIncrement() == 0) throw java.io.IOException("reseal failed") else throw IllegalStateException("killed") }
+        tempLeftByKillForTesting = true
+        try {
+            assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } })
+            awaitSealer()
+        } finally {
+            copyTempHookForTesting = null
+            tempLeftByKillForTesting = false
+        }
+        session.close()
+
+        assertEquals(2, calls.get(), "the random twin was reached")
+        val temps = layout.photoDir(1).list().orEmpty().filter { it.endsWith(".tmp") }
+        assertEquals(2, temps.size, "both the reseal and the random twin leave their temp file: $temps")
+
+        unlocked(APP).close()
+        awaitSealer()
+
+        assertTrue(layout.photoDir(1).list().orEmpty().none { it.endsWith(".tmp") }, "the unlock shreds every temp file")
+    }
+
+    @Test
     fun aRandomTwinThatThrowsLeavesNoTempFile() {
         val session = unlocked(APP)
         session.createWallet()

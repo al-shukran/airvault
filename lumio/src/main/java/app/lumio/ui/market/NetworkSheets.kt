@@ -33,6 +33,8 @@ import app.lumio.ui.home.AssetIcon
 import app.lumio.ui.home.AssetIconSpec
 import app.lumio.ui.kit.ClearAirDisc
 import app.lumio.ui.kit.ClearAirSheet
+import app.lumio.ui.kit.decorativeMark
+import app.lumio.ui.kit.breakableHost
 
 private val SHEET_TOP = 64.dp
 private val SHEET_TOP_LARGE_TEXT = 40.dp
@@ -116,7 +118,7 @@ private fun UnknownContent(request: SiteRequest.UnknownNetwork, onBack: () -> Un
     val host = request.origin.shown
     Column {
         Body {
-            Head(title = "Network Not in Lumio", line = "From $host") { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink) }
+            Head(title = "Network Not in Lumio", line = "From $host") { Text(text = "!", style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
             Text(
                 text = "$host asked to use a network with chain ID ${request.chainId}, which Lumio does not have. Lumio does not add a network that a site describes.",
                 style = ClearAirType.body,
@@ -129,7 +131,7 @@ private fun UnknownContent(request: SiteRequest.UnknownNetwork, onBack: () -> Un
                 modifier = Modifier.padding(top = 10.dp, bottom = 8.dp),
             )
         }
-        Footer { SheetButton("Back to $host", filled = true, onClick = onBack) }
+        Footer { SheetButton("Back to ${host.breakableHost()}", filled = true, onClick = onBack) }
     }
 }
 

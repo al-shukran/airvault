@@ -119,6 +119,7 @@ import app.lumio.send.SubmitMachine
 import app.lumio.send.notSentWords
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenBalanceCache
+import app.lumio.tokens.TokenBalances
 import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
 import app.lumio.tokens.TokenPortfolio
@@ -181,6 +182,8 @@ internal class SendContext(
     /** The chains that are on but on the other side of the mainnet/testnet switch, which a payment code may name. */
     val otherSide: List<EvmChain>,
     val held: List<TokenHolding>,
+    /** The tokens each chain lists, bundled and the owner's, whether or not the balance cache holds an entry for them. */
+    val tokensOf: (EvmChain) -> List<Token>,
     /** The Ethereum accounts of every paired wallet, which the send names. */
     val accounts: Map<String, InternalAccount>,
 )
@@ -227,6 +230,8 @@ private sealed interface SendStep {
 
 private const val SCAN_READ = "Signature read. Check the transaction, then send it."
 private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
+private const val COIN_READING = "Reading the coin to send."
+private const val COIN_UNREAD = "The balance of this token could not be read."
 private const val PREPARE_FAILED = "The send could not be prepared. Try again."
 private const val REQUEST_FAILED = "The sign request could not be made. Try again."
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
@@ -313,7 +318,32 @@ internal fun SendRoute(
     var chosenByCode by rememberSaveable { mutableStateOf(false) }
     val selectedChain = ready.chains.firstOrNull { it.chainId == boundChainId }
     // The coins the chain offers: the native coin, and the tokens held here. The send moves the chosen one, native by default.
-    val assets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
+    val cachedAssets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
+    // A listed token the balance cache has no entry for (unreadable record, custom token not read yet) is read live, as the send prepares it (#4270).
+    // A refusal rests on that read, never on the cache: null while it is read, a failure when it could not be.
+    val unreadToken = if (contract == null || cachedAssets.any { it.token?.contract.equals(contract, ignoreCase = true) }) {
+        null
+    } else {
+        selectedChain?.let(ready.tokensOf)?.firstOrNull { it.contract.equals(contract, ignoreCase = true) }
+    }
+    val liveBalance by produceState<Result<BigInteger>?>(null, selectedChain, unreadToken, session) {
+        val chain = selectedChain
+        val token = unreadToken
+        value = if (chain == null || token == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { runCatching { TokenBalances.balance(app.evmReadsFor(session), chain, ready.from, token.contract) } }
+        }
+    }
+    val liveAsset = liveBalance?.getOrNull()?.takeIf { it.signum() > 0 }?.let { balance -> selectedChain?.let { SendAsset(it, unreadToken, balance) } }
+    val assets = cachedAssets + listOfNotNull(liveAsset)
+    // What the page says while no coin is chosen: the read is under way, it failed, or the token cannot be sent (not listed, or no balance on the address).
+    val coinNotice = when {
+        unreadToken == null -> COIN_NOT_OFFERED
+        liveBalance == null -> COIN_READING
+        liveBalance?.isFailure == true -> COIN_UNREAD
+        else -> COIN_NOT_OFFERED
+    }
     // A send of a token never moves another coin: with its token not held here, no coin is chosen, the send goes no further and none is prepared.
     val asset = if (contract == null) assets.firstOrNull() else assets.firstOrNull { it.token?.contract.equals(contract, ignoreCase = true) }
     val fromName = fromNameOf(ready)
@@ -613,7 +643,7 @@ internal fun SendRoute(
                     notice = null
                 },
                 error = if (invalid && chain != null) "This isn't a ${chain.name} address" else null,
-                hint = if (replaceSendId == null && chain != null && asset == null) COIN_NOT_OFFERED else bitcoinHint(recipient),
+                hint = if (replaceSendId == null && chain != null && asset == null) coinNotice else bitcoinHint(recipient),
                 canContinue = chain != null && (replaceSendId != null || asset != null) && recipient.isNotBlank() && recipientError(recipient) == null,
                 accounts = ready.accounts.filterKeys { it.startsWith("0x") && it != addressKeyOf(ready.from) }.map { (address, account) ->
                     SendChoice(title = accountName(account), detail = ownAccountDetail(account), address = address)
@@ -677,6 +707,7 @@ internal fun SendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = SendStep.Recipient },
                 onLock = onLock,
+                overlayOpen = assetSheet || fee.sheetOpen,
             )
             if (assets.size > 1) {
                 SendOptionSheet(
@@ -720,7 +751,7 @@ internal fun SendRoute(
             if (base == null || send == null || chain == null) {
                 SendReadingPage(
                     title = EvmReplace.TITLE,
-                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError ?: COIN_NOT_OFFERED.takeIf { base != null && asset == null },
+                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError ?: coinNotice.takeIf { base != null && asset == null },
                     backLabel = backLabel,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
@@ -739,6 +770,7 @@ internal fun SendRoute(
                     offline = offline,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
+                    overlayOpen = fee.sheetOpen,
                     notice = amountError,
                 )
                 EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attempts)
@@ -1237,7 +1269,7 @@ internal fun loadSend(app: LumioApp, session: VaultSession, walletId: String, ac
     val chains = enabled.filter { mode.holds(it) }
     val tokensOf = app.tokensFor(session)
     val held = TokenPortfolio.holdingsAt(wallet.id, from, chains, tokensOf, TokenBalanceCache.read(session))
-    SendLoad.Ready(SendContext(wallet, index, from, settings, chains, enabled.filterNot { mode.holds(it) }, held, ownAccountsOf(wallets)))
+    SendLoad.Ready(SendContext(wallet, index, from, settings, chains, enabled.filterNot { mode.holds(it) }, held, tokensOf, ownAccountsOf(wallets)))
 }.getOrDefault(SendLoad.Missing)
 
 /** The words a failure shows: the owner's words for a refusal (an invalid input, a signature that is not this one, an endpoint's answer), else [fallback]. */

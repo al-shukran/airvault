@@ -147,6 +147,8 @@ private fun NetworkRow(line: ApprovalNetworkLine, networkIconOf: (Long) -> Asset
     val palette = LocalClearAirPalette.current
     ClearAirRow(
         title = line.network.name,
+        // The row is one polite announcement, so a change of status says which network it is about (#4267).
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         description = line.description,
         leading = { AssetDisc(networkIconOf(line.network.chainId)) },
         trailing = {
@@ -251,8 +253,11 @@ internal fun ApprovalsNote(title: String, body: String, action: String?, inset: 
         ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.sparkText, size = 18.dp, modifier = Modifier.padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp))
-            Text(text = body, style = ClearAirType.body, color = palette.ink)
+            // One polite announcement for the title and body, so a screen reader says which network was not checked (#4267).
+            Column(modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+                Text(text = title, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp))
+                Text(text = body, style = ClearAirType.body, color = palette.ink)
+            }
             action?.let { ClearAirTextAction(text = it, onClick = onClick, style = ClearAirType.button, modifier = Modifier.padding(top = 8.dp).labelBox()) }
         }
     }
@@ -298,6 +303,9 @@ private fun ApprovalRowItem(line: ApprovalLine, iconOf: (ApprovalLine) -> AssetI
                 }
             }
         },
+        // A row whose revoke is confirming has no action, so the press that merges its descendants is absent: the row merges them itself, and its title,
+        // Revoking and spender read as one screen reader stop (#4229).
+        modifier = if (line.revoking) Modifier.semantics(mergeDescendants = true) {} else Modifier,
         // A row whose revoke is confirming has no action: a second revoke would cost a second fee for nothing (Decision 2026-12-10). It keeps its chevron.
         onClick = if (line.revoking) null else ({ onRevoke(line) }),
         chevron = true,

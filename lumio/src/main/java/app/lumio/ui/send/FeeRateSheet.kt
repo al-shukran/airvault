@@ -43,6 +43,7 @@ import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirStatusMark
 import app.lumio.ui.kit.ClearAirStopSlider
 import app.lumio.ui.kit.ClearAirTone
+import app.lumio.ui.kit.decorativeMark
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.roundToLong
@@ -175,7 +176,7 @@ private fun CoinsSection(pending: PendingCoinsRow, useCoins: Boolean, onPick: (B
     CoinsChoice(title = PENDING_COINS_TITLE, line = pending.line, selected = useCoins) { onPick(true) }
     // The mark hangs: a second line of the sentence starts under its first word, not under the mark.
     Row(modifier = Modifier.padding(top = ClearAirSpacing.xs).fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Text(text = "!", style = ClearAirType.label, color = palette.sparkText)
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.decorativeMark())
         Spacer(Modifier.width(ClearAirSpacing.xxs))
         Text(text = PENDING_COINS_NOTE, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.weight(1f))
     }

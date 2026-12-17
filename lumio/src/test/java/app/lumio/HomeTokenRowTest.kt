@@ -75,15 +75,21 @@ class HomeTokenRowTest {
         val spl = WatchedAsset(NetworkId(Networks.SOL_MAINNET, testnet = false), contract = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v")
         val asa = WatchedAsset(NetworkId(Networks.ALGO_MAINNET, testnet = false), contract = "31566704")
 
-        assertNull(coinSendRoute(account(Networks.SOL_MAINNET), spl, NetworkMode.MAINNET))
-        assertNull(coinSendRoute(account(Networks.ALGO_MAINNET), asa, NetworkMode.MAINNET))
+        assertNull(coinSendRoute(account(Networks.SOL_MAINNET), spl, NetworkMode.MAINNET, tokenListed = true))
+        assertNull(coinSendRoute(account(Networks.ALGO_MAINNET), asa, NetworkMode.MAINNET, tokenListed = true))
     }
 
     @Test
     fun aNativeCoinAndAnEvmTokenKeepTheirSendRoutes() {
         val sol = WatchedAsset(NetworkId(Networks.SOL_MAINNET, testnet = false))
 
-        assertNotNull(coinSendRoute(account(Networks.SOL_MAINNET), sol, NetworkMode.MAINNET))
-        assertEquals(true, coinSendRoute(account(Networks.evm(1L)), usdc, NetworkMode.MAINNET)?.contains(contract))
+        assertNotNull(coinSendRoute(account(Networks.SOL_MAINNET), sol, NetworkMode.MAINNET, tokenListed = true))
+        assertEquals(true, coinSendRoute(account(Networks.evm(1L)), usdc, NetworkMode.MAINNET, tokenListed = true)?.contains(contract))
+    }
+
+    /** #4270: a watched EVM token that no token list holds opens no send, which would only end on a refusal. */
+    @Test
+    fun anEvmTokenNoListHoldsHasNoSendRoute() {
+        assertNull(coinSendRoute(account(Networks.evm(1L)), usdc, NetworkMode.MAINNET, tokenListed = false))
     }
 }

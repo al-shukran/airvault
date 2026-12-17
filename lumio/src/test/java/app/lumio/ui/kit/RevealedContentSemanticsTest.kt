@@ -1,6 +1,8 @@
 package app.lumio.ui.kit
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import app.airvault.core.model.AccountId
+import kotlin.test.assertTrue
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.Clock
@@ -67,6 +70,35 @@ class RevealedContentSemanticsTest {
         compose.onAllNodes(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertCountEquals(0)
     }
 
+    /** #4245: the fold announcement exists only while the fold is open, and it is at least 1 dp in both dimensions, so a screen reader keeps it. */
+    @Test
+    fun theFoldAnnouncementExistsOnlyWhileTheFoldIsOpenAndHasASize() {
+        setWallet()
+        val announced = isPolite and hasContentDescription("PulsarNova, FelixStone, Trading")
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        compose.onNode(announced, useUnmergedTree = true).assertExists()
+        val dp = compose.activity.resources.displayMetrics.density
+        val size = compose.onNode(announced, useUnmergedTree = true).fetchSemanticsNode().size
+        assertTrue(size.width >= dp && size.height >= dp, "the announcement is ${size.width} x ${size.height} px, under 1 dp")
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** #4246: a refresh that moves an account into or out of the fold while it is open does not speak the names again. */
+    @Test
+    fun theFoldAnnouncementKeepsTheNamesItSpokeWhenARefreshChangesTheFold() {
+        val nova = mutableStateOf(NOVA_USD)
+        setWallet(nova)
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        val spoken = isPolite and hasContentDescription("PulsarNova, FelixStone, Trading")
+        compose.onNode(spoken, useUnmergedTree = true).assertExists()
+        // The refresh lifts PulsarNova above the fold line, so the folded accounts are now FelixStone and Trading.
+        compose.runOnUiThread { nova.value = NOVA_USD + 10_000.0 }
+        compose.waitForIdle()
+        compose.onNode(spoken, useUnmergedTree = true).assertExists()
+    }
+
     @Test
     fun technicalDetailsExposesItsExpandedState() {
         setOutcome()
@@ -97,7 +129,7 @@ class RevealedContentSemanticsTest {
         compose.onNodeWithText(PAIR_HELP).assert(isPolite)
     }
 
-    private fun setWallet() {
+    private fun setWallet(nova: MutableState<Double> = mutableStateOf(NOVA_USD)) {
         val accounts = listOf(monad(0, "PulsarNova", "4000"), monad(1, "FelixStone", "0"), monad(2, "Trading", "0"))
         compose.setContent {
             LumenTheme {
@@ -107,7 +139,7 @@ class RevealedContentSemanticsTest {
                         accounts = accounts,
                         tokenCounts = emptyMap(),
                         totalUsd = 4_000.0,
-                        usdOf = { account -> if (account.namespace == Networks.EIP155) account.balance?.balance?.multiply(BigDecimal("2.5"))?.toDouble() else null },
+                        usdOf = { account -> if (account.name == "PulsarNova") nova.value else if (account.namespace == Networks.EIP155) account.balance?.balance?.multiply(BigDecimal("2.5"))?.toDouble() else null },
                         showTotal = true,
                         showBalances = true,
                         updatedAtMs = NOW_MS - 3 * 60_000L,
@@ -174,6 +206,7 @@ class RevealedContentSemanticsTest {
 
     private companion object {
         const val NOW_MS = 1_731_800_000_000L
+        const val NOVA_USD = 10_000.0
         const val DETAIL = "replacement transaction underpriced"
         const val PAIR_HELP = "On Lensly, open Pair and choose the wallet to share. Hold Lensly's code inside the frame."
     }

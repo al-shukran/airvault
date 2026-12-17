@@ -517,10 +517,12 @@ internal fun CancelReviewPage(
     refusal: String? = null,
     onSendSigned: () -> Unit = {},
     busy: Boolean = false,
+    overlayOpen: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
         title = EvmCancelCopy.TITLE,
+        overlayOpen = overlayOpen,
         backLabel = backLabel,
         offline = offline,
         onBack = onBack,

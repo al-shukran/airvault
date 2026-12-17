@@ -79,6 +79,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Reply
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SIGN_WARNING_TAG
 import app.lumio.ui.market.SiteConnectSheet
@@ -542,7 +543,7 @@ class ListedAppsFlowTest {
         }
     }
 
-    /** The sheet on screen. A warning is every text that follows a "!" mark. An address is compared without its groups and capitals. */
+    /** The sheet on screen. A warning is every text tagged SIGN_WARNING_TAG. An address is compared without its groups and capitals. */
     private fun assertSheet(title: String, warnings: List<String>, vararg shown: String) {
         val nodes = compose.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
         fun textOf(index: Int, siblings: List<SemanticsNode>) =
@@ -552,7 +553,6 @@ class ListedAppsFlowTest {
         val found = nodes.mapNotNull { node ->
             when {
                 node.config.getOrNull(SemanticsProperties.TestTag) == SIGN_WARNING_TAG -> textOf(0, listOf(node))
-                textOf(0, listOf(node)) == "!" -> node.parent!!.children.let { siblings -> textOf(siblings.indexOfFirst { it.id == node.id } + 1, siblings) }
                 else -> null
             }
         }.filterNot { it in headings }
@@ -639,7 +639,7 @@ class ListedAppsFlowTest {
         val hashed = send("eth_sign", """["$from","0x${"11".repeat(32)}"]""")
         await { transactions.refused != null }
         compose.waitForIdle()
-        compose.onNodeWithText("Back to $domain").performClick()
+        compose.onNodeWithText("Back to $domain".breakableHost()).performClick()
         assertEquals(4200, errorCode(hashed))
 
         assertEquals(4200, errorCode(send("eth_signTypedData_v3", "[]")))

@@ -50,6 +50,7 @@ class SolanaFeeSheetTest {
     @Test
     fun aPendingSendWithTheSameNonceShowsTheNonceSection() {
         show(PendingNonceRow("12.5 SOL to Lena Park · sent 14:02"))
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithText("NONCE").assertExists()
         compose.onNodeWithText("Nonce Reused · Your Pending Send", substring = true).assertExists()
         compose.onNodeWithText("12.5 SOL to Lena Park · sent 14:02", substring = true).assertExists()
