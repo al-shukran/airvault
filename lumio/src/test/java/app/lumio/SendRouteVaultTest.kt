@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -74,6 +75,10 @@ import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
 import app.lumio.send.cancel.EvmFee
+import app.lumio.tokens.CachedTokenBalance
+import app.lumio.tokens.CustomTokenStore
+import app.lumio.tokens.Token
+import app.lumio.tokens.TokenBalanceCache
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -538,6 +543,43 @@ class SendRouteVaultTest {
         OpenWallet(gate, session, wallet.id, AccountId.of(Networks.evm(SEPOLIA_ID), wallet.evmAccounts[0].address))
     }
 
+    /** A token that is no longer in the holdings is never swapped for the native coin: the Recipient page says so and goes no further. */
+    @Test
+    fun aSendOfATokenThatIsNotHeldOffersNoSendOfTheNativeCoin() {
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        compose.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController(), initialContract = TOKEN.contract) } } }
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(hasSetTextAction())[0].performTextInput(RECIPIENT)
+        compose.waitForIdle()
+
+        assertTrue(shown(TOKEN_NOT_OFFERED), "The page does not say the token cannot be sent: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+        assertFalse(compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty(), "Continue is offered for a token that is not held.")
+    }
+
+    /** The coin picked on the Amount page stays the send's coin when the screen is recreated, as by a rotation. */
+    @Test
+    fun aPickedTokenStaysTheSendsCoinAfterTheScreenIsRecreated() {
+        val wallet = openVaultWithEthereumWallet(attached = true)
+        CustomTokenStore.add(wallet.session, TOKEN)
+        val address = wallet.accountId.caip10.substringAfterLast(':')
+        TokenBalanceCache.write(wallet.session, listOf(CachedTokenBalance(wallet.walletId, SEPOLIA_ID, address, TOKEN.contract, "5000000", 1_000L)))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { LumenTheme { ClearAirTheme { sendRouteOf(wallet, rememberNavController()) } } }
+        typeAmount()
+        compose.onNodeWithText("Asset").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("TST") }
+        compose.onNodeWithText("TST", substring = true).performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Send TST") }
+
+        restoration.emulateSavedInstanceStateRestore()
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Continue") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Continue").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Review") }
+        assertTrue(shown("Send TST"), "The send changed its coin: ${compose.onRoot(useUnmergedTree = true).printToString()}")
+    }
+
     private fun showSend(wallet: OpenWallet) = compose.setContent {
         LumenTheme {
             ClearAirTheme {
@@ -552,6 +594,7 @@ class SendRouteVaultTest {
         navController: NavHostController,
         replyCheck: CoroutineContext = Dispatchers.IO,
         newRequestId: () -> ByteArray = { ByteArray(16).also { java.security.SecureRandom().nextBytes(it) } },
+        initialContract: String? = null,
     ) {
         SendRoute(
             navController = navController,
@@ -560,7 +603,7 @@ class SendRouteVaultTest {
             account = wallet.accountId,
             mode = NetworkMode.TESTNET,
             chainId = SEPOLIA_ID,
-            initialContract = null,
+            initialContract = initialContract,
             scanFirst = false,
             onLock = {},
             replyCheck = replyCheck,
@@ -634,6 +677,8 @@ class SendRouteVaultTest {
         const val SIGNATURE_READ = "Signature read."
         const val MISMATCH = "This Signature Is for a Different Send"
         const val SEND = "send"
+        const val TOKEN_NOT_OFFERED = "This token cannot be sent from here."
+        val TOKEN = Token(SEPOLIA_ID, "0x" + "c2".repeat(20), "TST", "Test Token", 6)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }
