@@ -167,6 +167,22 @@ class ProviderPageTest {
         field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("7e")))
     }
 
+    /** #4200: one character typed over part of a typed key is typing, so the key stays masked. */
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun aCharacterTypedOverPartOfATypedKeyLeavesItMasked() {
+        show()
+        val field = compose.onNodeWithTag("api-key")
+        field.performTextInput("7")
+        field.performTextInput("f")
+        field.performTextInput("3")
+
+        field.performTextInputSelection(TextRange(2, 3))
+        field.performTextInput("a")
+
+        field.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("•••")))
+    }
+
     @Test
     fun aKeyTypedOverAPastedOneIsMaskedAgain() {
         show()

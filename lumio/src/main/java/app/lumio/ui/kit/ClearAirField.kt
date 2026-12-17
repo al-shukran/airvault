@@ -109,7 +109,7 @@ private val NOTCH_PAD = 5.dp
  * hardware keyboard, moves focus to the next field, or runs [onSubmit] on the last one, and never adds a line break. [onCommit] runs when the
  * owner leaves the field or presses Done, so a value can be applied once it is complete rather than on every key. [inputTag] tags the text
  * input itself, for tests. With an [onPaste], text that
- * arrived at once, over a selection or more than one character of it, goes there in place of [onValueChange]. [trailingHeight] caps how tall the actions lay out; a field whose mock has a short action, such as a text action, passes the room
+ * arrived at once, more than one character of it, also over a selection, goes there in place of [onValueChange]. [trailingHeight] caps how tall the actions lay out; a field whose mock has a short action, such as a text action, passes the room
  * inside its 56 dp edge so the field stays that tall. [transformation] shows the value in another form, such as an address in groups of four, and leaves the value as it is.
  */
 @Composable
@@ -141,7 +141,9 @@ fun ClearAirField(
     var lastText by remember(value) { mutableStateOf(value) }
     val edited: (TextFieldValue) -> Unit = { next ->
         // A paste over the whole field may differ from the old text in one character (#4200), so the selection it replaced counts too.
-        val atOnce = !fieldState.selection.collapsed || insertedAtOnce(lastText, next.text)
+        val selected = fieldState.selection
+        // One character typed over a selection, or a deleted selection, is typing, so a typed key stays masked.
+        val atOnce = if (selected.collapsed) insertedAtOnce(lastText, next.text) else next.text.length - (lastText.length - selected.length) > 1
         val changed = lastText != next.text
         fieldState = next
         lastText = next.text
