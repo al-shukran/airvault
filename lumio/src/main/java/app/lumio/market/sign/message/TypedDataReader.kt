@@ -52,9 +52,10 @@ internal fun documentOf(param: JsonElement?): ByteArray? = when {
     else -> null
 }
 
-/** True when [document] is a Known permit (EIP-2612 or Permit2) of amount 0. A permit without an amount (DAI-style) grants everything. */
+/** True when [document] removes a permission: a Known permit (EIP-2612 or Permit2) of amount 0, or a DAI-style permit with "allowed" false. A Known DAI-style permit (allowed) grants everything. */
 private fun permitOfZero(document: ByteArray, request: SiteRequest.TypedData): Boolean =
-    ((Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit?.amount)?.signum() == 0
+    ((Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit?.amount)?.signum() == 0 ||
+        Permit.removesPermission(document, request.account, request.chainId)
 
 private fun sheetOf(typed: TypedData, host: String, network: String, permitOfZero: Boolean): TypedDataSheet {
     var signingFor: SignField? = null

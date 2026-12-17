@@ -417,6 +417,25 @@ class SiteMessageSheetsTest {
         assertEquals(false, shows(GENERIC_WARNING))
     }
 
+    /** A DAI-style permit with allowed false takes a permission away: it is a permit of 0 and gets the same warning. */
+    @Test
+    fun aDaiPermitThatRemovesTheAllowanceIsShownWithTheZeroWarning() {
+        val origin = browse("app.uniswap.org")
+
+        val permit = document(
+            chain = 1,
+            primary = "Permit",
+            members = """{"name":"holder","type":"address"},{"name":"spender","type":"address"},{"name":"nonce","type":"uint256"},""" +
+                """{"name":"expiry","type":"uint256"},{"name":"allowed","type":"bool"}""",
+            message = """{"holder":"$address","spender":"$address","nonce":"0","expiry":"0","allowed":false}""",
+        )
+        typedData(origin, permit)
+
+        assertShownForLensly()
+        assertEquals(true, shows(ZERO_WARNING))
+        assertEquals(false, shows(GENERIC_WARNING))
+    }
+
     @Test
     fun aPermit2PermitOfZeroIsShownToLensly() {
         val origin = browse("app.uniswap.org")
