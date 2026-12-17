@@ -66,7 +66,11 @@ fun ReplyScanCard(
         if (reading != null) haptics.tick()
     }
     if (camera.refused && !camera.granted) {
-        CameraDeniedNote(onOpenSettings = { context.openAppSettings() }, modifier = modifier.fillMaxWidth().height(CARD_HEIGHT))
+        // The note takes the card's size, so a compact page keeps the words under it in view at a large font (#4247).
+        val size = if (compact) Modifier.size(COMPACT_WIDTH, COMPACT_HEIGHT) else Modifier.fillMaxWidth().height(CARD_HEIGHT)
+        Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            CameraDeniedNote(onOpenSettings = { context.openAppSettings() }, modifier = size)
+        }
         return
     }
     Column(modifier = modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
