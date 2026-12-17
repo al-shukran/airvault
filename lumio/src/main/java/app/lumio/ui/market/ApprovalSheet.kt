@@ -157,19 +157,7 @@ private fun ApprovalContent(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)) {
                 warnings.forEach { Warning(it) }
             }
-            FactRow("Account", large) { Value(facts.account) }
-            AddressBlock("Account Address", facts.accountAddress)
-            FactRow("Network", large) { Value(facts.network) }
-            if (facts.token != null) {
-                FactRow("Token", large) {
-                    AssetIcon(spec = facts.tokenIcon, size = 22.dp)
-                    Spacer(Modifier.width(ClearAirSpacing.xs))
-                    Value(facts.token)
-                }
-                AddressBlock("Token Contract", approval.tokenContract)
-            } else {
-                AddressBlock("Token", approval.tokenContract)
-            }
+            AddressBlock("Spender", approval.spender)
             FactRow("Amount", large) {
                 val unlimited = ContractCall.isUnlimited(amount)
                 Text(
@@ -190,9 +178,21 @@ private fun ApprovalContent(
                 }
             }
             facts.useBy?.let { useBy -> FactRow("Use By", large) { Text(text = useBy, style = ClearAirType.rowValue, color = palette.ink) } }
-            AddressBlock("Spender", approval.spender)
             if (approval.permit) {
-                Text(text = SIGNING_NOTE, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 10.dp))
+                Text(text = SIGNING_NOTE, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(vertical = 10.dp))
+            }
+            FactRow("Account", large) { Value(facts.account) }
+            AddressBlock("Account Address", facts.accountAddress)
+            FactRow("Network", large) { Value(facts.network) }
+            if (facts.token != null) {
+                FactRow("Token", large) {
+                    AssetIcon(spec = facts.tokenIcon, size = 22.dp)
+                    Spacer(Modifier.width(ClearAirSpacing.xs))
+                    Value(facts.token)
+                }
+                AddressBlock("Token Contract", approval.tokenContract)
+            } else {
+                AddressBlock("Token", approval.tokenContract)
             }
             if (large) FooterNote()
             Spacer(Modifier.height(8.dp))
