@@ -13,6 +13,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import app.airvault.core.model.AccountId
+import kotlin.test.assertTrue
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.Clock
@@ -65,6 +66,21 @@ class RevealedContentSemanticsTest {
         compose.onNode(isPolite and hasContentDescription("PulsarNova, FelixStone, Trading"), useUnmergedTree = true).assertExists()
         // A row's balance refreshes, so no row may sit in a live region.
         compose.onAllNodes(isPolite and hasAnyDescendant(hasText("FelixStone")), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** #4245: the fold announcement exists only while the fold is open, and it is at least 1 dp in both dimensions, so a screen reader keeps it. */
+    @Test
+    fun theFoldAnnouncementExistsOnlyWhileTheFoldIsOpenAndHasASize() {
+        setWallet()
+        val announced = isPolite and hasContentDescription("PulsarNova, FelixStone, Trading")
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        compose.onNode(announced, useUnmergedTree = true).assertExists()
+        val dp = compose.activity.resources.displayMetrics.density
+        val size = compose.onNode(announced, useUnmergedTree = true).fetchSemanticsNode().size
+        assertTrue(size.width >= dp && size.height >= dp, "the announcement is ${size.width} x ${size.height} px, under 1 dp")
+        compose.onNodeWithText("More Accounts", substring = true).performClick()
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
