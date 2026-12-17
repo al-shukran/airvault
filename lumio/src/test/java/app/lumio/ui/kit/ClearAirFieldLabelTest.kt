@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEditable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -54,6 +55,25 @@ class ClearAirFieldLabelTest {
     fun theMarketFieldIsNamedByItsPrompt() {
         compose.setContent { ClearAirTheme { MarketField(text = "", onTextChange = {}, onEnter = {}) } }
         compose.onNode(isEditable()).assert(hasContentDescription("Search or type a web address", substring = true))
+    }
+
+    @Test
+    fun aKeyboardFieldErrorIsBoundToTheFieldAndAnnounced() {
+        compose.setContent {
+            ClearAirTheme { ClearAirKeyboardField(label = "Nonce", value = TypedPassword(), focused = false, onFocus = {}, error = ERROR) }
+        }
+        compose.onNode(hasTestTag(KEYBOARD_FIELD_TAG)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, ERROR))
+        compose.onNode(hasText(ERROR) and isPolite).assertExists()
+    }
+
+    @Test
+    fun anUnmaskedKeyboardFieldIsNamedByItsLabelAndItsText() {
+        compose.setContent {
+            ClearAirTheme {
+                ClearAirKeyboardField(label = "Nonce", value = TypedPassword("abc".toCharArray()), focused = false, onFocus = {}, masked = false)
+            }
+        }
+        compose.onNode(hasContentDescription("Nonce, abc")).assertExists()
     }
 
     private companion object {

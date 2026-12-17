@@ -243,7 +243,7 @@ private fun ReceiveSearchField(query: String, onQueryChange: (String) -> Unit) {
         singleLine = true,
         textStyle = ClearAirType.body.copy(color = palette.ink),
         cursorBrush = SolidColor(palette.ink),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.md),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ClearAirSpacing.md).semantics { contentDescription = "Search assets" },
         decorationBox = { field ->
             Row(
                 modifier = Modifier

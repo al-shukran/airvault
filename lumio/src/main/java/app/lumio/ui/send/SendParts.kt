@@ -31,6 +31,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -300,7 +301,10 @@ internal fun SendAmountInput(value: String, onValueChange: (String) -> Unit, sym
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.width(IntrinsicSize.Min),
+            modifier = Modifier.width(IntrinsicSize.Min).semantics {
+                contentDescription = "Amount"
+                error?.let { this[SemanticsProperties.Error] = it }
+            },
             singleLine = true,
             textStyle = style.copy(color = palette.ink),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
