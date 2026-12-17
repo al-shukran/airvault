@@ -1,5 +1,6 @@
 package app.lumio.ui.transactions
 
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -182,6 +183,13 @@ class TransactionDetailStatesTest {
 
         compose.onNodeWithTag(TX_EXPLORER_TAG).performClick()
         assertTrue(opened)
+    }
+
+    @Test
+    fun aSentTransactionWithNoExplorerOffersNoExplorerAction() {
+        show(detail(explorerUrl = null))
+
+        compose.onAllNodesWithText("View on Explorer").assertCountEquals(0)
     }
 
     @Test

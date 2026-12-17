@@ -4,6 +4,12 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -148,6 +154,16 @@ class ConnectSheetTest {
 
         assertEquals(1, declined)
         assertEquals(emptyList(), connected)
+    }
+
+    /** #4237: the chosen account row is a selected radio, and another account's row is not selected. */
+    @Test
+    fun theChosenAccountRowIsASelectedRadioAndTheOthersAreNot() {
+        show(listed = true)
+
+        compose.onNodeWithText("Change").performClick()
+        compose.onNodeWithText("Demo 0").assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+        compose.onNodeWithText("Demo 1").assertIsNotSelected()
     }
 
     @Test

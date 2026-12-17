@@ -422,6 +422,7 @@ internal fun BtcCancelFlow(
                 offline = offline,
                 onBack = onLeave,
                 onLock = onLock,
+                overlayOpen = sheetOpen,
                 refusal = refusal,
             )
             SendFeeRateSheet(

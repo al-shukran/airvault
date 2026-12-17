@@ -10,7 +10,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** A review section's title is a heading, so TalkBack heading navigation reaches it (#4135). */
+/** A review section's title is a heading, so TalkBack heading navigation reaches it (#4135), in both looks of the section. */
 @RunWith(RobolectricTestRunner::class)
 class ReviewSectionHeadingTest {
 
@@ -20,7 +20,16 @@ class ReviewSectionHeadingTest {
     @Test
     fun aReviewSectionTitleIsAHeading() {
         compose.setContent { LumenTheme { ReviewSection(title = "Recipient") {} } }
+        assertRecipientIsAHeading()
+    }
 
+    @Test
+    fun aReviewSectionTitleIsAHeadingInTheClearLook() {
+        compose.setContent { ClearReviewTheme { ReviewSection(title = "Recipient") {} } }
+        assertRecipientIsAHeading()
+    }
+
+    private fun assertRecipientIsAHeading() {
         val node = compose.onNodeWithText("Recipient").fetchSemanticsNode()
         assertTrue(node.config.contains(SemanticsProperties.Heading), "The section title is not a heading")
     }

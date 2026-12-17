@@ -886,6 +886,7 @@ internal fun AlgorandSendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = AlgorandSendStep.Recipient },
                 onLock = onLock,
+                overlayOpen = assetSheet || leaseSheet,
             )
             if (assets.size > 1) {
                 SendOptionSheet(
@@ -1077,6 +1078,7 @@ internal fun AlgorandSendRoute(
                 offline = offline,
                 onBack = { backToStart() },
                 onLock = onLock,
+                overlayOpen = optIn && leaseSheet,
                 lenslyShows = algorandReviewHint(current.plan),
                 replaces = slot?.card,
                 slotAttempts = slot?.attempts,

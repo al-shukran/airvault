@@ -4,8 +4,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
@@ -34,9 +36,16 @@ fun ClearAirStatusMark(glyph: String, text: String, tone: ClearAirTone, modifier
         ClearAirTone.Failed -> palette.rose
     }
     val line = "$glyph $text"
+    // The "!" is a decorative mark (#4228): the spoken text is the words alone, with any mint read as spokenMint reads it; the drawn line stays matchable.
+    // The other glyphs carry the status, so they are read with the words.
+    val speech = if (glyph == "!") {
+        Modifier.semantics { this[SemanticsProperties.Text] = listOf(spokenMintName(text) ?: AnnotatedString(text), AnnotatedString(line)) }
+    } else {
+        Modifier.spokenMint(line)
+    }
     Text(
         text = line,
-        modifier = modifier.spokenMint(line).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.then(speech).semantics { liveRegion = LiveRegionMode.Polite },
         style = ClearAirType.label,
         color = color,
     )

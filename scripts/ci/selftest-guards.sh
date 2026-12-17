@@ -10,6 +10,7 @@
 #   check-unlock-stretch.sh      the unlock path of Vault.kt stretches a password only through unlockSoftKey, and only unlockWithVaultKey builds the key-only gate (FS-655)
 #   check-key-access-callers.sh  a shipped file calls withPrivateKey, builds an unscoped KeyAccess, signs with a chain primitive or, under chains/bitcoin/, casts to a KeyAccess type without being listed, or bitcoinReview builds an unscoped key holder (FS-657, #2658, #2656)
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
+#   check-owasp-suppressions.sh  a suppression pin in app/owasp-suppressions.xml that matches no resolved dependency (#4279, #4278)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
@@ -421,6 +422,13 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
 mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .with)'
 expect_fail "a wrapper-validation step with no allow-checksums" guard_with
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .uses) = "gradle/actions/wrapper-validation@v6.5.0"'
+expect_fail "a wrapper-validation action named by a tag, not a commit SHA (#4257)" guard_with
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .uses) = "gradle/actions/wrapper-validation@main"'
+expect_fail "a wrapper-validation action named by a branch, not a commit SHA (#4257)" guard_with
+# Every non-local uses: of every workflow is pinned by a commit SHA (#4257): a tag in another workflow fails too.
+mutate nightly.yml 'sed:s/actions\/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880/actions\/setup-java@v6.3.0/'
+expect_fail "an action of nightly.yml named by a tag, not a commit SHA (#4257)" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
 mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "DCO"))'
@@ -2558,7 +2566,7 @@ expect_pass "the repository FS documents" "$claims"
 # --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
 manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none.
-    # APP_DEBUG_COMPONENTS, when set, is one component element put in the :app debug manifest (#4175).
+    # APP_DEBUG_COMPONENTS and LUMIO_DEBUG_COMPONENTS, when set, are one component element put in the :app and :lumio debug manifest (#4175, #4243).
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
     cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
@@ -2572,6 +2580,7 @@ manifest_tree() {
             extra=""
             components=""
             [ "$module" = app ] && [ "$variant" = debug ] && components="${APP_DEBUG_COMPONENTS:-}"
+    [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
             if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
                 extra="<uses-permission android:name=\"$1\"/>"
             fi
@@ -2590,7 +2599,7 @@ off='android:allowBackup="false"'
 on='android:allowBackup="true"'
 manifest_tree none "$off" "$off" "$off"
 expect_pass "merged manifests that match the allow-list" "$manifest_guard"
-for task in :app:processDebugMainManifest :lumio:processDebugMainManifest :lumio:processReleaseMainManifest; do
+for task in :app:processDebugMainManifest :app:processReleaseMainManifest :lumio:processDebugMainManifest :lumio:processReleaseMainManifest; do
     grep -q -- "$task" "$work/mf/gradlew-args" || fail "check-manifest.sh did not ask Gradle for $task"
 done
 manifest_tree android.permission.CAMERA "$off" "$off" "$off"
@@ -2622,6 +2631,14 @@ APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreview
 expect_pass "a DUMP-guarded debug entry of :app" "$manifest_guard"
 APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreviewActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
 expect_fail "a debug entry of :app that does not name DUMP" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="androidx.activity.ComponentActivity" android:exported="true" android:permission="android.permission.DUMP"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "an exported component that is not on the allow-list, guarded by DUMP, in the :app debug manifest" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="androidx.activity.ComponentActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "an exported Compose test activity in the :lumio debug manifest" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true" android:permission="android.permission.DUMP"/>' manifest_tree none "$off" "$off" "$off"
+expect_pass "a DUMP-guarded debug entry of :lumio" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "a debug entry of :lumio that does not name DUMP" "$manifest_guard"
 manifest_tree none "$off" "$off" "$off"
 
 # --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
@@ -2636,6 +2653,77 @@ net_tree chains/evm/signer/src/testFixtures/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain testFixtures source set was accepted"
 net_tree chains/evm/signer/src/test/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain test source set was accepted"
+# Every test source set of the repository is scanned (#4255, including app/src/testDebug and lumio/src/testDebug): a network reference
+# planted in each one is found, so a source set that the guard does not list fails here.
+while IFS= read -r set; do
+    net_tree "$set/Probe.kt"
+    if bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1; then fail "a network reference in $set was accepted"; fi
+done < <(find . -type d -path '*/src/*' -not -path '*/build/*' | sed 's|^\./||' | awk -F/ '$(NF-1) == "src" && ($NF ~ /^test/ || $NF ~ /^androidTest/)')
+
+# --- release.yml "Verify the signature and the permissions" (#4176, #4244): the step's run text runs unchanged, with stub build tools,
+# in a tree that holds the real Lumio allow-list. A Lumio APK may request only the allow-listed permissions; a Lensly APK may not request INTERNET.
+verify_step=$work/verify-step.sh
+yq -r '.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions") | .run' "$root/.github/workflows/release.yml" >"$verify_step"
+tools=$work/build-tools
+mkdir -p "$tools"
+cat >"$tools/zipalign" <<'STUB'
+#!/usr/bin/env bash
+exit 0
+STUB
+cat >"$tools/apksigner" <<'STUB'
+#!/usr/bin/env bash
+echo "Verified using v2 scheme (APK Signature Scheme v2): true"
+echo "Verified using v3 scheme (APK Signature Scheme v3): true"
+echo "Signer #1 certificate SHA-256 digest: 00"
+STUB
+cat >"$tools/aapt2" <<'STUB'
+#!/usr/bin/env bash
+cat "$PERMISSIONS_DUMP"
+STUB
+chmod +x "$tools/zipalign" "$tools/apksigner" "$tools/aapt2"
+# verify_apk <app> <aapt2 permissions dump>: runs the step on one APK. Prints its output; its status is the step's.
+verify_apk() {
+    local app=$1 tree=$work/verify
+    rm -rf "$tree"
+    mkdir -p "$tree/dist" "$tree/scripts/ci"
+    cp "$root/scripts/ci/lumio-permissions.txt" "$tree/scripts/ci/"
+    : >"$tree/dist/$app.apk"
+    printf '%s\n' "$2" >"$work/permissions-dump.txt"
+    : >"$work/github-env"
+    (cd "$tree" && APP=$app APK=$app.apk BUILD_TOOLS=$tools PERMISSIONS_DUMP=$work/permissions-dump.txt GITHUB_ENV=$work/github-env bash "$verify_step" 2>&1)
+}
+# permission_dump <permission...>: the lines that aapt2 dump permissions prints for these uses-permission entries.
+permission_dump() {
+    local permission
+    for permission in "$@"; do
+        printf "uses-permission: name='%s'\n" "$permission"
+    done
+}
+if ! output=$(verify_apk lumio "$(permission_dump android.permission.INTERNET android.permission.CAMERA)"); then
+    fail "a Lumio APK that requests only allow-listed permissions was rejected: $output"
+fi
+output=$(verify_apk lumio "$(permission_dump android.permission.INTERNET android.permission.READ_CONTACTS)") \
+    && fail "a Lumio APK that requests android.permission.READ_CONTACTS was accepted"
+grep -q 'android.permission.READ_CONTACTS' <<<"$output" || fail "the Lumio rejection does not name android.permission.READ_CONTACTS: $output"
+output=$(verify_apk lensly "$(permission_dump android.permission.INTERNET)") \
+    && fail "a Lensly APK that requests android.permission.INTERNET was accepted"
+grep -q 'must not request android.permission.INTERNET' <<<"$output" || fail "the Lensly rejection does not name android.permission.INTERNET: $output"
+
+# --- check-owasp-suppressions.sh: each packageUrl pin of app/owasp-suppressions.xml matches a resolved dependency (#4279, #4278).
+owasp=$root/scripts/ci/check-owasp-suppressions.sh
+expect_pass "the real OWASP suppression pins" "$owasp" "$root"
+owasp_tree=$work/owasp
+rm -rf "$owasp_tree"
+mkdir -p "$owasp_tree/app" "$owasp_tree/gradle"
+cp "$root/gradle/libs.versions.toml" "$root/gradle/verification-metadata.xml" "$owasp_tree/gradle/"
+# The pin of the #4278 incident: CVE-2012-2055 pinned to zxing-cpp 3.1.1 while the catalog resolves 3.2.2.
+perl -pe 's/android\@3\\\.2\\\.2\$/android\@3\\.1\\.1\$/' "$root/app/owasp-suppressions.xml" >"$owasp_tree/app/owasp-suppressions.xml"
+cmp -s "$root/app/owasp-suppressions.xml" "$owasp_tree/app/owasp-suppressions.xml" && fail "the stale-pin fixture changed nothing"
+expect_error_naming "a pin at a version the catalog no longer resolves" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
+printf '<suppressions>\n' >"$owasp_tree/app/owasp-suppressions.xml"
+expect_error_naming "a suppression file that cannot be parsed" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
+printf '<suppressions/>\n' >"$owasp_tree/app/owasp-suppressions.xml"
+expect_error_naming "a suppression file with no packageUrl" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

@@ -25,6 +25,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.airvault.core.model.AddressGroups
 import app.lensly.app.ADDRESS_LIKE_NAME_REASON
@@ -179,7 +181,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
                 singleLine = true,
                 textStyle = ClearAirType.body.copy(color = palette.ink),
                 cursorBrush = SolidColor(palette.ink),
-                modifier = Modifier.fillMaxWidth().testTag(ADDRESS_SEARCH_TAG),
+                modifier = Modifier.fillMaxWidth().testTag(ADDRESS_SEARCH_TAG).semantics { contentDescription = "Search names and addresses" },
             )
         }
     }

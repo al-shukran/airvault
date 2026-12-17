@@ -104,6 +104,7 @@ class PositionDetailTest {
 
     @After
     fun lock() {
+        PairedWallets.onListRead = null
         app.vaultGate.lock()
     }
 
@@ -380,6 +381,7 @@ class PositionDetailTest {
         waitFor: String = "Supplied 2,500 USDC",
         side: NetworkMode? = null,
         display: DisplaySettings? = null,
+        holdWalletList: CountDownLatch? = null,
         answer: (List<PositionAccount>) -> PositionRead = { PositionRead.Read(listOf(supplied(it)), System.currentTimeMillis()) },
     ) {
         app.positionReadersOf = {
@@ -393,6 +395,7 @@ class PositionDetailTest {
             )
         }
         openVault(side, display)
+        holdWalletList?.let { hold -> PairedWallets.onListRead = { hold.await(30, TimeUnit.SECONDS); Unit } }
         goOnline()
         compose.setContent {
             ClearAirTheme {
@@ -434,7 +437,7 @@ class PositionDetailTest {
         holdAave()
         compose.onNodeWithText("Position Details").performClick()
 
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Read from Ethereum", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
         assertEquals(LumioRoute.EXPLORE_POSITION, nav.currentDestination?.route)
         says("Main")
         says("2,500 USDC")
@@ -486,7 +489,7 @@ class PositionDetailTest {
 
         holdAave()
         compose.onNodeWithText("Position Details").performClick()
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Read from Ethereum", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
         compose.onAllNodesWithText("2,500", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
@@ -504,6 +507,27 @@ class PositionDetailTest {
         compose.onAllNodesWithText("Supplied", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
 
+    /**
+     * The paired wallets are still being read, so the app with a reader is being read too (#4258): neither its category row nor Position Details says
+     * that its positions are not read.
+     */
+    @Test
+    fun aReaderAppWhileThePairedWalletsAreReadIsNotSaidToBeUnread() {
+        val hold = CountDownLatch(1)
+        try {
+            showRoutes(waitFor = "app.aave.com", holdWalletList = hold)
+            compose.onAllNodesWithText("app.aave.com · Positions not read", useUnmergedTree = true).assertCountEquals(0)
+
+            compose.runOnUiThread { nav.navigate(LumioRoute.position("Aave")) }
+            compose.waitUntil(timeoutMillis = 10_000) { nav.currentDestination?.route == LumioRoute.EXPLORE_POSITION }
+            compose.waitForIdle()
+            compose.onAllNodesWithText("Positions not read", useUnmergedTree = true).assertCountEquals(0)
+            assertTrue(compose.onAllNodesWithText("Reading positions…", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        } finally {
+            hold.countDown()
+        }
+    }
+
     /** An app with no reader is not read, so Position Details says so, as the category row does. */
     @Test
     fun positionDetailsOfAnAppWithoutAReaderSaysItIsNotRead() {
@@ -518,7 +542,7 @@ class PositionDetailTest {
     fun positionDetailsOfAReaderAppOnTheTestnetSideSaysItIsNotRead() {
         showRoutes(waitFor = "Positions not read", side = NetworkMode.TESTNET)
         compose.runOnUiThread { nav.navigate(LumioRoute.position("Aave")) }
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Positions not read", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
 
         compose.onAllNodesWithText("Positions not read", useUnmergedTree = true).assertCountEquals(1)
     }
@@ -532,7 +556,9 @@ class PositionDetailTest {
             PositionRead.Read(listOf(supplied(accounts)), System.currentTimeMillis())
         }
         compose.runOnUiThread { nav.navigate(LumioRoute.position("Aave")) }
-        compose.waitUntil(timeoutMillis = 10_000) { compose.onAllNodesWithText("Open Aave").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(timeoutMillis = 10_000) {
+            nav.currentDestination?.route == LumioRoute.EXPLORE_POSITION && compose.onAllNodesWithText("Reading positions…", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
 
         compose.onAllNodesWithText("Positions not read", substring = true, useUnmergedTree = true).assertCountEquals(0)
         assertTrue(compose.onAllNodesWithText("Reading positions…", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())

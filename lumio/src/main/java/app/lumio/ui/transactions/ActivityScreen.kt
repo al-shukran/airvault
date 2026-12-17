@@ -39,6 +39,7 @@ import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirFilterSentence
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.hiddenFromAccessibilityWhen
 import java.time.ZoneId
 
 /** The height of the spam line, which says what is hidden and offers Show. A larger system font makes it grow to fit its text. */
@@ -82,7 +83,7 @@ fun ActivityList(
 ) {
     val palette = LocalClearAirPalette.current
     var picker by remember { mutableStateOf<SentencePicker?>(null) }
-    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl)) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = ClearAirSpacing.xxl).hiddenFromAccessibilityWhen(picker != null)) {
         ClearAirFilterSentence(
             parts = filter.sentence(),
             onPick = { picker = it },

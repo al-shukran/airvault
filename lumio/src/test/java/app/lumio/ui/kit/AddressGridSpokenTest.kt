@@ -73,7 +73,9 @@ class AddressGridSpokenTest {
                 }
             }
         }
-        val pieces = (canonicalGroups() + groupAddress(ADDRESS).split(' ') + "0x").toSet()
+        // The first group is also drawn bare, without its 0x, as a cell of its own: that text is a piece too.
+        val groups = canonicalGroups()
+        val pieces = (groups + groups.map { it.removePrefix("0x") } + groupAddress(ADDRESS).split(' ') + "0x").toSet()
 
         assertEquals(emptyList(), readablePieces(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode(), pieces))
     }

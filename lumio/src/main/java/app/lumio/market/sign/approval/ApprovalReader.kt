@@ -90,9 +90,10 @@ class ApprovalReader(
         // A recorded trading-key request is not a permit: the message reader shows its warning or refuses it (#3876).
         if (TradingKeyReading.of(SignPayload.Typed(document)) != TradingKeyReading.None) return null
         val permit = (Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit ?: return null
+        // A permit of 0 removes an approval: test it before the token is read, so a failing read cannot hide its sheet (#4224). A DAI-style permit has no amount.
+        if (permit.amount?.signum() == 0) return null
         val approvalOf = permit.approval(ApprovalToken.ofPermit(reads, signer.chain, permit.tokenContract))
         val asked = approvalOf.asked
-        if (asked.signum() == 0) return null
 
         fun choiceOf(amount: BigInteger): ApprovalChoice? {
             val bytes = permit.documentFor(amount)

@@ -10,6 +10,7 @@ import app.airvault.chains.evm.signer.fold
 import app.airvault.core.model.NOT_PRINTABLE_NOTE
 import app.airvault.core.model.printableEscaped
 import app.lumio.market.provider.SiteRequest
+import app.lumio.market.sign.approval.Permit
 import java.math.BigInteger
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +19,8 @@ import org.web3j.crypto.Keys
 import org.web3j.utils.Numeric
 
 private const val TYPED_WARNING = "Lumio cannot check what this signature allows. It can be used later, with no further request to you."
+/** Shown instead of [TYPED_WARNING] for a Known permit of 0 (decision 2026-12-17): Lumio has read it and it grants nothing. */
+internal const val PERMIT_ZERO_WARNING = "This signature sets an allowance to 0. It removes the permission; it does not give a new one."
 private val TYPED_NOTES = listOf(
     "Values are shown as they are signed. Token amounts are in the token's smallest unit.",
     "Check the fields on Lensly before you sign.",
@@ -39,7 +42,7 @@ fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIn
         return SignReading.Refused(SignRefusal.otherNetwork(host, domainChain, networkName))
     }
     val signing = EvmSignBytes(request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, typed.digest(), host)
-    return SignReading.Ready(signing, sheetOf(typed, host, if (domainChain == null) ANY_CHAIN else networkName))
+    return SignReading.Ready(signing, sheetOf(typed, host, if (domainChain == null) ANY_CHAIN else networkName, permitOfZero(document, request)))
 }
 
 /** The bytes of the document a site sent, as a JSON string or as the object itself. */
@@ -49,7 +52,12 @@ internal fun documentOf(param: JsonElement?): ByteArray? = when {
     else -> null
 }
 
-private fun sheetOf(typed: TypedData, host: String, network: String): TypedDataSheet {
+/** True when [document] removes a permission: a Known permit (EIP-2612 or Permit2) of amount 0, or a DAI-style permit with "allowed" false. A Known DAI-style permit (allowed) grants everything. */
+private fun permitOfZero(document: ByteArray, request: SiteRequest.TypedData): Boolean =
+    ((Permit.read(document, request.account, request.chainId) as? Permit.Read.Known)?.permit?.amount)?.signum() == 0 ||
+        Permit.removesPermission(document, request.account, request.chainId)
+
+private fun sheetOf(typed: TypedData, host: String, network: String, permitOfZero: Boolean): TypedDataSheet {
     var signingFor: SignField? = null
     var verifyingContract: String? = null
     val domain = ArrayList<SignField>()
@@ -66,7 +74,7 @@ private fun sheetOf(typed: TypedData, host: String, network: String): TypedDataS
     }
     return TypedDataSheet(
         title = "Sign a Request from $host?",
-        warnings = listOf(TYPED_WARNING),
+        warnings = listOf(if (permitOfZero) PERMIT_ZERO_WARNING else TYPED_WARNING),
         network = network,
         signingFor = signingFor,
         verifyingContract = verifyingContract,

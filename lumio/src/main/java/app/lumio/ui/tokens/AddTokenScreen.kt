@@ -88,6 +88,8 @@ fun AddTokenScreen(
     onRemove: (Token) -> Unit,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    /** An overlay drawn over this page, such as the network sheet, is open. */
+    overlayOpen: Boolean = false,
 ) {
     val clipboard = LocalClipboardManager.current
     val palette = LocalClearAirPalette.current
@@ -101,6 +103,7 @@ fun AddTokenScreen(
         onBack = onBack,
         onLock = onLock,
         backLabel = "Networks",
+        overlayOpen = overlayOpen,
         footer = if (found == null) null else {
             {
                 ClearAirPrimaryButton(

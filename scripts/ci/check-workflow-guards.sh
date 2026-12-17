@@ -40,6 +40,9 @@
 # cache-disabled or cache-read-only (#3650). The signing script must hash to the pin on the base branch as well, and CODEOWNERS names
 # the signing script and this guard (#3651).
 #
+# Every non-local uses: of every workflow file (a job's reusable workflow or a step's action) is pinned by a 40-character commit SHA
+# (check_pinned_uses, #4257). A ./ path names a workflow of this repository and needs no pin.
+#
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
 # WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script, NDK_SCRIPT another NDK install script and CMAKE_LISTS
 # another CMakeLists.txt and DEPENDABOT_CONFIG another dependabot.yml; scripts/ci/selftest-guards.sh uses them to
@@ -799,6 +802,21 @@ def check_wrapper(doc):
         errors.append("ci.yml's wrapper-validation step must set with.allow-checksums to the SHA-256 of gradle/wrapper/gradle-wrapper.jar (%s), so validation needs no network (#2093)" % jar_hash)
 
 
+# Every non-local uses: of a job (its reusable workflow) or of a step (its action) is pinned by a 40-character commit SHA (#4257). The
+# action runs with the job's token, so a tag or a branch could change it without a change to the workflow. A ./ path is local.
+def check_pinned_uses(name, doc):
+    jobs = doc.get("jobs") if isinstance(doc, dict) else None
+    for job in (jobs.values() if isinstance(jobs, dict) else []):
+        if not isinstance(job, dict):
+            continue
+        refs = [job.get("uses")] + [step.get("uses") for step in job.get("steps") or [] if isinstance(step, dict)]
+        for ref in refs:
+            if ref is None or str(ref).startswith("./"):
+                continue
+            if not PINNED.fullmatch(str(ref)):
+                errors.append("%s uses %s, which is not pinned by a 40-character commit SHA (#4257)" % (name, ref))
+
+
 directory = Path(sys.argv[1])
 files = sorted(p for p in directory.iterdir() if p.suffix in (".yml", ".yaml") and p.is_file())
 if not (directory / "release.yml").is_file():
@@ -968,6 +986,9 @@ for path in files:
     if path.name == "ci.yml":
         check_ci(docs[0] if len(docs) == 1 else None)
         check_wrapper(docs[0] if len(docs) == 1 else None)
+    for doc in docs:
+        if isinstance(doc, dict):
+            check_pinned_uses(path.name, doc)
 check_ndk_script(sys.argv[3])
 check_action_families(sys.argv[4])
 try:
@@ -1007,4 +1028,4 @@ grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags, the OWASP scan of :app and :lumio, the nightly screenshots push, the codeql-kotlin upload and the action families"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags, the OWASP scan of :app and :lumio, the nightly screenshots push, the codeql-kotlin upload, the action families and the commit SHA pins of every workflow action"
