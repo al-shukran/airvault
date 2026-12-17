@@ -421,6 +421,13 @@ mutate comment-run.yml 'sed:s/-\${{ startsWith(/-${{ !startsWith(/'
 expect_fail "a negated /run- test in the group" guard_with
 mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .with)'
 expect_fail "a wrapper-validation step with no allow-checksums" guard_with
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .uses) = "gradle/actions/wrapper-validation@v6.5.0"'
+expect_fail "a wrapper-validation action named by a tag, not a commit SHA (#4257)" guard_with
+mutate ci.yml '(.jobs.checks.steps[] | select(.name == "Gradle wrapper") | .uses) = "gradle/actions/wrapper-validation@main"'
+expect_fail "a wrapper-validation action named by a branch, not a commit SHA (#4257)" guard_with
+# Every non-local uses: of every workflow is pinned by a commit SHA (#4257): a tag in another workflow fails too.
+mutate nightly.yml 'sed:s/actions\/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880/actions\/setup-java@v6.3.0/'
+expect_fail "an action of nightly.yml named by a tag, not a commit SHA (#4257)" guard_with
 mutate nightly.yml 'del(.jobs.prune-build-cache.steps[].shell)'
 expect_fail "a build-cache prune that pipes without shell: bash" guard_with
 mutate ci.yml 'del(.jobs.checks.steps[] | select(.name == "DCO"))'
@@ -2526,7 +2533,7 @@ expect_pass "the repository FS documents" "$claims"
 # --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
 manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none.
-    # APP_DEBUG_COMPONENTS, when set, is one component element put in the :app debug manifest (#4175).
+    # APP_DEBUG_COMPONENTS and LUMIO_DEBUG_COMPONENTS, when set, are one component element put in the :app and :lumio debug manifest (#4175, #4243).
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
     cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
@@ -2540,6 +2547,7 @@ manifest_tree() {
             extra=""
             components=""
             [ "$module" = app ] && [ "$variant" = debug ] && components="${APP_DEBUG_COMPONENTS:-}"
+    [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
             if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
                 extra="<uses-permission android:name=\"$1\"/>"
             fi
@@ -2558,7 +2566,7 @@ off='android:allowBackup="false"'
 on='android:allowBackup="true"'
 manifest_tree none "$off" "$off" "$off"
 expect_pass "merged manifests that match the allow-list" "$manifest_guard"
-for task in :app:processDebugMainManifest :lumio:processDebugMainManifest :lumio:processReleaseMainManifest; do
+for task in :app:processDebugMainManifest :app:processReleaseMainManifest :lumio:processDebugMainManifest :lumio:processReleaseMainManifest; do
     grep -q -- "$task" "$work/mf/gradlew-args" || fail "check-manifest.sh did not ask Gradle for $task"
 done
 manifest_tree android.permission.CAMERA "$off" "$off" "$off"
@@ -2590,6 +2598,14 @@ APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreview
 expect_pass "a DUMP-guarded debug entry of :app" "$manifest_guard"
 APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.ui.wallet.WalletPreviewActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
 expect_fail "a debug entry of :app that does not name DUMP" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="androidx.activity.ComponentActivity" android:exported="true" android:permission="android.permission.DUMP"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "an exported component that is not on the allow-list, guarded by DUMP, in the :app debug manifest" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="androidx.activity.ComponentActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "an exported Compose test activity in the :lumio debug manifest" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true" android:permission="android.permission.DUMP"/>' manifest_tree none "$off" "$off" "$off"
+expect_pass "a DUMP-guarded debug entry of :lumio" "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_fail "a debug entry of :lumio that does not name DUMP" "$manifest_guard"
 manifest_tree none "$off" "$off" "$off"
 
 # --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
@@ -2604,6 +2620,12 @@ net_tree chains/evm/signer/src/testFixtures/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain testFixtures source set was accepted"
 net_tree chains/evm/signer/src/test/kotlin/p/Probe.kt
 bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1 && fail "a network reference in a chain test source set was accepted"
+# Every test source set of the repository is scanned (#4255, including app/src/testDebug and lumio/src/testDebug): a network reference
+# planted in each one is found, so a source set that the guard does not list fails here.
+while IFS= read -r set; do
+    net_tree "$set/Probe.kt"
+    if bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1; then fail "a network reference in $set was accepted"; fi
+done < <(find . -type d -path '*/src/*' -not -path '*/build/*' | sed 's|^\./||' | awk -F/ '$(NF-1) == "src" && ($NF ~ /^test/ || $NF ~ /^androidTest/)')
 
 if [ "$failed" -ne 0 ]; then
     exit 1
