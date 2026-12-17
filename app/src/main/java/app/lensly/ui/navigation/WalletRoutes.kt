@@ -735,6 +735,8 @@ private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate
                     } catch (e: IOException) {
                         // Nothing was written: the App stays unreadable, and the wallet page shows it so.
                     }
+                    // A write that failed after the screen left must not pop the screen that is shown now (#4236).
+                    currentCoroutineContext().ensureActive()
                     navController.popBackStack()
                 }
                 busy = false
@@ -888,6 +890,7 @@ private fun AppRoute(navController: NavHostController, gate: VaultGate, walletId
                             }
                         } catch (e: AppNotInstalled) {
                             // Ethereum was uninstalled while this list was open, so there is nothing to add to: the Apps screen is shown.
+                            currentCoroutineContext().ensureActive() // a screen that has left does not navigate (#4236)
                             navController.showAppsScreen(walletId)
                             return@whileUnlocked
                         }
