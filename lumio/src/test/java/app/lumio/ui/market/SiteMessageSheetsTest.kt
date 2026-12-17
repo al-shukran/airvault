@@ -165,6 +165,11 @@ class SiteMessageSheetsTest {
 
     private fun order(chain: Int = 1) = document(chain, "Order", """{"name":"sellAmount","type":"uint256"}""", """{"sellAmount":"100000000"}""")
 
+    private companion object {
+        const val GENERIC_WARNING = "Lumio cannot check what this signature allows. It can be used later, with no further request to you."
+        const val ZERO_WARNING = "This signature sets an allowance to 0. It removes the permission; it does not give a new one."
+    }
+
     private fun shows(text: String) = compose.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
 
     private fun await(condition: () -> Boolean) = compose.waitUntil(5_000) { condition() }
@@ -238,6 +243,8 @@ class SiteMessageSheetsTest {
             assertEquals(true, shows(text), text)
         }
         assertEquals(true, shows("Show to Lensly"))
+        assertEquals(true, shows(GENERIC_WARNING))
+        assertEquals(false, shows(ZERO_WARNING))
     }
 
     @Test
@@ -413,7 +420,7 @@ class SiteMessageSheetsTest {
         compose.runOnIdle { assertNull(site.signing.open) }
     }
 
-    /** A permit of 0 removes an allowance, so it goes to Lensly on the typed data sheet, which words it as no grant. */
+    /** A permit of 0 removes an allowance, so it goes to Lensly on the typed data sheet, whose warning says it sets the allowance to 0 and gives no new permission. */
     @Test
     fun aPermitOfZeroIsShownToLensly() {
         val origin = browse("app.uniswap.org")
@@ -428,6 +435,27 @@ class SiteMessageSheetsTest {
         typedData(origin, permit)
 
         assertShownForLensly()
+        assertEquals(true, shows(ZERO_WARNING))
+        assertEquals(false, shows(GENERIC_WARNING))
+    }
+
+    /** A DAI-style permit with allowed false takes a permission away: it is a permit of 0 and gets the same warning. */
+    @Test
+    fun aDaiPermitThatRemovesTheAllowanceIsShownWithTheZeroWarning() {
+        val origin = browse("app.uniswap.org")
+
+        val permit = document(
+            chain = 1,
+            primary = "Permit",
+            members = """{"name":"holder","type":"address"},{"name":"spender","type":"address"},{"name":"nonce","type":"uint256"},""" +
+                """{"name":"expiry","type":"uint256"},{"name":"allowed","type":"bool"}""",
+            message = """{"holder":"$address","spender":"$address","nonce":"0","expiry":"0","allowed":false}""",
+        )
+        typedData(origin, permit)
+
+        assertShownForLensly()
+        assertEquals(true, shows(ZERO_WARNING))
+        assertEquals(false, shows(GENERIC_WARNING))
     }
 
     @Test
@@ -441,6 +469,8 @@ class SiteMessageSheetsTest {
         typedData(origin, permit)
 
         assertShownForLensly()
+        assertEquals(true, shows(ZERO_WARNING))
+        assertEquals(false, shows(GENERIC_WARNING))
     }
 
     private fun assertShownForLensly() {

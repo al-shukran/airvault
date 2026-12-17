@@ -85,6 +85,14 @@ class Permit private constructor(
             is TypedDataParser.Result.Ok -> of(parsed.data, account, chainId, document)?.let { Read.Known(it) } ?: Read.NotRecognised
         }
 
+        /** True when [document] is a DAI-style permit of [account] with "allowed" false: it takes a permission away and is no approval. */
+        fun removesPermission(document: ByteArray, account: String, chainId: Long): Boolean {
+            val typed = (TypedDataParser.parse(document) as? TypedDataParser.Result.Ok)?.data ?: return false
+            return typed.domainChainId == BigInteger.valueOf(chainId) && addressOf(typed.domain, "verifyingContract") != null &&
+                typed.primaryType == "Permit" && typed.types["Permit"]?.map(::member) == DAI &&
+                addressOf(typed.message, "holder").equals(account, ignoreCase = true) && !flag(typed.message, "allowed")
+        }
+
         private fun of(typed: TypedData, account: String, chainId: Long, document: ByteArray): Permit? {
             // A domain with no chain, or another one, is not the approval "on this network" that the sheet states.
             if (typed.domainChainId != BigInteger.valueOf(chainId)) return null
