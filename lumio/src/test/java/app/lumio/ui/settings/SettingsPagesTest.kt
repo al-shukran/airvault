@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOn
@@ -602,6 +607,26 @@ class SettingsPagesTest {
         compose.waitForIdle()
         compose.onAllNodesWithText(explainer).assertCountEquals(1)
         compose.onAllNodesWithText(note).assertCountEquals(1)
+    }
+
+    /** #4249: the Last Chance slider speaks the pause of an intermediate choice, and speaks the next choice after a step. */
+    @Test
+    fun theLastChanceSliderSpeaksItsPauseAndFollowsAStep() {
+        var seconds by mutableStateOf(5)
+        compose.setContent {
+            ClearAirHarness {
+                TransactionsSettingsPage(
+                    settings = TransactionSettings(lastChanceSeconds = seconds), notice = null,
+                    onHideSpam = {}, onLastChance = { seconds = it },
+                    offline = null, onLock = {}, onBack = {}, comments = {},
+                )
+            }
+        }
+        val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "5 s"))
+        slider.performSemanticsAction(SemanticsActions.SetProgress) { setProgress -> setProgress(5f) }
+        assertEquals(10, seconds)
+        slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "10 s"))
     }
 }
 

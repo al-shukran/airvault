@@ -26,8 +26,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.draw.clip
@@ -429,7 +431,12 @@ fun SendAmountPage(
             Row(modifier = Modifier.fillMaxWidth().padding(top = ClearAirSpacing.xxs), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 ClearAirIcon(glyph = ClearAirGlyph.ALERT, color = palette.rose, size = 15.dp)
                 Spacer(Modifier.width(6.dp))
-                Text(text = it, modifier = Modifier.spokenMint(it), style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.rose)
+                Text(
+                    text = it,
+                    modifier = Modifier.spokenMint(it).semantics { liveRegion = LiveRegionMode.Polite },
+                    style = ClearAirType.label.copy(fontWeight = FontWeight.Normal),
+                    color = palette.rose,
+                )
             }
         } ?: leaves?.let {
             Text(

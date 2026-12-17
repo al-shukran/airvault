@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -302,6 +304,9 @@ class WalletHomeScreenTest {
 
         compose.onNodeWithTag(READINESS_NETWORKS_TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Warning"))
         compose.onNodeWithTag(READINESS_TOKENS_TAG).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Ready"))
+        // The Networks row draws the warning icon, and the Tokens row the ready dot.
+        compose.onNode(hasTestTag(READINESS_WARNING_TAG) and hasAnyAncestor(hasTestTag(READINESS_NETWORKS_TAG)), useUnmergedTree = true).assertExists()
+        compose.onNode(hasTestTag(READINESS_READY_DOT_TAG) and hasAnyAncestor(hasTestTag(READINESS_TOKENS_TAG)), useUnmergedTree = true).assertExists()
     }
 
     @Test

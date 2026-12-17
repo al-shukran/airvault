@@ -3,6 +3,10 @@ package app.lumio.ui.send
 import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -199,6 +203,19 @@ class PendingSendPageTest {
         compose.onNodeWithText("Copy Transaction ID").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Copied ✓").assertExists()
+    }
+
+    /** #4227: the LATE copy button is a polite live region, and its label reads Copy Transaction ID again 1.5 s after the tap. */
+    @Test
+    fun theLateCopyButtonIsAPoliteLiveRegionAndRevertsAfter1500Ms() {
+        show(PendingSendFrames.lateEth())
+        compose.onNodeWithText("Copy Transaction ID").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Copied ✓").assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        compose.onNodeWithText("Copy Transaction ID").assertExists()
+        compose.onAllNodesWithText("Copied ✓").assertCountEquals(0)
     }
 
     @Test

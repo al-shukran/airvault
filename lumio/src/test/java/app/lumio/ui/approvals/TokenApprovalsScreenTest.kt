@@ -2,6 +2,8 @@ package app.lumio.ui.approvals
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
@@ -156,6 +158,13 @@ class TokenApprovalsScreenTest {
     fun aRowBeingRevokedHasNoClickAction() {
         show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
         compose.onNode(hasClickAction() and hasAnyDescendant(hasText("Revoking")), useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    /** #4229: a row whose revoke is confirming is one node in the merged tree, with its title and Revoking, so a screen reader reads it once. */
+    @Test
+    fun aRowBeingRevokedIsOneNodeWithItsTitleAndRevoking() {
+        show(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), ApprovalsFixture.REVOKING))
+        compose.onNode(hasText("USDT") and hasText("Revoking") and SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick)).assertExists()
     }
 
     /** #3386: the header of an account whose Display Name looks like part of an address says why under its Auto-Name, and so does a spender's row. */

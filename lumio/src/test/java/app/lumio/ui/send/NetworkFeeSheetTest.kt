@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.performClick
@@ -385,6 +386,23 @@ class NetworkFeeSheetTest {
         compose.onNode(hasSetTextAction() and hasText("7")).performTextReplacement("9")
         compose.onNode(announced, useUnmergedTree = true).assertExists()
         compose.onAllNodes(isPolite and (hasSetTextAction() or hasAnyDescendant(hasSetTextAction())), useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** #4245 and #4237: the Advanced announcement exists only while Advanced is open, at least 1 dp in both dimensions, and the row reads Collapsed or Expanded. */
+    @Test
+    fun advancedIsCollapsedUntilOpenedAndItsAnnouncementExistsOnlyWhileOpen() {
+        showSheet(initiallyAdvanced = false)
+        val announced = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite) and hasContentDescription("Nonce, Gas Limit, Max Fee per Gas, Priority Fee")
+        compose.onNodeWithText("Advanced").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onNodeWithText("Advanced").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        compose.onNode(announced, useUnmergedTree = true).assertExists()
+        val dp = compose.activity.resources.displayMetrics.density
+        val size = compose.onNode(announced, useUnmergedTree = true).fetchSemanticsNode().size
+        assertTrue("the announcement is ${size.width} x ${size.height} px, under 1 dp", size.width >= dp && size.height >= dp)
+        compose.onNodeWithText("Advanced").performClick()
+        compose.onAllNodes(announced, useUnmergedTree = true).assertCountEquals(0)
     }
 
     private fun showSheet(onApply: (PreparedSend) -> Unit = {}, onClose: () -> Unit = {}, inUse: NoncesInUse? = null, least: (Long) -> EvmFee? = { null }, initiallyAdvanced: Boolean = true) {
