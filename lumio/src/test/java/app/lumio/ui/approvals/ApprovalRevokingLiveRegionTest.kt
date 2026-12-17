@@ -4,13 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.approvals.ApprovalsFixture
 import app.lumio.approvals.ApprovalsPage
+import app.lumio.approvals.ApprovalCheck
 import app.lumio.approvals.CONFIRMING
+import app.lumio.approvals.NOT_CHECKED
+import app.lumio.approvals.NOT_STARTED_TITLE
 import app.lumio.approvals.REVOKING
 import app.lumio.approvals.RevokeMark
 import app.lumio.ui.home.AssetIconSpec
@@ -40,6 +44,28 @@ class ApprovalRevokingLiveRegionTest {
         val marks = ApprovalsFixture.REVOKING.associateWith { RevokeMark.FAILED }
         compose.setContent { Screen(ApprovalsFixture.page(ApprovalsFixture.done(ApprovalsFixture.LIST), marks = marks)) }
         compose.onNode(hasText("Revoke failed") and isPolite, useUnmergedTree = true).assertExists()
+    }
+
+    /** A network that ends as Not checked is announced, as the count that rises is (#4267). */
+    @Test
+    fun anIncompleteNetworkRowIsAPoliteLiveRegion() {
+        val checks = ApprovalsFixture.SCANNING + (ApprovalsFixture.ARBITRUM.chainId to ApprovalCheck.Incomplete)
+        compose.setContent { Screen(ApprovalsFixture.page(checks)) }
+        compose.onAllNodes(hasText(NOT_CHECKED) and isPolite, useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    /** The note that says a network's approvals are not shown is announced with its title and body (#4267). */
+    @Test
+    fun theNotCheckedNoteIsAPoliteLiveRegion() {
+        compose.setContent { Screen(ApprovalsFixture.page(ApprovalsFixture.FAILED)) }
+        compose.onNode(hasText("Arbitrum One Was Not Checked") and isPolite).assertExists()
+    }
+
+    /** A check that did not start says so as a live region too (#4267). */
+    @Test
+    fun theNotStartedNoteIsAPoliteLiveRegion() {
+        compose.setContent { Screen(ApprovalsPage.NotStarted) }
+        compose.onNode(hasText(NOT_STARTED_TITLE) and isPolite).assertExists()
     }
 
     @Composable
