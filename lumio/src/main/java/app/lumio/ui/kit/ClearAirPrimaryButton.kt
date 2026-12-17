@@ -36,7 +36,7 @@ private val HUG_PADDING = 30.dp
  * capsule fills rose when enabled, for a confirmation that erases something.
  */
 @Composable
-fun ClearAirPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, destructive: Boolean = false, icon: ClearAirGlyph? = null, fullWidth: Boolean = true, labelStyle: TextStyle = ClearAirType.rowTitle) {
+fun ClearAirPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, destructive: Boolean = false, icon: ClearAirGlyph? = null, fullWidth: Boolean = true, labelStyle: TextStyle = ClearAirType.rowTitle, spoken: String? = null) {
     val haptics = rememberLumioHaptics()
     val palette = LocalClearAirPalette.current
     Box(
@@ -67,6 +67,7 @@ fun ClearAirPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
             icon = icon,
             color = if (enabled) palette.onPrimary else palette.ink2,
             style = labelStyle,
+            spoken = spoken,
             modifier = Modifier.padding(horizontal = if (fullWidth) ClearAirSpacing.gutter else HUG_PADDING, vertical = ClearAirSpacing.xs),
             wraps = true,
         )
@@ -75,13 +76,13 @@ fun ClearAirPrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier 
 
 /** The label of a capsule: an optional 18 dp [icon], 8 dp apart from the [text], which is set in [style]. */
 @Composable
-internal fun CapsuleLabel(text: String, icon: ClearAirGlyph?, color: Color, modifier: Modifier = Modifier, style: TextStyle = ClearAirType.rowTitle, wraps: Boolean = false) {
+internal fun CapsuleLabel(text: String, icon: ClearAirGlyph?, color: Color, modifier: Modifier = Modifier, style: TextStyle = ClearAirType.rowTitle, wraps: Boolean = false, spoken: String? = null) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         icon?.let {
             ClearAirIcon(glyph = it, color = color, size = 18.dp)
             Spacer(Modifier.width(ClearAirSpacing.xs))
         }
         val lines = if (wraps) Int.MAX_VALUE else 1
-        Text(text = text, style = style, color = color, textAlign = if (wraps) TextAlign.Center else TextAlign.Unspecified, maxLines = lines, modifier = Modifier.spokenMint(text))
+        Text(text = text, style = style, color = color, textAlign = if (wraps) TextAlign.Center else TextAlign.Unspecified, maxLines = lines, modifier = if (spoken != null) Modifier.saysWhole(spoken) else Modifier.spokenMint(text))
     }
 }
