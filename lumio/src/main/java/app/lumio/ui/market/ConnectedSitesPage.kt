@@ -85,6 +85,7 @@ private fun Sites(sites: List<ConnectedSite>, onOpen: (ConnectedSite) -> Unit) {
         sites.forEachIndexed { index, site ->
             ClearAirRow(
                 title = site.origin.shown,
+                titleShown = site.origin.shown.breakableHost(),
                 descriptionLine = {
                     Text(
                         text = buildAnnotatedString {

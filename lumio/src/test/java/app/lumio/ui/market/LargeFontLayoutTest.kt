@@ -113,6 +113,70 @@ class LargeFontLayoutTest {
         assertTrue("the warning is not before the rows", warning.bottom <= name.top)
     }
 
+    /** A line of a title or caption ends after a space, a dot or a hyphen, never inside a label of the host. Zero-width breaks are not drawn. */
+    private fun assertBreaksOnlyBetweenLabels(text: String) {
+        val result = layout(text)
+        for (line in 0 until result.lineCount - 1) {
+            val kept = result.layoutInput.text.text.substring(result.getLineStart(line), result.getLineEnd(line)).replace(Char(0x200B).toString(), "")
+            assertTrue("line ${line + 1} of \"$text\" ends inside a label: \"$kept\"", kept.endsWith(" ") || kept.endsWith(".") || kept.endsWith("-"))
+        }
+    }
+
+    private fun assertLastLineHoldsMoreThanItsMark(text: String) {
+        val result = layout(text)
+        val last = result.lineCount - 1
+        assertTrue("the last line of \"$text\" holds only the mark", result.getLineEnd(last) - result.getLineStart(last) > 1)
+    }
+
+    private fun showSolanaSign(host: String) = show {
+        SolanaSignSheet(host, LONG_NAME, ACCOUNT, SolanaSheet(emptyList(), emptyList(), "0.000005 SOL", emptyList()), {}, {})
+    }
+
+    private fun assertSolanaTitleOf(host: String) {
+        showSolanaSign(host)
+        val title = "Sign a Request from $host?"
+        assertBreaksOnlyBetweenLabels(title)
+        assertLastLineHoldsMoreThanItsMark(title)
+    }
+
+    @Test
+    fun aSolanaTitleOf12CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.aave.com")
+
+    @Test
+    fun aSolanaTitleOf14CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.kamino.xyz")
+
+    @Test
+    fun aSolanaTitleOf16CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.marginfi.com")
+
+    @Test
+    fun aSolanaTitleOf20CharsKeepsItsMarkWithTheHost() = assertSolanaTitleOf("app.jupiter.exchange")
+
+    @Test
+    fun aConnectedSiteRowBreaksOnlyBetweenLabels() {
+        val site = ConnectedSite(SiteOrigin.of("https://app.some-long-marketplace.example")!!, MarketChainFamily.ETHEREUM, "Aave", "Ethereum", "Demo 0")
+        show { ConnectedSitesPage(listOf(site), offline = null, onBack = {}, onLock = {}, onDisconnect = {}) }
+
+        assertBreaksOnlyBetweenLabels("app.some-long-marketplace.example")
+    }
+
+    @Test
+    fun anApprovalCaptionBreaksOnlyBetweenLabels() {
+        val host = "app.some-long-marketplace.example"
+        val draft = ApprovalFixture.draft(BigInteger.valueOf(100_000_000))
+        val facts = approvalFactsOf(draft.approval, host, LONG_NAME, ACCOUNT, "Ethereum", emptyList(), AssetIconSpec.Letter("U"), ZoneOffset.UTC)
+        show { ApprovalSheet(draft, facts, {}, {}) }
+
+        assertBreaksOnlyBetweenLabels("Requested by $host")
+    }
+
+    @Test
+    fun anExpiredRequestButtonBreaksOnlyBetweenLabels() {
+        val host = "app.some-long-marketplace.example"
+        show { RequestExpiredPage(host, onDone = {}, onLock = {}) }
+
+        assertBreaksOnlyBetweenLabels("Back to $host")
+    }
+
     private fun assertUnderItsName(value: String) {
         val name = bounds("Account", unmerged = true)
         val shown = bounds(value, unmerged = true)

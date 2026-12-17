@@ -31,6 +31,7 @@ import app.lumio.market.sign.SiteSignFlow
 import app.lumio.scan.rememberScanPump
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.scan.ReplyReading
 import app.lumio.ui.send.SendHeading
 import app.lumio.ui.send.SendPage
@@ -201,7 +202,7 @@ internal fun RequestExpiredPage(host: String, onDone: () -> Unit, onLock: () -> 
         close = true,
         onBack = onDone,
         onLock = onLock,
-        bottomAction = { ClearAirPrimaryButton(text = "Back to $host", onClick = onDone) },
+        bottomAction = { ClearAirPrimaryButton(text = "Back to $host".breakableHost(), spoken = "Back to $host", onClick = onDone) },
     ) {
         TransferMark(arrived = false, glyph = ClearAirGlyph.CLOCK, size = 66.dp, modifier = Modifier.padding(top = ClearAirSpacing.xs).align(Alignment.CenterHorizontally))
         SendHeading(text = "This Request Expired", top = 18.dp, bottom = 0.dp, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center)
