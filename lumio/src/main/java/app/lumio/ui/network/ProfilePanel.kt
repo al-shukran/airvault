@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -171,18 +172,19 @@ fun ProfilePanel(
 ) {
     val palette = LocalClearAirPalette.current
     val reduced = LocalReducedMotion.current
-    // Back closes the open panel, as it closes a sheet.
-    BackHandler(enabled = visible, onBack = onDismiss)
+    val transition = updateTransition(visible, label = "ProfilePanel")
+    // Back closes the open panel, as it closes a sheet. Back stays consumed until the exit animation ends, so a second Back during it does not reach the page behind.
+    BackHandler(enabled = transition.currentState || transition.targetState) { if (visible) onDismiss() }
     Box(modifier = Modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
+        transition.AnimatedVisibility(
+            visible = { it },
             enter = fadeIn(tween(ClearAirMotion.SCRIM_MS)),
             exit = fadeOut(tween(ClearAirMotion.SCRIM_MS)),
         ) {
             Box(modifier = Modifier.fillMaxSize().background(palette.scrim).semantics { contentDescription = "Close" }.clickable(onClick = onDismiss))
         }
-        AnimatedVisibility(
-            visible = visible,
+        transition.AnimatedVisibility(
+            visible = { it },
             enter = if (reduced) fadeIn(tween(ClearAirMotion.CROSS_FADE_MS)) else slideInHorizontally(panelOffset) { -it },
             exit = if (reduced) fadeOut(tween(ClearAirMotion.CROSS_FADE_MS)) else slideOutHorizontally(panelOffset) { -it },
         ) {
