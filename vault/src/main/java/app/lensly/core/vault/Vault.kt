@@ -1018,6 +1018,8 @@ class Vault constructor(
         bestEffort { session.ensurePadded() }
         // Each vault's photo key is made on its first unlock, so a vault from before photos were sealed gets one.
         bestEffort { session.ensurePhotoKey() }
+        // A kill during a wallet, pool, record or pad write leaves a temp file that nothing else lists (#4304, #4305, #4306).
+        bestEffort { sweepStoreTempsLocked(session) }
         // A kill leaves temp files or a photo without its twin, either of which would show that a Duress Password was set. Queued, never awaited:
         // the sealer may be busy with a video, and an unlock must not wait for it.
         PhotoStore.sealer.execute { bestEffort { repairPhotoFolders(layout) } }
@@ -2128,6 +2130,31 @@ class Vault constructor(
             .forEachThenRethrow(::shredPhotoFile)
     }
 
+    /**
+     * Shreds the temp files (`<name>.<random>.tmp`, see [AtomicFile]) that a kill left in the wallet folders (the layout's file names only),
+     * the Review Pool, the records folder (under its folder lock) and the wallet pad's `spare.bin` (under the pad's own lock). Runs on unlock
+     * under the vault lock, before the session is handed out, so no write of this vault is half way. Only `.tmp` files go. A failure is left
+     * to the next unlock. The temps of the photo key files go with [repairPhotoFolders] (#4304, #4305, #4306).
+     */
+    internal fun sweepStoreTempsLocked(session: VaultSession) {
+        val layoutNames = WalletFolder.NAMES.map { WalletFolder.fileNameOf(it) } + WalletFolder.KEY_FILE_NAME
+        fun File.temps(match: (String) -> Boolean = { true }) = listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && match(it.name) }
+        try {
+            // Listed and shredded while no atomic write is half way: an open session (a password check opens a second one) may be writing.
+            whileNoAtomicWrite {
+                val strays = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.flatMap { dir -> dir.temps { n -> layoutNames.any { n.startsWith("$it.") } } } +
+                    layout.reviewPool.temps()
+                strays.forEachThenRethrow(::shredPhotoFile)
+            }
+        } finally {
+            try {
+                VaultRecordNames.underFolderLock { whileNoAtomicWrite { layout.vaultRecords.temps().forEachThenRethrow(::shredPhotoFile) } }
+            } finally {
+                session.sweepPadTemps(::shredPhotoFile)
+            }
+        }
+    }
+
     /** The temp files that a commit of `unlock.bin` leaves beside it until its rename. */
     private fun keyFileTemps(): List<File> {
         val prefix = "${layout.vaultKey.name}."
@@ -2904,9 +2931,20 @@ internal var tempLeftByKillForTesting = false
 internal fun repairPhotoFolders(layout: VaultLayout) {
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
     try {
-        folders.withIndex().forEachThenRethrow { (side, files) ->
-            val others = folders[1 - side].map { it.name }.toSet()
-            files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+        // The temps of the photo key files and of the pending key (`0.bin.<random>.tmp`, `1.bin.<random>.tmp`, `pending.bin.<random>.tmp`) sit beside the two
+        // folders (#4306). Listed and shredded while no atomic write is half way; a failure here still lets the folders be repaired.
+        val keyNames = (0..1).map { layout.photoKeyFile(it).name } + layout.pendingKeyFile.name
+        try {
+            whileNoAtomicWrite {
+                layout.photos.listFiles().orEmpty()
+                    .filter { it.isFile && it.name.endsWith(".tmp") && keyNames.any { n -> it.name.startsWith("$n.") } }
+                    .forEachThenRethrow(::shredPhotoFile)
+            }
+        } finally {
+            folders.withIndex().forEachThenRethrow { (side, files) ->
+                val others = folders[1 - side].map { it.name }.toSet()
+                files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+            }
         }
     } finally {
         // A kill between a write and the clearing of its folder's time leaves that time, so it is cleared here too.
