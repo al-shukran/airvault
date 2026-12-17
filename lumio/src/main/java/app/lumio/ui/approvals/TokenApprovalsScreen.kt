@@ -147,6 +147,8 @@ private fun NetworkRow(line: ApprovalNetworkLine, networkIconOf: (Long) -> Asset
     val palette = LocalClearAirPalette.current
     ClearAirRow(
         title = line.network.name,
+        // The row is one polite announcement, so a change of status says which network it is about (#4267).
+        modifier = Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
         description = line.description,
         leading = { AssetDisc(networkIconOf(line.network.chainId)) },
         trailing = {
@@ -157,7 +159,7 @@ private fun NetworkRow(line: ApprovalNetworkLine, networkIconOf: (Long) -> Asset
                 ApprovalCheck.Incomplete -> palette.rose
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(text = line.status, style = ClearAirType.rowValue, color = color, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                Text(text = line.status, style = ClearAirType.rowValue, color = color)
                 Spacer(Modifier.width(8.dp))
                 CheckMark(line.check)
             }

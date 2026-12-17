@@ -14,6 +14,7 @@ import app.lumio.approvals.ApprovalsPage
 import app.lumio.approvals.ApprovalCheck
 import app.lumio.approvals.CONFIRMING
 import app.lumio.approvals.NOT_CHECKED
+import app.lumio.approvals.NOT_STARTED_BODY
 import app.lumio.approvals.NOT_STARTED_TITLE
 import app.lumio.approvals.REVOKING
 import app.lumio.approvals.RevokeMark
@@ -52,20 +53,22 @@ class ApprovalRevokingLiveRegionTest {
         val checks = ApprovalsFixture.SCANNING + (ApprovalsFixture.ARBITRUM.chainId to ApprovalCheck.Incomplete)
         compose.setContent { Screen(ApprovalsFixture.page(checks)) }
         compose.onAllNodes(hasText(NOT_CHECKED) and isPolite, useUnmergedTree = true).assertCountEquals(1)
+        // The announcement names the network, not the status alone.
+        compose.onAllNodes(hasText("Arbitrum One") and hasText(NOT_CHECKED) and isPolite).assertCountEquals(1)
     }
 
     /** The note that says a network's approvals are not shown is announced with its title and body (#4267). */
     @Test
     fun theNotCheckedNoteIsAPoliteLiveRegion() {
         compose.setContent { Screen(ApprovalsFixture.page(ApprovalsFixture.FAILED)) }
-        compose.onNode(hasText("Arbitrum One Was Not Checked") and isPolite).assertExists()
+        compose.onNode(hasText("Arbitrum One Was Not Checked") and hasText("Lumio could not check all of Arbitrum One", substring = true) and isPolite).assertExists()
     }
 
     /** A check that did not start says so as a live region too (#4267). */
     @Test
     fun theNotStartedNoteIsAPoliteLiveRegion() {
         compose.setContent { Screen(ApprovalsPage.NotStarted) }
-        compose.onNode(hasText(NOT_STARTED_TITLE) and isPolite).assertExists()
+        compose.onNode(hasText(NOT_STARTED_TITLE) and hasText(NOT_STARTED_BODY) and isPolite).assertExists()
     }
 
     @Composable
