@@ -221,8 +221,10 @@ private fun rememberPositions(
     attempt: Int = 0,
 ): Positions {
     val vault = (LocalContext.current.applicationContext as LumioApp).lumioVault()
-    val wallet = pairedWallets(navController, gate, listVersion).active(selection) { it.id }
-    val sideRead = rememberSideRead(gate.openSession(), selection)
+    val session = gate.openSession()
+    val listed = pairedWalletsOrNull(navController, gate, listVersion)
+    val wallet = listed.orEmpty().active(selection) { it.id }
+    val sideRead = rememberSideRead(session, selection)
     val accounts = remember(wallet, sideRead, selection.mode) {
         wallet?.takeIf { sideRead && selection.mode == NetworkMode.MAINNET }?.let(::positionAccounts)
     }
@@ -234,8 +236,9 @@ private fun rememberPositions(
     }
     // Keyed, so the first frame of another board does not show the last one's figures. The key is never null: a null key here makes the page
     // lose its saved state, such as the chip and the typed text, when a screen pushed over it closes.
-    // With no board nothing is read, and each app says so.
-    return if (board == null) Positions(readers.associate { it.app to PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
+    // With no board yet, a reader's app is being read while the paired wallets are still being read (#4258). Otherwise nothing is read, and each app says so.
+    val reading = listed == null && session != null && selection.mode == NetworkMode.MAINNET
+    return if (board == null) Positions(readers.associate { it.app to if (reading) PositionState.Loading else PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
 }
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */

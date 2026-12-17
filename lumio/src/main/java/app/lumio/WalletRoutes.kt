@@ -580,15 +580,24 @@ private fun walletRow(view: WalletsView, wallet: PairedWallet, active: Boolean, 
 private fun allWalletsUsd(view: WalletsView): Double? = view.wallets.mapNotNull { view.total(it.id).usd }.takeIf { it.isNotEmpty() }?.sum()
 
 /**
- * The paired wallets of the open vault, read again when [listVersion] changes. Empty while the vault is locked, and the gate takes over then.
+ * The paired wallets of the open vault, read again when [listVersion] changes. Empty while the vault is locked, and the gate takes over then, and
+ * until the first read ends (see [pairedWalletsOrNull]).
  */
 @Composable
-internal fun pairedWallets(navController: NavHostController, gate: VaultGate, listVersion: Int): List<PairedWallet> {
+internal fun pairedWallets(navController: NavHostController, gate: VaultGate, listVersion: Int): List<PairedWallet> =
+    pairedWalletsOrNull(navController, gate, listVersion).orEmpty()
+
+/**
+ * The paired wallets of the open vault, read again when [listVersion] changes, or null until the first read of them has ended. Null is not an empty
+ * list: a caller that says what is read must not say that nothing is read while the list is still being read.
+ */
+@Composable
+internal fun pairedWalletsOrNull(navController: NavHostController, gate: VaultGate, listVersion: Int): List<PairedWallet>? {
     val session = gate.openSession()
     LaunchedEffect(session == null) {
         if (session == null) navController.openHidden(GateRoutes.GATE)
     }
-    val wallets by produceState<List<PairedWallet>>(initialValue = emptyList(), session, listVersion) {
+    val wallets by produceState<List<PairedWallet>?>(initialValue = null, session, listVersion) {
         value = if (session == null) emptyList() else onVault(emptyList()) { PairedWallets.list(session) }
     }
     return wallets

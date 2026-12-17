@@ -246,7 +246,10 @@ object PairedWallets {
      * does not read in full, which is kept as it is (see [readOrNull]). A book record that does not read is kept as it is, and every wallet reads with
      * [PairedWallet.addressBookUnread] (#3581).
      */
-    fun list(session: VaultSession): List<PairedWallet> = BtcAddressKeys.inOneRead { listInOneRead(session) }
+    fun list(session: VaultSession): List<PairedWallet> {
+        onListRead?.invoke()
+        return BtcAddressKeys.inOneRead { listInOneRead(session) }
+    }
 
     private fun listInOneRead(session: VaultSession): List<PairedWallet> {
         // A record that does not read is kept, not wiped: every book is unknown, and no review may take it as an empty one (#3581).
@@ -341,6 +344,10 @@ object PairedWallets {
     /** Internal for tests only: runs in [save] after it reads the stored wallets, inside the save lock, so a test can hold a save there. */
     @Volatile
     internal var onSaveRead: (() -> Unit)? = null
+
+    /** Internal for tests only: runs in [list] before it reads the wallets, so a test can hold a list read there. */
+    @Volatile
+    internal var onListRead: (() -> Unit)? = null
 
     /**
      * The refusal that [save] gives [pairing], or null when it would save it: a pairing with the fingerprint of a readable paired wallet that gives
