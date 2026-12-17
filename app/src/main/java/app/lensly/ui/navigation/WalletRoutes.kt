@@ -735,7 +735,7 @@ private fun AppUnreadableRoute(navController: NavHostController, gate: VaultGate
                     } catch (e: IOException) {
                         // Nothing was written: the App stays unreadable, and the wallet page shows it so.
                     }
-                    popAfterSetUpAgain(navController)
+                    navController.popBackStack()
                 }
                 busy = false
             }
@@ -888,7 +888,7 @@ private fun AppRoute(navController: NavHostController, gate: VaultGate, walletId
                             }
                         } catch (e: AppNotInstalled) {
                             // Ethereum was uninstalled while this list was open, so there is nothing to add to: the Apps screen is shown.
-                            showAppsAfterUninstall(navController, walletId)
+                            navController.showAppsScreen(walletId)
                             return@whileUnlocked
                         }
                         ethereum = withContext(Dispatchers.IO) { reads.ethereumAccounts(walletId) }
@@ -1281,18 +1281,6 @@ internal suspend fun whileUnlocked(
         currentCoroutineContext().ensureActive()
         navController.openHidden(HiddenRoute.UNREADABLE_WALLET)
     }
-}
-
-/** Set Up Again pops its page once the write has run. A screen that has left does not pop, since its activity may be destroyed (#4236). */
-internal suspend fun popAfterSetUpAgain(navController: NavHostController) {
-    currentCoroutineContext().ensureActive()
-    navController.popBackStack()
-}
-
-/** Add Account opens the Apps screen when Ethereum was uninstalled meanwhile. A screen that has left opens nothing (#4236). */
-internal suspend fun showAppsAfterUninstall(navController: NavHostController, walletId: String) {
-    currentCoroutineContext().ensureActive()
-    navController.showAppsScreen(walletId)
 }
 
 /** A warning chip in debug builds when the keystore is software-only, as on the emulator. Release builds never show it. */
