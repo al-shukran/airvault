@@ -51,6 +51,25 @@ class ClearAirSheetHidesPageTest {
         assertEquals(0, hiddenNodes())
     }
 
+    /** #4239: a page covered by an overlay that a route draws outside the page's sheet slot is hidden while the overlay is open. */
+    @Test
+    fun thePageIsHiddenWhileAnOverlayOutsideItsSlotIsOpen() {
+        var overlayOpen by mutableStateOf(true)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    LumioPageScreen(title = "Page", backLabel = null, offline = null, onBack = {}, onLock = {}, overlayOpen = overlayOpen) { Text("Page body") }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertTrue(hiddenNodes() > 0)
+
+        overlayOpen = false
+        compose.waitForIdle()
+        assertEquals(0, hiddenNodes())
+    }
+
     private fun hiddenNodes(): Int = countHidden(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
 
     private fun countHidden(node: SemanticsNode): Int =

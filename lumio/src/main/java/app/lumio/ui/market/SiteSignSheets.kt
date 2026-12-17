@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -234,7 +235,7 @@ private fun Warning(text: String, first: Boolean) {
     Row(modifier = Modifier.padding(top = if (first) 0.dp else 2.dp, bottom = 4.dp).semantics(mergeDescendants = true) {}) {
         Text(text = "!", style = ClearAirType.label, color = color, modifier = Modifier.width(16.dp).decorativeMark(), textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
-        Text(text = text, style = ClearAirType.label, color = color)
+        Text(text = text, style = ClearAirType.label, color = color, modifier = Modifier.testTag(SIGN_WARNING_TAG))
     }
 }
 

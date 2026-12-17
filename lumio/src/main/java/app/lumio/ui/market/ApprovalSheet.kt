@@ -315,7 +315,7 @@ private fun Warning(text: String) {
     Row(modifier = Modifier.semantics(mergeDescendants = true) {}) {
         Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).decorativeMark(), textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
-        Text(text = text, style = ClearAirType.label, color = palette.sparkText)
+        Text(text = text, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.testTag(SIGN_WARNING_TAG))
     }
 }
 

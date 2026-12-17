@@ -126,11 +126,13 @@ fun LumioPageScreen(
     sheet: @Composable () -> Unit = {},
     close: Boolean = false,
     index: String? = null,
+    /** An overlay the caller draws over this page, outside the sheet slot, is open: the page is hidden from accessibility while it is. */
+    overlayOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val openSheets = remember { mutableIntStateOf(0) }
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(openSheets.intValue > 0)) {
+        Column(modifier = Modifier.fillMaxSize().hiddenFromAccessibilityWhen(overlayOpen || openSheets.intValue > 0)) {
             ClearAirPageTopBar(title = title, backLabel = backLabel, onBack = onBack, onLock = onLock, close = close, index = index)
             offline?.let { ClearAirStatusBand(text = it) }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.navigationBars), content = content)

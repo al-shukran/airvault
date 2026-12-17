@@ -3,10 +3,12 @@ package app.lumio.ui.market
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -55,6 +57,15 @@ class ApprovalSheetTest {
 
     private val unlimitedWarning = "Unlimited. This spender can move all your USDC, now and later."
     private val lowerWarning = "app.aave.com asked for Unlimited. With a lower amount, the next step on the site can fail."
+
+    /** #4228: the host's initial in the disc and the warning's "!" are decorative, so TalkBack does not speak them. */
+    @Test
+    fun theHostInitialAndTheWarningMarkAreNotSpoken() {
+        open(ApprovalFixture.draft(max))
+        compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("A", useUnmergedTree = true).assertCountEquals(0)
+        sees(unlimitedWarning)
+    }
 
     /** #4169: the account's whole address and the token's contract stand on the sheet, also for a token that has a name. */
     @Test

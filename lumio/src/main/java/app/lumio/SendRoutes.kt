@@ -677,6 +677,7 @@ internal fun SendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = SendStep.Recipient },
                 onLock = onLock,
+                overlayOpen = assetSheet,
             )
             if (assets.size > 1) {
                 SendOptionSheet(

@@ -182,9 +182,10 @@ internal fun SendPage(
     onLock: () -> Unit,
     bottomAction: (@Composable () -> Unit)? = null,
     close: Boolean = false,
+    overlayOpen: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, close = close) {
+    LumioPageScreen(title = title, backLabel = backLabel, offline = offline, onBack = onBack, onLock = onLock, close = close, overlayOpen = overlayOpen) {
         SendPageFrame(bottomAction = bottomAction, content = content)
     }
 }
@@ -372,12 +373,15 @@ fun SendAmountPage(
     offline: String?,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    /** An overlay drawn over this page, such as the coin picker, is open. */
+    overlayOpen: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
         title = "Send $symbol",
         backLabel = backLabel,
         offline = offline,
+        overlayOpen = overlayOpen,
         onBack = onBack,
         onLock = onLock,
         bottomAction = {
