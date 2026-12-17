@@ -21,6 +21,7 @@ import app.lumio.send.SubmitState
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.send.SendHeading
 import app.lumio.ui.send.SendPage
 import app.lumio.ui.send.TransferMark
@@ -72,7 +73,7 @@ internal fun SiteSendFailedPage(
 ) {
     val palette = LocalClearAirPalette.current
     BackHandler(onBack = onDone)
-    val back = "Back to $host"
+    val back = "Back to ${host.breakableHost()}"
     SendPage(
         title = "",
         backLabel = "Close",

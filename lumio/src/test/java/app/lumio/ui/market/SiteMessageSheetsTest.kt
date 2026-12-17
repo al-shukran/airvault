@@ -41,6 +41,7 @@ import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SignPage
 import app.lumio.tokens.Permit2
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import kotlinx.coroutines.CoroutineScope
@@ -188,7 +189,7 @@ class SiteMessageSheetsTest {
         }
         assertEquals(emptyList<String>(), sent)
 
-        compose.onNodeWithText("Back to $host").performClick()
+        compose.onNodeWithText("Back to $host".breakableHost()).performClick()
 
         answered("4001")
         await { !shows("Request Refused") }

@@ -190,7 +190,7 @@ internal fun RefusedSheet(visible: Boolean, host: String, reason: String, note: 
             note?.let { Text(text = it, style = ClearAirType.small, color = palette.ink2, modifier = Modifier.padding(top = 10.dp)) }
             Spacer(Modifier.height(8.dp))
         }
-        SheetFooter { SheetButton("Back to $host", filled = true, onClick = onBack) }
+        SheetFooter { SheetButton("Back to ${host.breakableHost()}", filled = true, onClick = onBack) }
     }
 }
 

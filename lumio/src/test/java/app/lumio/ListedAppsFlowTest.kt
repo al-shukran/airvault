@@ -79,6 +79,7 @@ import app.lumio.pair.PairedWallets
 import app.lumio.tokens.Erc20
 import app.lumio.tokens.Reply
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.market.BrowserScreen
 import app.lumio.ui.market.SIGN_WARNING_TAG
 import app.lumio.ui.market.SiteConnectSheet
@@ -639,7 +640,7 @@ class ListedAppsFlowTest {
         val hashed = send("eth_sign", """["$from","0x${"11".repeat(32)}"]""")
         await { transactions.refused != null }
         compose.waitForIdle()
-        compose.onNodeWithText("Back to $domain").performClick()
+        compose.onNodeWithText("Back to $domain".breakableHost()).performClick()
         assertEquals(4200, errorCode(hashed))
 
         assertEquals(4200, errorCode(send("eth_signTypedData_v3", "[]")))
