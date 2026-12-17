@@ -1018,6 +1018,8 @@ class Vault constructor(
         bestEffort { session.ensurePadded() }
         // Each vault's photo key is made on its first unlock, so a vault from before photos were sealed gets one.
         bestEffort { session.ensurePhotoKey() }
+        // A kill during a wallet, pool, record or pad write leaves a temp file that nothing else lists (#4304, #4305, #4306).
+        bestEffort { sweepStoreTempsLocked(session) }
         // A kill leaves temp files or a photo without its twin, either of which would show that a Duress Password was set. Queued, never awaited:
         // the sealer may be busy with a video, and an unlock must not wait for it.
         PhotoStore.sealer.execute { bestEffort { repairPhotoFolders(layout) } }
@@ -2128,6 +2130,28 @@ class Vault constructor(
             .forEachThenRethrow(::shredPhotoFile)
     }
 
+    /**
+     * Shreds the temp files (`<name>.<random>.tmp`, see [AtomicFile]) that a kill left in the wallet folders (the layout's file names only),
+     * the Review Pool, the records folder (under its folder lock) and the wallet pad's `spare.bin` (under the pad's own lock). Runs on unlock
+     * under the vault lock, before the session is handed out, so no write of this vault is half way. Only `.tmp` files go. A failure is left
+     * to the next unlock. The temps of the photo key files go with [repairPhotoFolders] (#4304, #4305, #4306).
+     */
+    private fun sweepStoreTempsLocked(session: VaultSession) {
+        val layoutNames = WalletFolder.NAMES.map { WalletFolder.fileNameOf(it) } + WalletFolder.KEY_FILE_NAME
+        fun File.temps(match: (String) -> Boolean = { true }) = listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && match(it.name) }
+        val strays = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.flatMap { dir -> dir.temps { n -> layoutNames.any { n.startsWith("$it.") } } } +
+            layout.reviewPool.temps()
+        try {
+            strays.forEachThenRethrow(::shredPhotoFile)
+        } finally {
+            try {
+                VaultRecordNames.underFolderLock { layout.vaultRecords.temps().forEachThenRethrow(::shredPhotoFile) }
+            } finally {
+                session.sweepPadTemps(::shredPhotoFile)
+            }
+        }
+    }
+
     /** The temp files that a commit of `unlock.bin` leaves beside it until its rename. */
     private fun keyFileTemps(): List<File> {
         val prefix = "${layout.vaultKey.name}."
@@ -2902,6 +2926,9 @@ internal var tempLeftByKillForTesting = false
  * it must not show that a Duress Password was set or keep a deleted photo readable. Runs on the sealer, so no save is half way.
  */
 internal fun repairPhotoFolders(layout: VaultLayout) {
+    // The photo key files' temps (`0.bin.<random>.tmp`, `1.bin.<random>.tmp`) sit beside the two folders (#4306).
+    val keyTemps = layout.photos.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && (0..1).any { side -> it.name.startsWith(layout.photoKeyFile(side).name + ".") } }
+    keyTemps.forEachThenRethrow(::shredPhotoFile)
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
     try {
         folders.withIndex().forEachThenRethrow { (side, files) ->

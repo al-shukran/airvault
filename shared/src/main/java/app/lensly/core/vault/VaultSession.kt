@@ -258,6 +258,13 @@ class WalletPad(
 
     private fun aad(): ByteArray = "lensly.vault.wallet-pad\u0000$section".toByteArray(StandardCharsets.US_ASCII)
 
+    /** Passes each temp file of the pad file (`spare.bin.<random>.tmp`, left by a kill) to [shred], under the pad's lock, so no write of it is half way. */
+    fun sweepTemps(shred: (File) -> Unit): Unit = locked {
+        layout.root.listFiles().orEmpty()
+            .filter { it.isFile && it.name.startsWith("$WALLET_PAD_FILE_NAME.") && it.name.endsWith(".tmp") }
+            .forEachThenRethrow(shred)
+    }
+
     /** Zeroes the pad key. After this the section reads as no unused slot, which is safe. */
     fun close() {
         Arrays.fill(padKey, 0)
@@ -880,6 +887,9 @@ class VaultSession constructor(
             Arrays.fill(plain, 0)
         }
     }
+
+    /** Shreds the temp files of the wallet pad file that a kill left (#4306). Used by :vault. */
+    fun sweepPadTemps(shred: (File) -> Unit): Unit = synchronized(this) { pad?.sweepTemps(shred) }
 
     /** Creates the pool's first batch if this vault has none, so an empty vault still shows a full pool. Used by :vault. */
     fun ensureReviewPool(): Unit = synchronized(this) {
