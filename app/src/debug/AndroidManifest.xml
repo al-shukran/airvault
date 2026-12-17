@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Debug-only manifest: merged into the debug variant only, never into release. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <application>
         <!--
@@ -22,10 +24,11 @@
             android:permission="android.permission.DUMP"
             android:targetActivity=".MainActivity" />
 
-        <!-- Gate screen harness for on-device checks. Pass the string extra "screen" with value create or unlock. -->
+        <!-- Gate screen harness for on-device checks. Pass the string extra "screen" with value create or unlock. Only a DUMP holder (the shell) can start it (#4175). -->
         <activity
             android:name=".ui.gate.GatePreviewActivity"
             android:exported="true"
+            android:permission="android.permission.DUMP"
             android:label="Gate preview"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Lensly">
@@ -35,10 +38,11 @@
             </intent-filter>
         </activity>
 
-        <!-- Wallet screen harness for on-device checks. Pass the string extra "screen" with one of: start, choice, skip, dice, coins, result, words, confirm, passphrase, restore, name, icons. -->
+        <!-- Wallet screen harness for on-device checks. Pass the string extra "screen" with one of: start, choice, skip, dice, coins, result, words, confirm, passphrase, restore, name, icons. Only a DUMP holder (the shell) can start it (#4175). -->
         <activity
             android:name=".ui.wallet.WalletPreviewActivity"
             android:exported="true"
+            android:permission="android.permission.DUMP"
             android:label="Wallet preview"
             android:launchMode="singleTop"
             android:theme="@style/Theme.Lensly">
@@ -60,6 +64,14 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!--
+            The Compose UI tests launch ComponentActivity, which ui-test-manifest adds to debug builds exported. Any installed app could
+            start it and see a blank window (#4175). The tests start it from inside the app, so it needs no export.
+        -->
+        <activity
+            android:name="androidx.activity.ComponentActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
     </application>
 
 </manifest>
