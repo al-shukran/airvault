@@ -1,6 +1,7 @@
 package app.lensly.ui.camera
 
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -25,6 +26,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowMediaMetadataRetriever
+import org.robolectric.shadows.util.DataSource
 
 /** Each gallery tile says its place in the gallery and its capture time, so a screen reader tells two photos apart. */
 @RunWith(RobolectricTestRunner::class)
@@ -107,6 +110,44 @@ class GalleryLabelTest {
 
         compose.onAllNodes(hasContentDescription(label) and !hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
     }
+
+    /** A video's viewer speaks its tile's label, length included, and the grid is hidden while the viewer is open. */
+    @Test
+    fun openingAVideoHidesTheGridAndTheViewerSpeaksItsLength() {
+        val label = "Video 1 of 1, 0:07 long, taken 08:35"
+        val store = keyedStore(folder.root)
+        val recording = folder.newFile("recording.mp4").apply { writeBytes(ByteArray(8)) }
+        assertTrue(store.saveVideo(recording, nowMs = utc("2026-12-17T03:05:00Z")))
+        // Robolectric keys every media source by one name, so the length is set on the stub's key.
+        ShadowMediaMetadataRetriever.addMetadata(
+            DataSource.toDataSource(stubMediaSource()),
+            MediaMetadataRetriever.METADATA_KEY_DURATION,
+            "7400",
+        )
+
+        compose.setContent {
+            CoverTheme {
+                GalleryScreen(store = store, onBack = {})
+            }
+        }
+        // The length is read off the main thread, so wait for the tile to speak it.
+        compose.waitUntil(timeoutMillis = 5_000L) { labelledNodes(label, hidden = false).isNotEmpty() }
+
+        compose.onNodeWithContentDescription(label).performClick()
+
+        // The viewer reads the length on its own, so wait until its label holds it too.
+        compose.waitUntil(timeoutMillis = 5_000L) { labelledNodes(label, hidden = false).isNotEmpty() }
+        compose.onAllNodes(hasContentDescription(label) and hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
+        compose.onAllNodes(hasContentDescription(label) and !hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
+
+        compose.onNodeWithContentDescription("Close").performClick()
+
+        compose.onAllNodes(hasContentDescription(label) and !hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    private fun labelledNodes(label: String, hidden: Boolean) =
+        compose.onAllNodes(hasContentDescription(label) and (if (hidden) hasAnyAncestor(HIDDEN) else !hasAnyAncestor(HIDDEN)), useUnmergedTree = true)
+            .fetchSemanticsNodes()
 
     /** A real JPEG, so the viewer decodes it and draws its labelled image. */
     private fun photoBytes(): ByteArray {
