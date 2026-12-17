@@ -335,7 +335,9 @@ fun LenslyTextField(
                 // One field for a screen reader: the label is its name and the value its state. The cursor is not spoken.
                 .clearAndSetSemantics {
                     if (label.isNotEmpty()) contentDescription = label
-                    if (value.isNotEmpty()) stateDescription = "$value $suffix".trim()
+                    // An empty field speaks its placeholder: the placeholder is the only text that says what an empty field means (#4238).
+                    val spoken = if (value.isNotEmpty()) "$value $suffix".trim() else placeholder
+                    if (spoken.isNotEmpty()) stateDescription = spoken
                 }
                 .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,

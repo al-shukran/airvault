@@ -47,6 +47,17 @@ class LenslyFieldNamesTest {
     }
 
     @Test
+    fun anEmptyTextFieldSpeaksItsPlaceholder() {
+        compose.setContent {
+            LenslyClearTheme {
+                LenslyTextField(value = "", label = "Display Name", placeholder = "Name", onClick = {})
+            }
+        }
+
+        compose.onNode(hasClickAction() and hasContentDescription("Display Name") and hasStateDescription("Name")).assertExists()
+    }
+
+    @Test
     fun aFocusedEmptyTextFieldSpeaksNoCursor() {
         compose.setContent {
             LenslyClearTheme {
