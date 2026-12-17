@@ -788,6 +788,7 @@ internal fun SolanaSendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = SolanaSendStep.Recipient },
                 onLock = onLock,
+                overlayOpen = assetSheet || feeSheet,
             )
             val pending = remember(reused, own, addressBook) {
                 reused?.let { attempt ->
@@ -882,6 +883,7 @@ internal fun SolanaSendRoute(
                     offline = offline,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
+                    overlayOpen = feeSheet,
                     notice = notice,
                 )
                 SolanaFeeSheet(

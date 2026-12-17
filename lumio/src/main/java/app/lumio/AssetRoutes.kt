@@ -271,6 +271,7 @@ internal fun AssetRoute(
                 }
             }
         },
+        overlayOpen = receiveOpen,
     )
     receive?.let { start ->
         ReceiveFlowSheet(visible = receiveOpen, opening = receiveOpening, start = start, assets = emptyList(), onClose = { receiveOpen = false })

@@ -34,6 +34,7 @@ import app.lumio.ui.home.WatchlistRow
 import app.lumio.ui.home.WatchlistSortSheet
 import app.lumio.ui.kit.LocalFiat
 import app.lumio.ui.kit.LumioTab
+import app.lumio.ui.kit.hiddenFromAccessibilityWhen
 import app.lumio.ui.receive.ReceiveFlowSheet
 import app.lumio.ui.receive.receiveCoinsOf
 import app.lumio.ui.send.clockOf
@@ -96,7 +97,7 @@ internal fun HomeRoute(
         title = wallet?.name ?: LumioTab.HOME.label,
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).hiddenFromAccessibilityWhen(receiveOpen || sortOpen)) {
                 HomeScreen(
                     rows = rows,
                     sort = sort,

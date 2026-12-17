@@ -4,11 +4,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
@@ -65,6 +68,25 @@ class BrowserBarTest {
         compose.onNode(hasText("Not in Lumio's List") and hasText("Lumio does not know this site.")).assertIsDisplayed()
         compose.onNodeWithText("Ethereum · Not Connected", substring = true).assertIsDisplayed()
     }
+
+    /** #4239: while the Leave sheet is open the page is hidden from accessibility, and it is reachable again once the sheet closes. */
+    @Test
+    fun theLeaveSheetHidesThePageWhileItIsOpen() {
+        val visit = BrowserVisit("https://jup.ag/") { it == "jup.ag" }
+        show(visit, fontScale = 1f)
+        assertEquals(0, hiddenNodes())
+        compose.runOnIdle { visit.link("https://x.com/a") }
+        compose.onNodeWithText("Leave jup.ag?").assertIsDisplayed()
+        assertTrue(hiddenNodes() > 0)
+        compose.onNodeWithText("Stay on jup.ag").performClick()
+        compose.onNodeWithText("Leave jup.ag?").assertDoesNotExist()
+        assertEquals(0, hiddenNodes())
+    }
+
+    private fun hiddenNodes(): Int = countHidden(compose.onRoot(useUnmergedTree = true).fetchSemanticsNode())
+
+    private fun countHidden(node: SemanticsNode): Int =
+        (if (node.config.contains(SemanticsProperties.HideFromAccessibility)) 1 else 0) + node.children.sumOf { countHidden(it) }
 
     @Test
     fun aListedSiteHasNoStripAndItsHeldLinkAsksFirst() {

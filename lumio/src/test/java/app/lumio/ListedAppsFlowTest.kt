@@ -543,7 +543,7 @@ class ListedAppsFlowTest {
         }
     }
 
-    /** The sheet on screen. A warning is every text that follows a "!" mark. An address is compared without its groups and capitals. */
+    /** The sheet on screen. A warning is every text tagged SIGN_WARNING_TAG. An address is compared without its groups and capitals. */
     private fun assertSheet(title: String, warnings: List<String>, vararg shown: String) {
         val nodes = compose.onAllNodes(SemanticsMatcher("any node") { true }, useUnmergedTree = true).fetchSemanticsNodes()
         fun textOf(index: Int, siblings: List<SemanticsNode>) =
@@ -553,7 +553,6 @@ class ListedAppsFlowTest {
         val found = nodes.mapNotNull { node ->
             when {
                 node.config.getOrNull(SemanticsProperties.TestTag) == SIGN_WARNING_TAG -> textOf(0, listOf(node))
-                textOf(0, listOf(node)) == "!" -> node.parent!!.children.let { siblings -> textOf(siblings.indexOfFirst { it.id == node.id } + 1, siblings) }
                 else -> null
             }
         }.filterNot { it in headings }

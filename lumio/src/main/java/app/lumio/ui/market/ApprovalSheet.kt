@@ -60,6 +60,7 @@ import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
+import app.lumio.ui.kit.decorativeMark
 import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.kit.saysWhole
 import java.math.BigInteger
@@ -301,7 +302,7 @@ private fun Choice(title: String, line: String, selected: Boolean, warns: Boolea
 private fun SheetHead(title: String, line: String, host: String, mark: (@Composable () -> Unit)?) {
     val palette = LocalClearAirPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp)) {
-        ClearAirDisc { if (mark != null) mark() else Text(text = host.take(1).uppercase(), style = ClearAirType.rowTitle, color = palette.ink) }
+        ClearAirDisc { if (mark != null) mark() else Text(text = host.take(1).uppercase(), style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark()) }
         Spacer(Modifier.width(12.dp))
         Column {
             Text(text = title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
@@ -314,9 +315,9 @@ private fun SheetHead(title: String, line: String, host: String, mark: (@Composa
 private fun Warning(text: String) {
     val palette = LocalClearAirPalette.current
     Row(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp), textAlign = TextAlign.Center)
+        Text(text = "!", style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.width(16.dp).decorativeMark(), textAlign = TextAlign.Center)
         Spacer(Modifier.width(ClearAirSpacing.xs))
-        Text(text = text, style = ClearAirType.label, color = palette.sparkText)
+        Text(text = text, style = ClearAirType.label, color = palette.sparkText, modifier = Modifier.testTag(SIGN_WARNING_TAG))
     }
 }
 

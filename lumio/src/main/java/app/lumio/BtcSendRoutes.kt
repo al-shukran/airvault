@@ -732,6 +732,7 @@ internal fun BtcSendRoute(
                 offline = offline,
                 onBack = { if (replaceSendId != null) backToReplace() else step = BtcSendStep.Recipient },
                 onLock = onLock,
+                overlayOpen = feeSheet,
             )
             val pendingRow = remember(replaceable, replaceMinRate, own, addressBook) {
                 replaceable?.let { attempt ->
@@ -799,6 +800,7 @@ internal fun BtcSendRoute(
                     offline = offline,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
+                    overlayOpen = feeSheet,
                     notice = notice,
                 )
                 // The field's text when the fee sheet opened: a close that applies the same text keeps the fee the page started with.

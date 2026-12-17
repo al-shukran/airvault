@@ -51,10 +51,12 @@ internal fun ReplaceEditPage(
     onBack: () -> Unit,
     onLock: () -> Unit,
     notice: String? = null,
+    overlayOpen: Boolean = false,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
         title = EvmReplace.TITLE,
+        overlayOpen = overlayOpen,
         backLabel = backLabel,
         offline = offline,
         onBack = onBack,

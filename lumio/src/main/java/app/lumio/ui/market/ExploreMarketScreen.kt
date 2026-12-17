@@ -66,6 +66,7 @@ import app.lumio.ui.kit.ClearAirRow
 import app.lumio.ui.kit.Gap
 import app.lumio.ui.kit.RestoreScroll
 import app.lumio.ui.kit.RowStack
+import app.lumio.ui.kit.decorativeMark
 
 /** The categories of the four task rows, in the order the page lists them. */
 private val TASKS = listOf(MarketCategory.TRADE_PERPS, MarketCategory.SWAP, MarketCategory.LEND_AND_BORROW, MarketCategory.STAKE)
@@ -350,7 +351,7 @@ internal fun MarketLogoDisc(name: String, logo: Int?) {
         if (logo != null) {
             Image(painter = painterResource(logo), contentDescription = null, modifier = Modifier.size(LOGO).clip(RoundedCornerShape(5.dp)))
         } else {
-            Text(text = name.take(1).uppercase(), style = ClearAirType.rowTitle, color = palette.ink)
+            Text(text = name.take(1).uppercase(), style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.decorativeMark())
         }
     }
 }
