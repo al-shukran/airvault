@@ -57,6 +57,7 @@ import app.lumio.market.sign.transaction.SiteTransaction
 import app.lumio.market.sign.transaction.TransactionDetails
 import app.lumio.market.sign.transaction.lenslyRegistry
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import app.lumio.ui.kit.canonicalAddress
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -520,7 +521,7 @@ class SiteTransactionSheetTest {
         await { shows("Request Refused") }
         assertShows("From app.aave.com")
 
-        compose.onNodeWithText("Back to app.aave.com").performClick()
+        compose.onNodeWithText("Back to app.aave.com".breakableHost()).performClick()
 
         await { sent.any { "4200" in it } && !shows("Request Refused") }
     }
