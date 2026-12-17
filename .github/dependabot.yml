@@ -5,6 +5,18 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # Each action used under more than one path is one group, so its bumps arrive in one pull request (#4252).
+    groups:
+      codeql-action:
+        patterns:
+          - "github/codeql-action/*"
+      gradle-actions:
+        patterns:
+          - "gradle/actions/*"
+      actions-cache:
+        patterns:
+          - "actions/cache"
+          - "actions/cache/*"
   - package-ecosystem: gradle
     directory: /
     schedule:
