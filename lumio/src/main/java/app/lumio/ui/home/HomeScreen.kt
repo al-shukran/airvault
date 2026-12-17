@@ -96,7 +96,10 @@ private val EMPTY_BODY_TOP = 8.dp
 private val EMPTY_ACTIONS_TOP = 19.dp
 private val EMPTY_ACTION = 45.dp
 
-/** How far each empty-state action's press area reaches past its drawn [EMPTY_ACTION], away from the other one, to be 48 dp high. */
+/**
+ * How far each empty-state action's press area reaches past its drawn [EMPTY_ACTION], away from the other one, to be 48 dp high. The press area is
+ * required to be 48 dp, not clamped to its block: at 1.75 and 2.75 px per dp the block is a pixel short of its design (#4256).
+ */
 private val EMPTY_ACTION_OUTSET = ClearAirSpacing.touchTarget - EMPTY_ACTION
 
 /** The empty state's plus sits this far below its label's centre, as the mock sets it. */
@@ -302,7 +305,7 @@ private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) 
             onClick = onAdd,
             icon = ClearAirGlyph.PLUS,
             iconDrop = EMPTY_PLUS_DROP,
-            modifier = Modifier.touchOutset(top = EMPTY_ACTION_OUTSET).height(ClearAirSpacing.touchTarget),
+            modifier = Modifier.touchOutset(top = EMPTY_ACTION_OUTSET).requiredHeight(ClearAirSpacing.touchTarget),
             contentPadding = PaddingValues(top = EMPTY_ACTION_OUTSET),
         )
     }
@@ -310,7 +313,7 @@ private fun EmptyWatchlist(width: Dp, onAdd: () -> Unit, onRestore: () -> Unit) 
         ClearAirTextAction(
             text = "Restore Top Coins",
             onClick = onRestore,
-            modifier = Modifier.touchOutset(bottom = EMPTY_ACTION_OUTSET).height(ClearAirSpacing.touchTarget),
+            modifier = Modifier.touchOutset(bottom = EMPTY_ACTION_OUTSET).requiredHeight(ClearAirSpacing.touchTarget),
             contentPadding = PaddingValues(bottom = EMPTY_ACTION_OUTSET),
         )
     }

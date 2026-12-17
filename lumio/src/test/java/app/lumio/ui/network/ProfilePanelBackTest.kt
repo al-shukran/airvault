@@ -64,6 +64,52 @@ class ProfilePanelBackTest {
         assertEquals(0, behind)
     }
 
+    @Test
+    fun aSecondBackDuringTheExitDoesNotReachThePageBehind() {
+        var dismissed = 0
+        var behind = 0
+        var visible by mutableStateOf(true)
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    BackHandler { behind++ }
+                    ProfilePanel(
+                        visible = visible,
+                        mode = NetworkMode.MAINNET,
+                        testNetworks = 0,
+                        networkSentence = "",
+                        wallets = emptyList(),
+                        activeWalletId = null,
+                        onMode = {},
+                        onScan = {},
+                        onTestNetworks = {},
+                        onWallet = {},
+                        onPair = {},
+                        onDismiss = {
+                            dismissed++
+                            visible = false
+                        },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Scan to Pay").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+
+        back()
+        // Part way through the exit: the panel is closing, and its animation has not ended.
+        compose.mainClock.advanceTimeBy(50)
+        back()
+        compose.mainClock.advanceTimeBy(50)
+        assertEquals(1, dismissed)
+        assertEquals(0, behind)
+
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        back()
+        assertEquals(1, behind)
+    }
+
     private fun back() = compose.runOnUiThread {
         compose.activity.onBackPressedDispatcher.onBackPressed()
         Snapshot.sendApplyNotifications()
