@@ -61,6 +61,7 @@ import app.lumio.pair.PairAddressBooks
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
+import app.lumio.tokens.Token
 import app.lumio.transactions.EvmReplace
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
@@ -282,6 +283,23 @@ class PendingSendRouteVaultTest {
         awaitText("Nonce 41")
         awaitText("Fast · ", substring = true)
         awaitText("Review Replacement")
+    }
+
+    /** A replacement of a token send whose token is not held prepares nothing, so it never becomes a send of the native coin. */
+    @Test
+    fun aReplacementOfATokenNotHeldOffersNoReview() {
+        val token = Token(SEPOLIA_ID, "0x" + "ee".repeat(20), "TKN", "Test Token", 6)
+        val tokenSend = PreparedSend(
+            chain = sepolia, index = 0, from = from, to = send.to, valueWei = BigInteger.valueOf(1_500_000), nonce = 41, gasLimit = BigInteger.valueOf(65_000),
+            maxFeePerGas = send.maxFeePerGas, maxPriorityFeePerGas = send.maxPriorityFeePerGas, balanceWei = send.balanceWei, token = token,
+            tokenBalance = BigInteger.valueOf(2_000_000), sendId = send.sendId,
+        )
+        val opened = openVaultWithPendingSend(tokenSend)
+        goOnline()
+        showReplaceRoute(opened)
+
+        awaitText("This token cannot be sent from here.")
+        assertTrue(compose.onAllNodesWithText("Review Replacement").fetchSemanticsNodes().isEmpty(), "A send of another coin is offered for review.")
     }
 
     /** #3581, #3591: a replacement whose Address Book cannot be read warns on its review, and Show to Lensly stays off until the tick. */

@@ -226,6 +226,7 @@ private sealed interface SendStep {
 }
 
 private const val SCAN_READ = "Signature read. Check the transaction, then send it."
+private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
 private const val PREPARE_FAILED = "The send could not be prepared. Try again."
 private const val REQUEST_FAILED = "The sign request could not be made. Try again."
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
@@ -313,7 +314,9 @@ internal fun SendRoute(
     val selectedChain = ready.chains.firstOrNull { it.chainId == boundChainId }
     // The coins the chain offers: the native coin, and the tokens held here. The send moves the chosen one, native by default.
     val assets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
-    val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) } ?: assets.firstOrNull()
+    // A replacement of a token send never moves another coin: with its token not held here, no coin is chosen and no send is prepared.
+    val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) }
+        ?: assets.firstOrNull()?.takeIf { replaceSendId == null || contract == null }
     val fromName = fromNameOf(ready)
     // The account's broadcast attempts, read again with each prepared send, for the fee sheet's list of nonces in use (#2988).
     val attempts by produceState(emptyList<SendAttempt>(), fee.suggested) {
@@ -360,7 +363,7 @@ internal fun SendRoute(
     val editing = step is SendStep.Amount || (step is SendStep.ReplaceEdit && replaceBase != null)
 
     // The amount is read again after the owner pauses typing. A send that cannot be prepared says why under the amount.
-    LaunchedEffect(editing, recipient, amount, contract) {
+    LaunchedEffect(editing, recipient, amount, contract, asset == null) {
         if (!editing) return@LaunchedEffect
         val selected = asset ?: return@LaunchedEffect
         fee.clear()
@@ -718,7 +721,7 @@ internal fun SendRoute(
             if (base == null || send == null || chain == null) {
                 SendReadingPage(
                     title = EvmReplace.TITLE,
-                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError,
+                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError ?: COIN_NOT_OFFERED.takeIf { base != null && asset == null },
                     backLabel = backLabel,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,

@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -14,6 +15,7 @@ import androidx.compose.ui.text.AnnotatedString
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.transactions.EvmReplace
 import app.lumio.transactions.ReplaceFrames
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -101,6 +103,31 @@ class ReplaceReviewTickTest {
         }
         compose.onNodeWithText("Asset ID").assertExists()
         compose.onNodeWithText("10458941").assertExists()
+    }
+
+    /** #4208: the contract on a replacement review is spoken group by group, as on the first send's review. */
+    @Test
+    fun theContractRowIsSpokenGroupByGroup() {
+        val contract = "0x6982 5081 4545 4CE3 25dD Be47 a25d 4EC3 d231 1933"
+        compose.setContent {
+            ClearAirTheme {
+                ReplaceReviewPage(
+                    view = ReplaceFrames.rreviewEth().copy(tokenRows = listOf(SummaryRow("Contract", contract, mono = true))),
+                    heading = AnnotatedString("Replace Your Send"),
+                    warnings = emptyList(),
+                    confirms = emptyList(),
+                    canShow = true,
+                    onShow = {},
+                    onExplorer = {},
+                    backLabel = "",
+                    offline = null,
+                    onBack = {},
+                    onLock = {},
+                )
+            }
+        }
+        val spoken = compose.onNodeWithText(contract).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        assertTrue(spoken.getTtsAnnotations(0, spoken.length).isNotEmpty(), "The contract is read as written: $spoken")
     }
 
     private companion object {
