@@ -49,6 +49,8 @@ import app.lumio.network.NetworkMode
 import app.lumio.portfolio.ActivityPage
 import app.lumio.portfolio.PortfolioReads
 import app.lumio.receive.ReceiveAnswers
+import app.lumio.tokens.CustomTokenStore
+import app.lumio.tokens.TokenCatalog
 import app.lumio.tokens.TokenHolding
 import app.lumio.transactions.ActivityFilter
 import app.lumio.ui.asset.AssetPage
@@ -191,6 +193,10 @@ internal fun AssetRoute(
     var receiveOpen by remember { mutableStateOf(false) }
     var receiveOpening by remember { mutableIntStateOf(0) }
     val networkIcon = AssetRows.nativeIcon(asset.network, symbol, app.registry::network)
+    // A token on an EVM network that no token list holds cannot be sent: the send opens only for the tokens Lumio lists (#4270).
+    val sendListed = asset.contract == null || !asset.network.isEvm || remember(session, listVersion) { CustomTokenStore.read(session) }.let { custom ->
+        TokenCatalog.onChain(app.defaultTokens, custom, Networks.evmIdOf(asset.network.chain)).any { it.contract.equals(asset.contract, ignoreCase = true) }
+    }
     val coinAccounts = accounts.filter { canHold(it, asset) }.map { account ->
         val amount = holdings.firstOrNull { it.account == account }?.amount
         CoinAccount(
@@ -199,7 +205,7 @@ internal fun AssetRoute(
             address = account.address,
             trailing = amount?.let { Masking.amount(amountText(it, symbol), hidden = !display.showAssets) },
             trailingNote = pickerNote(account, amount),
-            onSend = coinSendRoute(account, asset, selection.mode)?.let { route -> { navController.navigate(route) } },
+            onSend = coinSendRoute(account, asset, selection.mode, sendListed)?.let { route -> { navController.navigate(route) } },
             onReceive = {
                 receive = receiveCoinStartOf(account, asset.network, symbol, name, coinIcon, networkIcon, held = total != null, wallets = view.wallets)
                 receiveOpening++
@@ -412,10 +418,12 @@ internal fun iconOf(asset: WatchedAsset, symbol: String, app: LumioApp, label: W
 
 /**
  * The Send of [asset] from [account]. An Ethereum account opens the send on the asset's network with its token chosen, and a native coin sends from its
- * own account. A token of another family has no send, so it is null and the page does not offer it: it never opens the native coin's send.
+ * own account. A token of another family has no send, so it is null and the page does not offer it: it never opens the native coin's send. A token
+ * that no list of its network holds ([tokenListed] false) has none either (#4270).
  */
-internal fun coinSendRoute(account: WalletAccount, asset: WatchedAsset, mode: NetworkMode): String? = when {
-    account.namespace == Networks.EIP155 && asset.network.isEvm -> LumioRoute.send(account.walletId, account.id, Networks.evmIdOf(asset.network.chain), asset.contract)
+internal fun coinSendRoute(account: WalletAccount, asset: WatchedAsset, mode: NetworkMode, tokenListed: Boolean): String? = when {
+    account.namespace == Networks.EIP155 && asset.network.isEvm ->
+        LumioRoute.send(account.walletId, account.id, Networks.evmIdOf(asset.network.chain), asset.contract).takeIf { tokenListed || asset.contract == null }
     asset.contract != null -> null
     else -> sendRoute(account, mode)
 }
