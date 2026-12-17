@@ -16,7 +16,6 @@
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
 #   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
 #   check-published-release.sh   a published release that is not immutable or holds other files is deleted; one it cannot check is kept (#3827)
-#   close-refresh-pr.sh          the refresh pull request is closed and the comment posted once (#1396, #1443)
 #   check-touches-lensly.py      a pull request that changes code shipped in Lensly without the label touches-lensly fails; an unreadable diff or label list fails; a push is not checked
 #   scope.py                     a change selects only the guards, Lean files, modules and test classes it touches, and everything for the gate itself, a diff that fails or an empty list
 #   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
@@ -1351,58 +1350,6 @@ expect_pass "run_selected calls require_unit_tests" selected_calls_guard "$root/
 expect_fail "run_selected without the require_unit_tests call" selected_calls_guard "$work/run-step-no-selected-guard.sh"
 expect_pass "run_unit calls require_unit_tests" unit_calls_guard "$root/scripts/ci/run-step.sh"
 expect_fail "run_unit without the require_unit_tests call" unit_calls_guard "$work/run-step-no-guard.sh"
-
-# --- close-refresh-pr.sh: a stub gh whose first close fails (and records the comment first, as the old gh pr close --comment did).
-# Whether the first gh pr comment fails before posting ("drop") or after it ("lost"), the pull request ends closed with one comment.
-bin=$work/bin
-mkdir -p "$bin"
-cat >"$bin/gh" <<'STUB'
-#!/usr/bin/env bash
-# State lives in $GH_STUB_DIR: state, comments (one per line), close-calls, comment-calls, comment-mode (ok, drop or lost).
-d=$GH_STUB_DIR
-bump() { local n=$(($(cat "$d/$1") + 1)); echo "$n" >"$d/$1"; echo "$n"; }
-record() { while [ $# -gt 0 ]; do [ "$1" = "$FLAG" ] && echo "$2" >>"$d/comments"; shift; done; }
-case "$1 $2" in
-    "pr view")
-        case "$*" in
-            *"--json state"*) cat "$d/state" ;;
-            *"--json comments"*) cat "$d/comments" ;;
-        esac ;;
-    "pr close")
-        n=$(bump close-calls)
-        FLAG=--comment record "$@"
-        [ "$n" -gt 1 ] || exit 1
-        echo CLOSED >"$d/state" ;;
-    "pr comment")
-        n=$(bump comment-calls)
-        mode=$(cat "$d/comment-mode")
-        [ "$mode $n" = "drop 1" ] && exit 1
-        FLAG=--body record "$@"
-        [ "$mode $n" = "lost 1" ] && exit 1
-        exit 0 ;;
-esac
-STUB
-chmod +x "$bin/gh"
-export GH_STUB_DIR=$work/stub GH_REPO=owner/repo RUN_URL=https://github.com/owner/repo/actions/runs/1
-close_pr() { PATH=$bin:$PATH "$root/scripts/ci/close-refresh-pr.sh" 7 >/dev/null 2>&1; }
-comment_count() { wc -l <"$GH_STUB_DIR/comments" | tr -d ' '; }
-for mode in ok drop lost; do
-    rm -rf "$GH_STUB_DIR"
-    mkdir -p "$GH_STUB_DIR"
-    echo OPEN >"$GH_STUB_DIR/state"
-    : >"$GH_STUB_DIR/comments"
-    echo 0 >"$GH_STUB_DIR/close-calls"
-    echo 0 >"$GH_STUB_DIR/comment-calls"
-    echo "$mode" >"$GH_STUB_DIR/comment-mode"
-    for attempt in 1 2 3 4; do
-        close_pr && break
-    done
-    [ "$(cat "$GH_STUB_DIR/state")" = CLOSED ] || fail "close-refresh-pr.sh left the pull request open ($mode)"
-    [ "$(comment_count)" = 1 ] || fail "close-refresh-pr.sh posted $(comment_count) comments, not 1 (comment $mode)"
-    close_pr || fail "close-refresh-pr.sh failed on a closed pull request ($mode)"
-    [ "$(comment_count)" = 1 ] || fail "close-refresh-pr.sh commented again on a pull request it had already closed ($mode)"
-done
-RUN_URL= expect_fail "an empty RUN_URL" env PATH="$bin:$PATH" "$root/scripts/ci/close-refresh-pr.sh" 7
 
 # --- check-touches-lensly.py: a pull request that changes code shipped in Lensly needs the label touches-lensly; a failed diff or label read fails it.
 touches=$root/scripts/ci/check-touches-lensly.py
