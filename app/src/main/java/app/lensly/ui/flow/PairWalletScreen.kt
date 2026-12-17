@@ -109,6 +109,8 @@ import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.PasswordStep
 import app.lensly.ui.wallet.WalletEyebrow
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 private const val DEFAULT_PAIR_NAME = "Lensly"
@@ -284,10 +286,12 @@ internal fun PairWizard(
                 }
             }
         } catch (e: UnreadableSecret) {
+            currentCoroutineContext().ensureActive() // a code step that was left does not navigate (#4236 class)
             onUnreadable()
             null
         } catch (e: UnreadableWallet) {
             // A record such as an account profile that cannot be read is not paired with a default in its place (#3187).
+            currentCoroutineContext().ensureActive()
             onUnreadable()
             null
         }
