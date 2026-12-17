@@ -226,6 +226,7 @@ private sealed interface SendStep {
 }
 
 private const val SCAN_READ = "Signature read. Check the transaction, then send it."
+private const val COIN_NOT_OFFERED = "This token cannot be sent from here."
 private const val PREPARE_FAILED = "The send could not be prepared. Try again."
 private const val REQUEST_FAILED = "The sign request could not be made. Try again."
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
@@ -313,7 +314,9 @@ internal fun SendRoute(
     val selectedChain = ready.chains.firstOrNull { it.chainId == boundChainId }
     // The coins the chain offers: the native coin, and the tokens held here. The send moves the chosen one, native by default.
     val assets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
-    val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) } ?: assets.firstOrNull()
+    // A replacement of a token send never moves another coin: with its token not held here, no coin is chosen and no send is prepared.
+    val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) }
+        ?: assets.firstOrNull()?.takeIf { replaceSendId == null || contract == null }
     val fromName = fromNameOf(ready)
     // The account's broadcast attempts, read again with each prepared send, for the fee sheet's list of nonces in use (#2988).
     val attempts by produceState(emptyList<SendAttempt>(), fee.suggested) {
@@ -360,7 +363,7 @@ internal fun SendRoute(
     val editing = step is SendStep.Amount || (step is SendStep.ReplaceEdit && replaceBase != null)
 
     // The amount is read again after the owner pauses typing. A send that cannot be prepared says why under the amount.
-    LaunchedEffect(editing, recipient, amount, contract) {
+    LaunchedEffect(editing, recipient, amount, contract, asset == null) {
         if (!editing) return@LaunchedEffect
         val selected = asset ?: return@LaunchedEffect
         fee.clear()
@@ -718,7 +721,7 @@ internal fun SendRoute(
             if (base == null || send == null || chain == null) {
                 SendReadingPage(
                     title = EvmReplace.TITLE,
-                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError,
+                    notice = if (replace?.isFailure == true) PENDING_UNREADABLE else amountError ?: COIN_NOT_OFFERED.takeIf { base != null && asset == null },
                     backLabel = backLabel,
                     onBack = { navController.popBackStack() },
                     onLock = onLock,
@@ -755,7 +758,7 @@ internal fun SendRoute(
         }
         is SendStep.Review -> if (replaceBase != null && selectedChain != null) {
             val notes = remember(now.send.to, ready.accounts, ready.wallet.addressBook) { notesFor(now.send.to, ready.accounts, ready.wallet.addressBook) }
-            val view = replaceViewOf(replaceBase, now.send, selectedChain, fee.fast, review = true, ready, fromName)
+            val view = replaceViewOf(replaceBase, now.send, selectedChain, fee.fast, review = true, ready, fromName, app.defaultTokens)
             var feeTickedFor by remember { mutableStateOf<PreparedSend?>(null) }
             val feeRow = evmFeeConfirm(now.send, feeTickedFor) { ticked -> feeTickedFor = if (ticked) now.send else null }
             var bookTicked by remember(now.send) { mutableStateOf(false) }
@@ -920,10 +923,19 @@ internal const val FIRST_TIME = "First time sending here. Compare every group wi
  * The page of the replacement [send] of [base] on [chain] (#2764 T3), its recipient named as Pending Send names it, and the attempts already sent as
  * Pending Send lists them (none when they do not hold what that list shows).
  */
-private fun replaceViewOf(base: ReplaceBase, send: PreparedSend, chain: EvmChain, fast: Boolean, review: Boolean, ready: SendContext, fromName: String): ReplaceView {
+private fun replaceViewOf(
+    base: ReplaceBase,
+    send: PreparedSend,
+    chain: EvmChain,
+    fast: Boolean,
+    review: Boolean,
+    ready: SendContext,
+    fromName: String,
+    bundled: List<Token> = emptyList(),
+): ReplaceView {
     val (name, line) = recipientOf(notesFor(send.to, ready.accounts, ready.wallet.addressBook))
     val rows = runCatching { EvmPendingSend.viewOf(base.attempts, chain, fromName, null, null, null, System.currentTimeMillis()).attempts }.getOrDefault(emptyList())
-    return EvmReplace.viewOf(base, send, chain, fast, review, name, line, rows)
+    return EvmReplace.viewOf(base, send, chain, fast, review, name, line, rows, bundled)
 }
 
 /** What opens an attempt's transaction ID on [chain]'s explorer, or null when the chain has none on file. */
@@ -1164,12 +1176,7 @@ internal fun reviewRows(
     bundled: List<Token> = emptyList(),
 ): List<SummaryRow> = buildList {
     add(SummaryRow("Amount", amountText(send)))
-    val token = send.token
-    if (token != null && !TokenCatalog.isBundled(bundled, token)) {
-        add(SummaryRow("Token", TokenCatalog.customTokenValue(token.symbol)))
-        add(SummaryRow("Contract", groupAddress(token.contract), mono = true))
-        add(SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"))
-    }
+    addAll(customTokenRows(send, bundled))
     add(SummaryRow("Max Fee", EvmFormat.amount(send.maxFeeWei, send.chain.decimals, send.chain.symbol)))
     if (send.token == null) add(SummaryRow("Total at Most", EvmFormat.amount(send.maxCostWei, send.chain.decimals, send.chain.symbol)))
     add(SummaryRow("Nonce", send.nonce.toString()))
@@ -1177,6 +1184,16 @@ internal fun reviewRows(
     add(from)
     val calldata = Numeric.hexStringToByteArray(send.tx.data)
     if (showsCalldataHash(calldata)) add(SummaryRow(CALLDATA_HASH_LABEL, calldataHash(calldata), mono = true))
+}
+
+/** The rows that name a token of [send] that is not one of the [bundled] ones: its symbol, contract and base units. */
+internal fun customTokenRows(send: PreparedSend, bundled: List<Token>): List<SummaryRow> {
+    val token = send.token?.takeUnless { TokenCatalog.isBundled(bundled, it) } ?: return emptyList()
+    return listOf(
+        SummaryRow("Token", TokenCatalog.customTokenValue(token.symbol)),
+        SummaryRow("Contract", groupAddress(token.contract), mono = true),
+        SummaryRow("Base Units", "${send.valueWei} (${token.decimals} decimals, as the network reports)"),
+    )
 }
 
 /**

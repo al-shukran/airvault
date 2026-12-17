@@ -1,5 +1,8 @@
 package app.lumio.transactions
 
+import app.lumio.customTokenRows
+import app.lumio.tokens.Token
+import app.lumio.ui.send.SummaryRow
 import app.lumio.data.tx.AttemptKind
 import app.lumio.groupedAmount
 import app.lensly.ui.components.groupAddress
@@ -55,6 +58,8 @@ data class ReplaceView(
     val slotLabel: String = EvmReplace.SAME_NONCE,
     /** The base units the review shows under the amount, for an Algorand asset Lumio's verified list does not hold (#3780); null for no row. */
     val baseUnits: String? = null,
+    /** The rows of the review that name the token: an Algorand Asset ID, or a custom EVM token's contract, as the first send's review has them. */
+    val tokenRows: List<SummaryRow> = emptyList(),
 )
 
 /** The words and the rules of Replace Send of an EVM send (#2764 T3; frames redit-eth, rreview-eth). */
@@ -110,6 +115,7 @@ object EvmReplace {
         recipientName: String?,
         recipientLine: String?,
         attemptRows: List<PendingAttemptRow>,
+        bundled: List<Token> = emptyList(),
     ): ReplaceView {
         val number = base.place + 1
         val symbol = send.token?.symbol ?: chain.symbol
@@ -153,6 +159,7 @@ object EvmReplace {
             },
             noteAddress = if (review && alone) base.recipient else null,
             attempts = attemptRows,
+            tokenRows = if (review) customTokenRows(send, bundled) else emptyList(),
         )
     }
 }

@@ -1,5 +1,6 @@
 package app.lumio.btc
 
+import app.lumio.ui.kit.spokenMintName
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -76,6 +77,8 @@ class BtcReviewCoinsTest {
 
         assertEquals("Native SegWit, m/84'/1'/0'", row.value)
         assertEquals(groupAddress(account.receiveAddress(0)), row.detail)
+        assertEquals("Native SegWit, m/84'/1'/0', " + spokenMintName(groupAddress(account.receiveAddress(0)))!!.text, row.spoken!!.text)
+        assertTrue(!row.spoken!!.text.endsWith(groupAddress(account.receiveAddress(0))))
     }
 
     @Test

@@ -1,5 +1,6 @@
 package app.lumio.transactions
 
+import app.lumio.ui.send.SummaryRow
 import app.lensly.ui.components.groupAddress
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -88,6 +89,7 @@ object AlgorandReplace {
             attempts = attemptRows,
             slotLabel = SAME_LEASE,
             baseUnits = if (review) plan.baseUnits else null,
+            tokenRows = listOfNotNull(plan.assetId?.takeIf { review }?.let { SummaryRow("Asset ID", it) }),
         )
     }
 

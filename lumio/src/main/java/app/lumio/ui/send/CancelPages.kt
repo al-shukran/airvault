@@ -33,6 +33,7 @@ import app.lensly.ui.components.pressOutset
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
+import app.lumio.ui.kit.spokenMint
 import app.lumio.ui.kit.ClearAirEyebrow
 import app.lumio.ui.kit.ClearAirGlyph
 import app.lumio.ui.kit.ClearAirIcon
@@ -673,7 +674,7 @@ internal fun CancelFact(label: String, value: String, detail: String?, last: Boo
         ) {
             Text(text = label, style = ClearAirType.body, color = palette.ink2)
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
-                Text(text = value, style = if (mono) ClearAirType.rowValue else ClearAirType.rowTitle, color = palette.ink, textAlign = TextAlign.End)
+                Text(text = value, style = if (mono) ClearAirType.rowValue else ClearAirType.rowTitle, color = palette.ink, textAlign = TextAlign.End, modifier = Modifier.spokenMint(value))
                 detail?.let {
                     Text(text = it, style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
                 }
