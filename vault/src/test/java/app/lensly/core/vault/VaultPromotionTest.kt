@@ -1416,10 +1416,11 @@ class VaultPromotionTest {
         val walletDir = layout.walletDir(first.createWallet())
         first.close()
         val tmp = { dir: File, name: String -> File(dir, name).apply { writeBytes(ByteArray(40) { 7 }) } }
+        val pending = tmp(layout.photos, "pending.bin.k1.tmp")
         val gone = listOf(
             tmp(walletDir, "0.bin.k1.tmp"), tmp(walletDir, "${WalletFolder.KEY_FILE_NAME}.k1.tmp"),
             tmp(layout.reviewPool, "abc.bin.k1.tmp"), tmp(layout.vaultRecords, "abc.bin.k1.tmp"),
-            tmp(layout.photos, "0.bin.k1.tmp"), tmp(layout.photos, "1.bin.k1.tmp"),
+            tmp(layout.photos, "0.bin.k1.tmp"), tmp(layout.photos, "1.bin.k1.tmp"), pending,
         )
         val stays = listOf(tmp(walletDir, "other.k1.tmp"), tmp(layout.photos, "other.k1.tmp"))
         val real = listOf(walletDir, layout.reviewPool, layout.vaultRecords, layout.photos).flatMap { it.listFiles().orEmpty().filter { f -> f.isFile && !f.name.endsWith(".tmp") } }
@@ -1428,6 +1429,24 @@ class VaultPromotionTest {
         assertTrue(gone.none { it.exists() }, "a store temp survived: " + gone.filter { it.exists() }.map { it.path })
         assertTrue(stays.all { it.exists() }, "a file outside the known names was removed")
         assertTrue(real.all { it.exists() }, "a real file was removed")
+    }
+
+    /** #4304, #4305: a write that is half way in an open session keeps its temp: the sweep of a second unlock (a password check) waits for it. */
+    @Test
+    fun theStoreSweepWaitsForAnAtomicWriteThatIsHalfWay() {
+        create(P1)
+        val first = unlocked(P1)
+        val walletDir = layout.walletDir(first.createWallet())
+        val live = File(walletDir, "0.bin.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) }
+        val swept = CountDownLatch(1)
+        whileNoAtomicWrite {
+            Thread { vault.sweepStoreTempsLocked(first); swept.countDown() }.start()
+            assertFalse(swept.await(1, TimeUnit.SECONDS), "the sweep did not wait for the write that is half way")
+            assertTrue(live.exists(), "the sweep shredded the temp of a write that is half way")
+        }
+        assertTrue(swept.await(30, TimeUnit.SECONDS))
+        assertFalse(live.exists(), "the temp survived once the write was over")
+        first.close()
     }
 
     /** #4296: the biometric unlock path shreds root temps too. */

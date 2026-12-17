@@ -47,9 +47,17 @@ fun commitTemp(temp: File, target: File) {
     }
 }
 
-/** [writeTemp] followed by [commitTemp]. Used by :vault. */
+private val ATOMIC_WRITE_LOCK = Any()
+
+/**
+ * Runs [block] while no [writeAtomically] is half way in this process. The sweeps of temp files that a kill left take it around each listing and
+ * shred, so a session's live write never loses its temp (#4304, #4305). It is the innermost lock: nothing else is taken inside it.
+ */
+fun <T> whileNoAtomicWrite(block: () -> T): T = synchronized(ATOMIC_WRITE_LOCK) { block() }
+
+/** [writeTemp] followed by [commitTemp], with no sweep of temp files running between them. Used by :vault. */
 fun writeAtomically(target: File, bytes: ByteArray) {
-    commitTemp(writeTemp(target, bytes), target)
+    whileNoAtomicWrite { commitTemp(writeTemp(target, bytes), target) }
 }
 
 /**

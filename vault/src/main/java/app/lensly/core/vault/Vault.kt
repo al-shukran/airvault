@@ -2136,16 +2136,19 @@ class Vault constructor(
      * under the vault lock, before the session is handed out, so no write of this vault is half way. Only `.tmp` files go. A failure is left
      * to the next unlock. The temps of the photo key files go with [repairPhotoFolders] (#4304, #4305, #4306).
      */
-    private fun sweepStoreTempsLocked(session: VaultSession) {
+    internal fun sweepStoreTempsLocked(session: VaultSession) {
         val layoutNames = WalletFolder.NAMES.map { WalletFolder.fileNameOf(it) } + WalletFolder.KEY_FILE_NAME
         fun File.temps(match: (String) -> Boolean = { true }) = listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && match(it.name) }
-        val strays = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.flatMap { dir -> dir.temps { n -> layoutNames.any { n.startsWith("$it.") } } } +
-            layout.reviewPool.temps()
         try {
-            strays.forEachThenRethrow(::shredPhotoFile)
+            // Listed and shredded while no atomic write is half way: an open session (a password check opens a second one) may be writing.
+            whileNoAtomicWrite {
+                val strays = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.flatMap { dir -> dir.temps { n -> layoutNames.any { n.startsWith("$it.") } } } +
+                    layout.reviewPool.temps()
+                strays.forEachThenRethrow(::shredPhotoFile)
+            }
         } finally {
             try {
-                VaultRecordNames.underFolderLock { layout.vaultRecords.temps().forEachThenRethrow(::shredPhotoFile) }
+                VaultRecordNames.underFolderLock { whileNoAtomicWrite { layout.vaultRecords.temps().forEachThenRethrow(::shredPhotoFile) } }
             } finally {
                 session.sweepPadTemps(::shredPhotoFile)
             }
@@ -2926,14 +2929,22 @@ internal var tempLeftByKillForTesting = false
  * it must not show that a Duress Password was set or keep a deleted photo readable. Runs on the sealer, so no save is half way.
  */
 internal fun repairPhotoFolders(layout: VaultLayout) {
-    // The photo key files' temps (`0.bin.<random>.tmp`, `1.bin.<random>.tmp`) sit beside the two folders (#4306).
-    val keyTemps = layout.photos.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && (0..1).any { side -> it.name.startsWith(layout.photoKeyFile(side).name + ".") } }
-    keyTemps.forEachThenRethrow(::shredPhotoFile)
     val folders = (0..1).map { layout.photoDir(it).listFiles().orEmpty().filter { file -> file.isFile } }
     try {
-        folders.withIndex().forEachThenRethrow { (side, files) ->
-            val others = folders[1 - side].map { it.name }.toSet()
-            files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+        // The temps of the photo key files and of the pending key (`0.bin.<random>.tmp`, `1.bin.<random>.tmp`, `pending.bin.<random>.tmp`) sit beside the two
+        // folders (#4306). Listed and shredded while no atomic write is half way; a failure here still lets the folders be repaired.
+        val keyNames = (0..1).map { layout.photoKeyFile(it).name } + layout.pendingKeyFile.name
+        try {
+            whileNoAtomicWrite {
+                layout.photos.listFiles().orEmpty()
+                    .filter { it.isFile && it.name.endsWith(".tmp") && keyNames.any { n -> it.name.startsWith("$n.") } }
+                    .forEachThenRethrow(::shredPhotoFile)
+            }
+        } finally {
+            folders.withIndex().forEachThenRethrow { (side, files) ->
+                val others = folders[1 - side].map { it.name }.toSet()
+                files.filter { it.name.endsWith(".tmp") || it.name !in others }.forEachThenRethrow(::shredPhotoFile)
+            }
         }
     } finally {
         // A kill between a write and the clearing of its folder's time leaves that time, so it is cleared here too.
