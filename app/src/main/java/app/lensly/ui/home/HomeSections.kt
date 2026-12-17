@@ -60,6 +60,8 @@ internal const val READINESS_NETWORKS_TAG = "readiness-networks"
 internal const val READINESS_TOKENS_TAG = "readiness-tokens"
 internal const val READINESS_CATALOG_TAG = "readiness-catalog"
 internal const val READINESS_LOCKOUT_TAG = "readiness-lockout"
+internal const val READINESS_WARNING_TAG = "readiness-warning"
+internal const val READINESS_READY_DOT_TAG = "readiness-ready-dot"
 
 /** How many records Recent activity shows: the newest ones. */
 internal const val HOME_ACTIVITY_LIMIT = 3
@@ -310,9 +312,9 @@ private fun ReadinessRow(label: String, value: String, ready: Boolean, tag: Stri
     val trailing: @Composable RowScope.() -> Unit = {
         Text(text = value, style = HomeType.body, color = palette.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
         if (ready) {
-            Box(modifier = Modifier.size(STATUS_DOT).clip(CircleShape).background(palette.gain))
+            Box(modifier = Modifier.testTag(READINESS_READY_DOT_TAG).size(STATUS_DOT).clip(CircleShape).background(palette.gain))
         } else {
-            Icon(imageVector = LenslyIcons.ClearWarning, contentDescription = null, tint = palette.sparkText, modifier = Modifier.size(16.dp))
+            Icon(imageVector = LenslyIcons.ClearWarning, contentDescription = null, tint = palette.sparkText, modifier = Modifier.testTag(READINESS_WARNING_TAG).size(16.dp))
         }
         RowChevron()
     }

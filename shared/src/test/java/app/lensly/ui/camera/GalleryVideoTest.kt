@@ -53,5 +53,7 @@ class GalleryVideoTest {
             compose.onAllNodesWithText("0:07").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("0:07").assertIsDisplayed()
+        // The spoken label carries the same length.
+        compose.onNodeWithContentDescription("Video 1 of 1, 0:07 long, taken", substring = true).assertIsDisplayed()
     }
 }
