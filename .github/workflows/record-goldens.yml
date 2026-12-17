@@ -1,8 +1,8 @@
 name: record-goldens
 
 # Re-records the Roborazzi goldens on the Linux runner, the image they must come from. A macOS render differs from it on
-# anti-aliased edges. The nightly `screenshots` job records them on each push to master and proposes changes in the
-# goldens-refresh pull request, so this manual run is for an immediate artifact. Run it with `gh workflow run record-goldens`,
+# anti-aliased edges. The nightly `screenshots` job records them on each push to master and pushes changes to the
+# goldens-refresh branch, so this manual run is for an immediate artifact. Run it with `gh workflow run record-goldens`,
 # download the `goldens-linux` artifact, review the PNG diff, and commit it (docs/testing/guideline.md 1.5).
 
 on:
