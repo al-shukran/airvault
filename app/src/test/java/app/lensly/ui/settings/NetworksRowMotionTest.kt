@@ -1,6 +1,7 @@
 package app.lensly.ui.settings
 
 import android.provider.Settings
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -29,8 +30,13 @@ private const val ROW_NEAR_BOTTOM = 7
 @Config(qualifiers = SCREENSHOT_QUALIFIERS)
 class NetworksRowMotionTest {
 
+    /** On a device the window's recomposer carries the system animator scale to every animation; the test rule must be given it. */
+    private val durationScale = object : MotionDurationScale {
+        override var scaleFactor = 1f
+    }
+
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createComposeRule(durationScale)
 
     private val first = NetworkEntry(chainId = 1L, name = "Alpha Chain", nativeSymbol = "ETH", feeModel = FeeModel.L1, explorerName = null, testnet = false, featured = false, kind = NetworkKind.LAYER_1, parentChainId = null)
     private val manyNetworks = (1..14).map {
@@ -112,6 +118,7 @@ class NetworksRowMotionTest {
     }
 
     private fun setAnimatorScale(scale: Float) {
+        durationScale.scaleFactor = scale
         Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
     }
 }
