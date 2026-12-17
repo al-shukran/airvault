@@ -291,7 +291,7 @@ internal fun SendRoute(
     var recipient by rememberSaveable { mutableStateOf("") }
     var amount by rememberSaveable { mutableStateOf("") }
     // The contract of the token the send moves, or null for the native coin of the chain. The send opens on [initialContract].
-    var contract by remember { mutableStateOf(initialContract) }
+    var contract by rememberSaveable { mutableStateOf(initialContract) }
     var notice by remember { mutableStateOf<String?>(null) }
     var recipientScanStatus by remember { mutableStateOf(RECIPIENT_SCAN_HINT) }
     var scan by remember { mutableStateOf(SignatureScan()) }
@@ -314,9 +314,8 @@ internal fun SendRoute(
     val selectedChain = ready.chains.firstOrNull { it.chainId == boundChainId }
     // The coins the chain offers: the native coin, and the tokens held here. The send moves the chosen one, native by default.
     val assets = selectedChain?.let { chain -> SendAssets.onChain(chain, ready.held) }.orEmpty()
-    // A replacement of a token send never moves another coin: with its token not held here, no coin is chosen and no send is prepared.
-    val asset = assets.firstOrNull { contract != null && it.token?.contract.equals(contract, ignoreCase = true) }
-        ?: assets.firstOrNull()?.takeIf { replaceSendId == null || contract == null }
+    // A send of a token never moves another coin: with its token not held here, no coin is chosen, the send goes no further and none is prepared.
+    val asset = if (contract == null) assets.firstOrNull() else assets.firstOrNull { it.token?.contract.equals(contract, ignoreCase = true) }
     val fromName = fromNameOf(ready)
     // The account's broadcast attempts, read again with each prepared send, for the fee sheet's list of nonces in use (#2988).
     val attempts by produceState(emptyList<SendAttempt>(), fee.suggested) {
@@ -614,8 +613,8 @@ internal fun SendRoute(
                     notice = null
                 },
                 error = if (invalid && chain != null) "This isn't a ${chain.name} address" else null,
-                hint = bitcoinHint(recipient),
-                canContinue = chain != null && recipient.isNotBlank() && recipientError(recipient) == null,
+                hint = if (replaceSendId == null && chain != null && asset == null) COIN_NOT_OFFERED else bitcoinHint(recipient),
+                canContinue = chain != null && (replaceSendId != null || asset != null) && recipient.isNotBlank() && recipientError(recipient) == null,
                 accounts = ready.accounts.filterKeys { it.startsWith("0x") && it != addressKeyOf(ready.from) }.map { (address, account) ->
                     SendChoice(title = accountName(account), detail = ownAccountDetail(account), address = address)
                 },
