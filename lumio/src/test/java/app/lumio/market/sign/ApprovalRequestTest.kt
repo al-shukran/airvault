@@ -12,7 +12,9 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.UrScanner
 import app.lumio.CborRobolectricRunner
+import app.lumio.evm.ContractReads
 import app.lumio.evm.EvmChain
+import app.lumio.evm.RpcFailure
 import app.lumio.market.provider.ProviderFailure
 import app.lumio.market.provider.SiteAnswer
 import app.lumio.market.provider.SiteOrigin
@@ -229,6 +231,50 @@ class ApprovalRequestTest {
         assertNull(read(transaction(Erc20.approve(spender, BigInteger.ZERO))), "approve(spender, 0)")
         assertNull(read(transaction(Erc20.approve(spender, BigInteger.ZERO)) { SiteRequest.SendTransaction(origin, 1L, from, it) }), "sent")
         assertNull(read(permitRequest("0")), "a permit of 0")
+    }
+
+    /** #4224: a permit of 0 is tested before its token is read, so a token read that fails never reaches the site. */
+    @Test
+    fun aPermitOfZeroMakesNoReadAndADaiPermitKeepsItsTokenRead() {
+        var calls = 0
+        val failing = object : ContractReads {
+            override suspend fun call(chain: EvmChain, to: String, data: String): String {
+                calls++
+                throw RpcFailure(RpcFailure.Reason.UNREACHABLE, "down")
+            }
+        }
+        val failingReader = ApprovalReader(failing, registry, { _, _, _, _ -> error("no transaction") }, { null })
+        fun readFailing(request: SiteRequest.Signing) = runBlocking { failingReader.read(request, signer) }
+        assertNull(readFailing(permitRequest("0")), "an EIP-2612 permit of 0")
+        assertNull(readFailing(permit2Request("0")), "a Permit2 PermitSingle of 0")
+        assertEquals(0, calls, "reads made for a permit of 0")
+        assertFailsWith<RpcFailure> { readFailing(daiPermitRequest()) }
+        assertTrue(calls > 0, "the DAI-style permit reads its token")
+    }
+
+    private fun typedRequest(document: String) =
+        SiteRequest.TypedData(origin, 1L, from, JsonArray(listOf(JsonPrimitive(from), JsonPrimitive(document))))
+
+    private fun members(vararg pairs: String) =
+        pairs.joinToString(",", "[", "]") { """{"name":"${it.substringBefore(':')}","type":"${it.substringAfter(':')}"}""" }
+
+    private fun permit2Request(amount: String): SiteRequest.TypedData {
+        val domainType = members("name:string", "chainId:uint256", "verifyingContract:address")
+        return typedRequest(
+            """{"types":{"EIP712Domain":$domainType,"PermitSingle":${members("details:PermitDetails", "spender:address", "sigDeadline:uint256")},""" +
+                """"PermitDetails":${members("token:address", "amount:uint160", "expiration:uint48", "nonce:uint48")}},"primaryType":"PermitSingle",""" +
+                """"domain":{"name":"Permit2","chainId":1,"verifyingContract":"0x000000000022D473030F116dDEE9F6B43aC78BA3"},""" +
+                """"message":{"details":{"token":"$usdc","amount":"$amount","expiration":1797260520,"nonce":0},"spender":"$spender","sigDeadline":1797260520}}""",
+        )
+    }
+
+    private fun daiPermitRequest(): SiteRequest.TypedData {
+        val domainType = members("name:string", "version:string", "chainId:uint256", "verifyingContract:address")
+        return typedRequest(
+            """{"types":{"EIP712Domain":$domainType,"Permit":${members("holder:address", "spender:address", "nonce:uint256", "expiry:uint256", "allowed:bool")}},""" +
+                """"primaryType":"Permit","domain":{"name":"Dai","version":"1","chainId":1,"verifyingContract":"$usdc"},""" +
+                """"message":{"holder":"$from","spender":"$spender","nonce":0,"expiry":1797260520,"allowed":true}}""",
+        )
     }
 
     @Test

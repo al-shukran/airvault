@@ -15,4 +15,10 @@ class AccountTitleOfTest {
         val account = ReceiveAccount(name = "PulsarNova", label = null, group = null, address = "0x0", index = 5)
         assertEquals("PulsarNova #5", accountTitleOf(account))
     }
+
+    @Test
+    fun anAccountAtIndexZeroGivesItsNameAndZero() {
+        val account = ReceiveAccount(name = "PulsarNova", label = null, group = null, address = "0x0", index = 0)
+        assertEquals("PulsarNova #0", accountTitleOf(account))
+    }
 }

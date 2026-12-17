@@ -205,14 +205,16 @@ fun TransactionDetailScreen(
             }
             Spacer(Modifier.height(ClearAirSpacing.lg))
             Details(detail = detail)
-            // A send that was never confirmed has no hash on chain and nothing on the explorer.
+            // A send that was never confirmed has no hash on chain and nothing on the explorer. A chain with no explorer on file has none either.
             if (!ActivityText.isNotSent(tx)) {
                 Spacer(Modifier.height(ClearAirSpacing.md))
-                ClearAirTextAction(
-                    text = "View on Explorer",
-                    onClick = { if (detail.explorerUrl != null) askExplorer = true },
-                    modifier = Modifier.padding(start = ClearAirSpacing.gutter),
-                )
+                if (detail.explorerUrl != null) {
+                    ClearAirTextAction(
+                        text = "View on Explorer",
+                        onClick = { askExplorer = true },
+                        modifier = Modifier.padding(start = ClearAirSpacing.gutter),
+                    )
+                }
             }
             if (detail.flags.isNotEmpty()) {
                 Spacer(Modifier.height(ClearAirSpacing.lg))

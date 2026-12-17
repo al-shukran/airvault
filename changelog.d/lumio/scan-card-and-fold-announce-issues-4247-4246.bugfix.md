@@ -1,0 +1,1 @@
+At a large font, the Camera Denied note on a site reply scan takes the compact card's size, so the title and the words under it stay in view. With a screen reader, the folded accounts named when the list opens are not spoken again when a refresh changes which accounts are folded.

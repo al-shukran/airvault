@@ -61,6 +61,8 @@ import app.lumio.ui.kit.ClearAirRadio
 import app.lumio.ui.kit.ClearAirSheet
 import app.lumio.ui.kit.ClearAirTextAction
 import app.lumio.ui.kit.decorativeMark
+import app.lumio.ui.kit.breakableHost
+import app.lumio.ui.kit.saysWhole
 import java.math.BigInteger
 import java.time.ZoneId
 
@@ -304,7 +306,7 @@ private fun SheetHead(title: String, line: String, host: String, mark: (@Composa
         Spacer(Modifier.width(12.dp))
         Column {
             Text(text = title, style = ClearAirType.titleL, color = palette.ink, modifier = Modifier.semantics { heading() })
-            Text(text = line, style = ClearAirType.caption, color = palette.ink2)
+            Text(text = line.breakableHost(), style = ClearAirType.caption, color = palette.ink2, modifier = Modifier.saysWhole(line))
         }
     }
 }

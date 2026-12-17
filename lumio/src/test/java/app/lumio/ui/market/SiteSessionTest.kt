@@ -36,6 +36,7 @@ import app.lumio.market.provider.SiteWallet
 import app.lumio.market.sign.SiteBroadcast
 import app.lumio.send.SubmitState
 import app.lumio.ui.home.AssetIconSpec
+import app.lumio.ui.kit.breakableHost
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -195,7 +196,7 @@ class SiteSessionTest {
         await { shows("Network Not in Lumio") }
         assertEquals(true, shows("asked to use a network with chain ID 31337, which Lumio does not have."))
 
-        compose.onNodeWithText("Back to app.aave.com").performClick()
+        compose.onNodeWithText("Back to app.aave.com".breakableHost()).performClick()
 
         await { !shows("Network Not in Lumio") && sent.any { "4001" in it } }
         assertNull(stored()?.chainId)
