@@ -212,7 +212,7 @@ class ExploreMarketScreenTest {
         openVault(wallet = true)
         showCategoryRoute()
 
-        compose.onNodeWithText("app.morpho.org · Positions not read").fetchSemanticsNode()
+        assertRowNotRead("app.morpho.org · Positions not read")
         // Aave has a reader and a wallet to read, so its row is never marked as not read once its read has published. Until then its row has
         // no state yet, so the assertion waits for the line that the offline read shows: its figures could not be read.
         compose.waitUntil(timeoutMillis = 10_000) {
@@ -228,7 +228,15 @@ class ExploreMarketScreenTest {
         openVault()
         showCategoryRoute()
 
-        compose.onNodeWithText("app.aave.com · Positions not read").fetchSemanticsNode()
+        assertRowNotRead("app.aave.com · Positions not read")
+    }
+
+    /** A row takes its "Positions not read" line when the board publishes its state, so the check waits for the line before it looks. */
+    private fun assertRowNotRead(row: String) {
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(row, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode()
     }
 
     private fun showCategoryRoute() {
