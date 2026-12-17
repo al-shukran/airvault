@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.math.BigInteger
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The approval sheet and its amount choice: the default, the warnings, when "Done" is off, and what the buttons do. */
 @RunWith(RobolectricTestRunner::class)
@@ -194,6 +195,26 @@ class ApprovalSheetTest {
     @Test
     @Config(qualifiers = "w360dp-h740dp-xhdpi")
     fun theSpenderIsOnTheFirstScreenForAPermitWithALowerAmount() = spenderAndAmountAreOnTheFirstScreen(ApprovalFixture.draft(hundred, permit = true))
+
+    /** #4235: the rows run Spender, Amount, Use By, the signing note, Account, and the note keeps 10 dp above Account. */
+    @Test
+    @Config(qualifiers = "w360dp-h740dp-xhdpi")
+    fun theRowsOfAPermitRunSpenderAmountUseByNoteAccount() {
+        val draft = ApprovalFixture.draft(max, permit = true)
+        open(draft)
+        fun bounds(m: androidx.compose.ui.test.SemanticsNodeInteraction) = m.fetchSemanticsNode().boundsInRoot
+        val spender = bounds(compose.onNodeWithText(AddressGroups.group(canonicalAddress(draft.approval.spender))))
+        val amount = bounds(compose.onNodeWithText("Amount"))
+        val useBy = bounds(compose.onNodeWithText("Use By"))
+        val note = bounds(compose.onNodeWithText("Signing sends no transaction.", substring = true))
+        val account = bounds(compose.onNodeWithText("Account"))
+        assertTrue(spender.bottom <= amount.top, "Spender above Amount")
+        assertTrue(amount.bottom <= useBy.top, "Amount above Use By")
+        assertTrue(useBy.bottom <= note.top, "Use By above the note")
+        assertTrue(note.bottom <= account.top, "the note above Account")
+        val tenDp = 10f * compose.density.density
+        assertTrue(account.top - note.bottom >= tenDp, "the note keeps 10 dp above Account")
+    }
 
     @Test
     fun theWarningsOfTheFeeTheNonceAndLenslysReviewAreOnTheSheet() {
