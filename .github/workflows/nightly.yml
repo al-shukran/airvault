@@ -7,7 +7,7 @@ name: nightly
 # `build` (dependencies, lint, the Lumio APK, the androidTest compile; on the schedule also the unit tests) and
 # `screenshots` run side by side. `fuzz` and `emulator` need `build`, so a master that does not lint or compile stops there. On a
 # master push only `build` and `screenshots` run. `screenshots` re-records the Roborazzi goldens on the Linux runner (the image they
-# must come from), and a changed golden goes to the goldens-refresh pull request for review rather than failing the run. `full` (the
+# must come from), and a changed golden goes to the goldens-refresh branch for review (the compare link is in the run summary) rather than failing the run. `full` (the
 # R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks), `kani` (every Kani proof) and
 # `reproducible` (two release builds compared byte for byte) are schedule-only. A scheduled run on an unchanged master runs `full`
 # only (`changes`).
@@ -25,7 +25,7 @@ on:
     paths-ignore: ['**.md', 'docs/**', 'changelog.d/**', 'signatures/**', 'islands/lean/**', 'islands/kani-*.txt']
   workflow_dispatch:
 
-# Least privilege at the top. `screenshots` writes the goldens-refresh branch and its pull request, and `report` writes issues.
+# Least privilege at the top. `screenshots` writes the goldens-refresh branch, and `report` writes issues.
 permissions:
   contents: read
 
@@ -276,9 +276,9 @@ jobs:
           ./gradlew --no-configuration-cache --no-parallel --continue :app:dependencyCheckAnalyze :lumio:dependencyCheckAnalyze -PowaspAutoUpdate=false
 
   # Records the Roborazzi goldens on the Linux runner (record-goldens.yml does the same by hand). A pixel change does not fail
-  # the run: a changed golden goes to the goldens-refresh pull request, which a coordinator reviews and merges. A test that
-  # cannot run fails the job, and `report` opens its issue. The refresh pull request gets no ci run, because a workflow
-  # token creates it and GitHub does not start workflows from such events. It runs beside build, not after it, so it resolves
+  # the run: a changed golden goes to the goldens-refresh branch, and the run summary links its compare view. A test that
+  # cannot run fails the job, and `report` opens its issue. The job creates no pull request: Actions may not create one (#4168),
+  # so a person opens it. A branch push starts no other workflow. It runs beside build, not after it, so it resolves
   # the dependencies on a cache miss and restores master's build cache itself. Its token can write the repository, so it runs for
   # master only: a manual run on another branch skips it (#3827). check-workflow-guards.sh requires this for every job that can write
   # the repository in a workflow with workflow_dispatch. A branch that edits this file can drop the condition; release immutability
@@ -290,7 +290,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: write
-      pull-requests: write
     # Two runs must not force-push the same branch at once.
     concurrency:
       group: goldens-refresh
@@ -358,25 +357,20 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C goldens-refresh
           git add app/src/test/screenshots lumio/src/test/screenshots
-          pr=$(retry gh pr list --repo "$GH_REPO" --head goldens-refresh --state open --json number --jq '.[0].number // empty')
           if git diff --cached --quiet; then
             echo "The recorded goldens match the committed ones."
-            if [ -n "$pr" ]; then
-              # Closes without a comment, then comments once, so a retry never posts the comment twice (#1443).
-              retry scripts/ci/close-refresh-pr.sh "$pr"
-            fi
             echo "goldens_match=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git commit --signoff --message "Refresh screenshot goldens" --message "Recorded on the Linux runner by $RUN_URL."
           retry git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GH_REPO}.git" HEAD:refs/heads/goldens-refresh
-          if [ -z "$pr" ]; then
-            retry gh pr create --repo "$GH_REPO" --base master --head goldens-refresh --title "Refresh Screenshot Goldens" \
-              --label scope:common --label area:ci --label difficulty:easy \
-              --body "Nightly recorded these goldens on the Linux runner ($RUN_URL). Review the PNG diff, and merge only the changes the screen was meant to make. Goldens come from this runner only (docs/testing/guideline.md 1.5)."
-          fi
+          compare="$GITHUB_SERVER_URL/$GH_REPO/compare/master...goldens-refresh"
+          {
+            echo "### Screenshot goldens changed"
+            echo "Recorded on the Linux runner ($RUN_URL). Review the PNG diff at $compare, and merge only the changes the screen was meant to make. Goldens come from this runner only (docs/testing/guideline.md 1.5)."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      # Runs only when the goldens match, after the refresh PR is closed. A branch that is already gone (404, or 422 "Reference does not exist") counts as deleted.
+      # Runs only when the goldens match: a branch from an earlier changed night is then stale. A branch that is already gone (404, or 422 "Reference does not exist") counts as deleted.
       - name: Delete the goldens-refresh branch
         if: steps.propose.outputs.goldens_match == 'true'
         env:
