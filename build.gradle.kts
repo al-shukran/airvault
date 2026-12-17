@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.ksp) apply false
     // OWASP dependency-check (guideline 1.8). Declared here so every module resolves one version,
     // and applied in :app and :lumio, the two apps that ship dependencies.
-    id("org.owasp.dependencycheck") version "13.0.0" apply false
+    id("org.owasp.dependencycheck") version "13.1.0" apply false
 }
 
 buildscript {
