@@ -2714,7 +2714,8 @@ owasp=$root/scripts/ci/check-owasp-suppressions.sh
 expect_pass "the real OWASP suppression pins" "$owasp" "$root"
 owasp_tree=$work/owasp
 rm -rf "$owasp_tree"
-mkdir -p "$owasp_tree/app" "$owasp_tree/gradle"
+mkdir -p "$owasp_tree/app" "$owasp_tree/gradle" "$owasp_tree/lumio"
+cp "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml"
 cp "$root/gradle/libs.versions.toml" "$root/gradle/verification-metadata.xml" "$owasp_tree/gradle/"
 # The pin of the #4278 incident: CVE-2012-2055 pinned to zxing-cpp 3.1.1 while the catalog resolves 3.2.2.
 perl -pe 's/android\@3\\\.2\\\.2\$/android\@3\\.1\\.1\$/' "$root/app/owasp-suppressions.xml" >"$owasp_tree/app/owasp-suppressions.xml"
@@ -2726,8 +2727,7 @@ printf '<suppressions/>\n' >"$owasp_tree/app/owasp-suppressions.xml"
 expect_error_naming "a suppression file with no packageUrl" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
 
 # The Lumio pin of GHSA-p22c-cv6w-qc6x is checked too: a pin at an OkHttp version the catalog no longer resolves is rejected.
-mkdir -p "$owasp_tree/lumio"
-cp "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml"
+cp "$root/app/owasp-suppressions.xml" "$owasp_tree/app/owasp-suppressions.xml"
 expect_pass "the real Lumio suppression pin" "$owasp" "$root"
 perl -pe 's/okhttp\@5\\\.5\\\.1\$/okhttp\@5\\.4\\.0\$/' "$root/lumio/owasp-suppressions.xml" >"$owasp_tree/lumio/owasp-suppressions.xml"
 cmp -s "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml" && fail "the stale Lumio pin fixture changed nothing"
