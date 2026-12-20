@@ -137,8 +137,8 @@ dependencyCheck {
     getFailBuildOnCVSS().set(7.0f)
     // Scan what ships: Lumio's runtime classpath.
     getScanConfigurations().set(listOf("releaseRuntimeClasspath"))
-    // The same reviewed suppressions as :app (app/owasp-suppressions.xml).
-    getSuppressionFiles().set(listOf(rootProject.file("app/owasp-suppressions.xml").absolutePath))
+    // The same reviewed suppressions as :app (app/owasp-suppressions.xml), and Lumio's own (lumio/owasp-suppressions.xml).
+    getSuppressionFiles().set(listOf(rootProject.file("app/owasp-suppressions.xml").absolutePath, file("owasp-suppressions.xml").absolutePath))
     // The NVD key is read from the environment, never from the repo (see :app).
     getNvd().getApiKey().set(providers.environmentVariable("NVD_API_KEY").orElse(""))
     // An Android APK is a zip of dex files, not a .NET assembly (see :app).

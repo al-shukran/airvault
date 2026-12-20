@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<suppressions xmlns="https://jeremylong.github.io/DependencyCheck/dependency-suppression.1.3.xsd">
+  <!--
+    GHSA-p22c-cv6w-qc6x (CVE-2026-129482): OkHttp through 5.5.1 skips CertificatePinner pin checks for a hostname written
+    with a trailing dot. Lumio does not use CertificatePinner (no reference to it in the repository), so the check that the
+    advisory bypasses is not part of Lumio's TLS behaviour. No OkHttp release after 5.5.1 is published yet, so the library
+    cannot be upgraded. The upgrade to the first OkHttp release that the advisory does not cover is applied as soon as it
+    exists, and this suppression is removed then. The pin covers OkHttp 5.5.1 only: a later version is scanned again.
+  -->
+  <suppress>
+    <notes>GHSA-p22c-cv6w-qc6x: OkHttp CertificatePinner trailing-dot bypass. Lumio does not use CertificatePinner. Remove when OkHttp is upgraded to a release the advisory does not cover.</notes>
+    <packageUrl regex="true">^pkg:maven/com\.squareup\.okhttp3/okhttp@5\.5\.1$</packageUrl>
+    <cve>CVE-2026-129482</cve>
+  </suppress>
+</suppressions>

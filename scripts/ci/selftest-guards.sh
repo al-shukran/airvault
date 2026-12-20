@@ -2725,6 +2725,14 @@ expect_error_naming "a suppression file that cannot be parsed" app/owasp-suppres
 printf '<suppressions/>\n' >"$owasp_tree/app/owasp-suppressions.xml"
 expect_error_naming "a suppression file with no packageUrl" app/owasp-suppressions.xml "$owasp" "$owasp_tree"
 
+# The Lumio pin of GHSA-p22c-cv6w-qc6x is checked too: a pin at an OkHttp version the catalog no longer resolves is rejected.
+mkdir -p "$owasp_tree/lumio"
+cp "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml"
+expect_pass "the real Lumio suppression pin" "$owasp" "$root"
+perl -pe 's/okhttp\@5\\\.5\\\.1\$/okhttp\@5\\.4\\.0\$/' "$root/lumio/owasp-suppressions.xml" >"$owasp_tree/lumio/owasp-suppressions.xml"
+cmp -s "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml" && fail "the stale Lumio pin fixture changed nothing"
+expect_error_naming "a Lumio pin at an OkHttp version the catalog no longer resolves" lumio/owasp-suppressions.xml "$owasp" "$owasp_tree"
+
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
