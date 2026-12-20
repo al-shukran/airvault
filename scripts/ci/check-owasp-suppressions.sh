@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Every OWASP suppression pin in app/owasp-suppressions.xml must match a dependency that the build resolves (#4279, #4278). A pin that
+# Every OWASP suppression pin in app/owasp-suppressions.xml and lumio/owasp-suppressions.xml must match a dependency that the build resolves (#4279, #4278). A pin that
 # matches none leaves its CVE reported again, and the nightly full check fails for it. A coordinate that gradle/libs.versions.toml declares
 # resolves to the version the catalog declares. Any other coordinate resolves to the components of gradle/verification-metadata.xml. The
 # metadata keeps the versions that a bump replaced (the zxing-cpp 3.1.1 component stays after the move to 3.2.2), so it is not read for a
@@ -78,26 +78,29 @@ for (group, name), version in declared.items():
     resolved.add(f"pkg:maven/{group}/{name}@{version}")
 
 checked, unmatched = 0, []
-for element in read_xml("app/owasp-suppressions.xml").iter():
-    if not isinstance(element.tag, str) or local(element.tag) != "packageUrl":
-        continue
-    checked += 1
-    pattern = (element.text or "").strip()
-    if element.get("regex") == "true":
-        try:
-            compiled = re.compile(pattern)
-        except re.error as error:
-            fail(f"app/owasp-suppressions.xml packageUrl {pattern} is not a regex: {error}")
-        matched = any(compiled.fullmatch(purl) for purl in resolved)
-    else:
-        matched = pattern in resolved
-    if not matched:
-        unmatched.append(pattern)
+for rel in ("app/owasp-suppressions.xml", "lumio/owasp-suppressions.xml"):
+    file_checked = 0
+    for element in read_xml(rel).iter():
+        if not isinstance(element.tag, str) or local(element.tag) != "packageUrl":
+            continue
+        file_checked += 1
+        pattern = (element.text or "").strip()
+        if element.get("regex") == "true":
+            try:
+                compiled = re.compile(pattern)
+            except re.error as error:
+                fail(f"{rel} packageUrl {pattern} is not a regex: {error}")
+            matched = any(compiled.fullmatch(purl) for purl in resolved)
+        else:
+            matched = pattern in resolved
+        if not matched:
+            unmatched.append((rel, pattern))
+    if file_checked == 0:
+        fail(f"{rel} holds no packageUrl, so no pin can be checked")
+    checked += file_checked
 
-if checked == 0:
-    fail("app/owasp-suppressions.xml holds no packageUrl, so no pin can be checked")
-for pattern in unmatched:
-    print(f"check-owasp-suppressions: error: app/owasp-suppressions.xml packageUrl {pattern} matches no resolved dependency (gradle/libs.versions.toml or gradle/verification-metadata.xml), so its CVE is reported again", file=sys.stderr)
+for rel, pattern in unmatched:
+    print(f"check-owasp-suppressions: error: {rel} packageUrl {pattern} matches no resolved dependency (gradle/libs.versions.toml or gradle/verification-metadata.xml), so its CVE is reported again", file=sys.stderr)
 if unmatched:
     sys.exit(1)
 print(f"check-owasp-suppressions: {checked} packageUrl pin(s) match a resolved dependency")
