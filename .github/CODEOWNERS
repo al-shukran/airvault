@@ -1,4 +1,4 @@
-# Changes to the pull request gate and its guards need a code owner's review.
+# Changes to the pull request gate and its guards request a review from the code owners below. Branch protection does not require that review.
 /.github/ @heyaibi @rudolfnep
 /scripts/ci/ @heyaibi @rudolfnep
 /scripts/ci/sign-release.sh @heyaibi @rudolfnep
