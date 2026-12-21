@@ -50,7 +50,7 @@ dependencies. What a proof means here, and the specifications, are in
 | `src/cbor.rs` | The canonical CBOR check of the request payloads, `check`, the unit tests, and the Kani proofs in `#[cfg(kani)] mod proofs`. See [FS-659](../docs/formal-verification/fs-659-canonical-encodings.md). |
 | `src/jni.rs` | The JNI exports, one per island function: `btcFeeWarnings`, `acceptResponse`, `beforePassword`, `afterWrongTry`, `nextFailures`, `failureWaitMs`, `failureElapsedMs`, `failureRemainingMs` (each copies its `long[]` out, see `delay.rs`), `failureCapMs`, `failureDelayFor`, `keyScopeAllows` (it copies two arrays out and passes them on), `feeRateTenths`, `feeShareTenths`, `solanaBaseFee`, `solanaPriorityFee`, `solanaMaxFee`, `stepsCheck`, `coverageUncovered` (each copies its three `int[]` arguments out the same way), `approvalVerdict` (it copies its two `byte[]` digests out the same way), `cborCheck` (it copies its byte array out the same way), `registryManifestRule` and `registrySharedRule` (each copies its `long[]` in and writes its location into a `long[4]`), `routerSumsTo` (it copies its arrays out the same way), `continuesRun` and `isCanonicalUuid` (each copies its arrays out the same way), `runFits`, and `pairingNamesFit` (it copies its `int[]` out the same way). They marshal values and decide nothing. |
 | `src/lib.rs` | The crate root. |
-| `rust-toolchain.toml` | Pins rustc 1.98.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
+| `rust-toolchain.toml` | Pins rustc 1.100.1 and the two Android targets. rustup reads the pin from the working directory, so run cargo here. |
 
 ## Build
 
