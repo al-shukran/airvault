@@ -239,7 +239,7 @@ fun NavHostController.openHidden(route: String) {
 
 /**
  * The outcome of creating or unlocking the vault from a screen. [Cancelled] is a device check the owner did not pass; nothing
- * is opened or changed, and the owner can try again.
+ * is opened, an unlock try stays counted, and the owner can try again.
  */
 enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, DeviceLocked }
 
@@ -438,8 +438,12 @@ private fun UnlockRoute(
                 triesLeft = gate.triesBeforeErase()
                 waitMs = gate.vault.waitRemainingMs()
             }
-            // A cancelled check counted no try, and the field was cleared on submit, so nothing is read again.
-            GateOutcome.Cancelled -> Unit
+            // A device authentication the owner declined leaves the try counted, for every password, so the warning and the wait are
+            // read again. It is no refused password: nothing is announced. The field was cleared on submit.
+            GateOutcome.Cancelled -> {
+                triesLeft = gate.triesBeforeErase()
+                waitMs = gate.vault.waitRemainingMs()
+            }
             // The last allowed try erased the vault, so the owner leaves as after any wipe.
             GateOutcome.Erased -> leaveHidden(navController, gate)
             GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)

@@ -43,9 +43,20 @@ import kotlinx.coroutines.withContext
  * a session that opened is always closed. [password] is zeroed by the vault. A wrong try that is the
  * owner's last allowed one erases the vault, and [onErased] runs instead of a folder.
  *
+ * Before it looks at the password or at the vault, the gate runs [Vault.deviceCheck], which asks for a device authentication whenever
+ * the hardware step of an unlock would, and a little sooner. Every password that an unlock checks runs that step, so without this check
+ * a try on a vault would ask and a try with no vault would not. With it, a try asks the same before setup, with a vault, during a
+ * Failure Delay and after an erase, whatever the password. An authentication that passes it still covers the hardware step, and no
+ * second prompt follows, while the try reaches that step within the margin between the two windows and the check key can be used (see
+ * [Vault.deviceCheck]). A check the owner declines, or whose prompt fails, ends the try as a refused password does: the result is null,
+ * the password is zeroed, and nothing is stretched, read, counted or erased. On a device where the check key cannot be used, such as one
+ * with no screen lock, the gate goes on to the unlock without the check. A prompt that the unlock then shows is the unlock's own:
+ * declining it leaves the try counted, and on the last allowed try it erases the vault, whichever password was typed.
+ *
  * With no vault, [Vault.unlock] refuses at once. The gate then spends the stretches that a wrong try on a vault spends (one, or two for a
  * password not in NFC), each as [stretchPass] runs until a vault's stretch time has passed, so the time of a try does not tell whether a
- * vault exists (#3477). The password is not stretched, and nothing is read, counted, saved or erased.
+ * vault exists (#3477). It then calls the device check key once more ([Vault.spendDeviceCheckKeyUse]), as a wrong try on a vault runs one
+ * hardware-backed unwrap after its stretch. The password is not stretched, and nothing is read, counted, saved or erased.
  */
 suspend fun galleryStoreFor(
     vault: Vault,
@@ -56,6 +67,17 @@ suspend fun galleryStoreFor(
     release: (VaultSession) -> Unit = vault::closeAfterCleanup,
 ): PhotoStore? =
     withContext(NonCancellable) {
+        // First, and the same on every path: nothing of the password or the vault is looked at before it.
+        val passed = try {
+            vault.deviceCheck()
+        } catch (e: Exception) {
+            // A prompt that could not be shown is a declined one.
+            false
+        }
+        if (!passed) {
+            password.fill(NUL)
+            return@withContext null
+        }
         // Both are read before the unlock, which zeroes the password.
         val noVault = !vault.exists()
         val stretches = stretchesOfAWrongTry(password)
@@ -70,7 +92,10 @@ suspend fun galleryStoreFor(
                     }
                 }
                 UnlockResult.Rejected -> {
-                    if (noVault) withContext(Dispatchers.Default) { repeat(stretches) { spendStretchTime(stretchPass) } }
+                    if (noVault) {
+                        withContext(Dispatchers.Default) { repeat(stretches) { spendStretchTime(stretchPass) } }
+                        vault.spendDeviceCheckKeyUse()
+                    }
                     null
                 }
                 UnlockResult.Erased -> {

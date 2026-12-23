@@ -16,6 +16,16 @@ interface VaultKeys : KeystoreBackend {
     /** The hardware wrapping key. Throws [VaultException] if it has been removed. */
     fun hardwareKey(): SecretKey
 
+    /**
+     * Uses the device check key once, and makes it first when the Keystore holds none. The key protects nothing: it stands in for the
+     * hardware key where no vault may be looked at, with the hardware key's authenticators and a shorter window, so the Keystore refuses
+     * it for want of a device authentication whenever it would refuse the hardware key, and a little sooner (see
+     * [VaultKeystore.DEVICE_CHECK_AUTH_SECONDS]). That refusal is a [VaultAuthRequiredException], or the
+     * Keystore's own exception for it. Any other exception means the key cannot be made or used on this device. It is a vault key, so
+     * [deleteAll] removes it.
+     */
+    fun useDeviceCheckKey()
+
     /** Creates the slot key, the HMAC key that binds every slot's software key to this device, replacing any key under that name. */
     fun createSlotKey()
 
@@ -88,6 +98,8 @@ class AndroidKeystoreBackend(
     override fun createHardwareKey(): SecretKey = VaultKeystore.createHardwareKey(userAuth = hardwareKeyUserAuth)
 
     override fun hardwareKey(): SecretKey = VaultKeystore.hardwareKey()
+
+    override fun useDeviceCheckKey() = VaultKeystore.useDeviceCheckKey(userAuth = hardwareKeyUserAuth)
 
     override fun createSlotKey() = VaultKeystore.createSlotKey()
 
