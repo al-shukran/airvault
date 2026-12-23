@@ -17,7 +17,7 @@ usage: scripts/ci/run-step.sh <step>
 steps:
   resolve        the one online step: ./gradlew resolveAll, retried only on network errors
   static         no Gradle: guards, then selftest
-  guards         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller, chain-dependency, FS-claims and design-index guards, the OWASP suppression pin guard, the vendored brotli checksums; CI_GUARDS names the ones to run
+  guards         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller, chain-dependency, FS-claims and design-index guards, the OWASP suppression pin guard, the v1 Compose test rule guard, the vendored brotli checksums; CI_GUARDS names the ones to run
   selftest       no Gradle: the guard self-test (scripts/ci/selftest-guards.sh)
   manifest       merged manifests: no INTERNET or ACCESS_NETWORK_STATE in :app, Lumio's allow-list, OkHttp off :app's release classpath
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
@@ -109,7 +109,8 @@ selected_words() {
 
 # The static guards, by the names scripts/ci/scope.py selects them with (its GUARDS table names the files each one reads).
 GUARD_NAMES=(bash-n test-network mnemonics cleartext-sources java-sources release-log-identifiers address-short vault-entry-callers
-    unlock-stretch key-access-callers chains-dependencies fs-claims refusal-echo brotli workflow-guards design-index owasp-suppressions)
+    unlock-stretch key-access-callers chains-dependencies fs-claims refusal-echo brotli workflow-guards design-index owasp-suppressions
+    compose-test-rule)
 
 run_guard() {
     case "$1" in
@@ -124,7 +125,8 @@ run_guard() {
         # The vendored brotli tree matches the checksums recorded for upstream v1.2.1, with no unlisted file (app/src/main/cpp/brotli/UPSTREAM.sha256, #2094).
         brotli) "$ROOT/scripts/ci/check-brotli.sh" "$ROOT" ;;
         test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
-            unlock-stretch | key-access-callers | chains-dependencies | fs-claims | refusal-echo | workflow-guards | owasp-suppressions)
+            unlock-stretch | key-access-callers | chains-dependencies | fs-claims | refusal-echo | workflow-guards | owasp-suppressions | \
+            compose-test-rule)
             "scripts/ci/check-$1.sh"
             ;;
         design-index) python3 -I scripts/ci/check-design-index.py ;;
