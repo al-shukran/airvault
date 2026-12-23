@@ -1,0 +1,1 @@
+Cancelling the phone's screen lock prompt after typing the password in Settings no longer closes Lumio as if it could not open. The page stays open, says that the screen lock was not confirmed and that the try counts, and changes nothing.

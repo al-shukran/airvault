@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.config.AutoLock
@@ -93,7 +94,8 @@ fun AutoLockSheet(visible: Boolean, current: AutoLock, onClose: () -> Unit, onPi
  * The App Password step of an Auto-Lock change: one masked field, typed on Lumio's own keyboard as at the gate, never on the system keyboard
  * (#3658), cleared on each try, and the change once the password is accepted. Done on the keyboard runs the check as Change does. Once the next
  * wrong password can erase the vault, the tries left show under the field in the gate's words (#3657): [triesLeft] reads them when the dialog
- * opens and after each check. A check that erased the vault leaves through [onErased], never with the wrong-password error.
+ * opens and after each check. A check that erased the vault leaves through [onErased], never with the wrong-password error. A cancelled device
+ * check keeps the dialog open with its own words under the field.
  */
 @Composable
 internal fun AutoLockPasswordDialog(
@@ -128,6 +130,7 @@ internal fun AutoLockPasswordDialog(
             when (check) {
                 PasswordCheck.Accepted -> onAccepted()
                 PasswordCheck.Rejected -> error = WRONG_CURRENT_PASSWORD
+                PasswordCheck.Cancelled -> error = DEVICE_CHECK_NOTICE
                 PasswordCheck.Erased -> onErased()
                 PasswordCheck.Unavailable -> onClose()
             }

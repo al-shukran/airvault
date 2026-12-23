@@ -23,8 +23,11 @@ enum class EntryGestureOutcome {
  * Where a change of the Hidden Entry Gesture is: the App Password, then the practice of the new gesture, then the outcome.
  */
 sealed interface EntryGestureStep {
-    /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : EntryGestureStep
+    /**
+     * The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown, and a cancelled device check
+     * with [cancelled] set.
+     */
+    data class Password(val busy: Boolean, val refused: Boolean = false, val cancelled: Boolean = false) : EntryGestureStep
 
     /**
      * The password was right. The owner performs the new gesture on the practice surface. [busy] while it is saved.
@@ -69,6 +72,7 @@ class EntryGestureChangeFlow(
                 current.value = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> EntryGestureStep.Practice(busy = false)
                     PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false, refused = true)
+                    PasswordCheck.Cancelled -> EntryGestureStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> EntryGestureStep.Ended(EntryGestureOutcome.ERASED)
                     PasswordCheck.Unavailable -> EntryGestureStep.Ended(EntryGestureOutcome.UNAVAILABLE)
                 }

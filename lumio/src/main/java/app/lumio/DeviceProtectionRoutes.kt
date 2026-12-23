@@ -95,6 +95,7 @@ private fun DeviceProtectionEnableScreen(
         PasswordStep(
             busy = current.busy,
             refused = current.refused,
+            cancelled = current.cancelled,
             length = length,
             onKey = { c ->
                 if (awaitingPassword && password.append(c)) length = password.length

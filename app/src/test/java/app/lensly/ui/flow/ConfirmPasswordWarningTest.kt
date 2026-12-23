@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +47,19 @@ class ConfirmPasswordWarningTest {
 
         compose.onNodeWithText("2 tries left before this vault is erased", useUnmergedTree = true).assertDoesNotExist()
         compose.onNodeWithText("Checking", useUnmergedTree = true).assertExists()
+    }
+
+    /** The notice of a cancelled device check never hides how many tries are left (#4324). */
+    @Test
+    fun aCancelledDeviceCheckShowsItsNoticeWithTheTriesLeft() {
+        compose.setContent {
+            CoverTheme {
+                ConfirmPasswordScreen(length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, warning = eraseWarning(1), cancelled = true)
+            }
+        }
+
+        compose.onNodeWithText("Screen lock not confirmed. This try counts.", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText("1 try left before this vault is erased", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

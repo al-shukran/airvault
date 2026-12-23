@@ -35,7 +35,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
-import app.lensly.ui.gate.GateStatusLine
+import app.lensly.ui.gate.CheckNotices
 import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirSpacing
@@ -47,7 +47,8 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 /**
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
  * Gesture and the settings changes. [title], [prompt] and [stepCount] say which action it belongs to. [warning] is the line shown near
- * the erase (see eraseWarning in the gate), and it is hidden while a check runs.
+ * the erase (see eraseWarning in the gate), and it is hidden while a check runs. [cancelled] says that the device check of the last try was
+ * cancelled or failed, and shows the notice for it above [warning].
  *
  * Under LenslyClearTheme the step line sits above its bars, "Password" is the question of the screen in the title role (the smaller title
  * from 150% text), and the prompt is the small secondary text, as the approved 2026-12-11 frames draw them.
@@ -67,6 +68,7 @@ fun PasswordStep(
     step: Int = 1,
     warning: String? = null,
     refused: Boolean = false,
+    cancelled: Boolean = false,
 ) {
     // The keyboard is up when the step opens. A tap outside the field or the system Back hides it, and a tap on the field brings it back.
     var focused by rememberSaveable { mutableStateOf(true) }
@@ -134,8 +136,8 @@ fun PasswordStep(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                } else if (warning != null) {
-                    GateStatusLine(text = warning)
+                } else {
+                    CheckNotices(cancelled = cancelled, warning = warning)
                 }
             }
 

@@ -56,6 +56,18 @@ class BiometricEnableFlowTest {
     }
 
     @Test
+    fun aCancelledDeviceCheckAsksAgainWithoutRunningThePrompt() = runBlocking {
+        val ports = FakePorts(PasswordCheck.Cancelled)
+        val flow = BiometricEnableFlow(ports)
+
+        flow.submitPassword("right".toCharArray())
+
+        // Not an acceptance and not a damaged vault: the password is asked again, with the notice of the cancelled check (#4324).
+        assertEquals(BiometricEnableStep.Password(busy = false, cancelled = true), flow.state.value)
+        assertEquals(0, ports.prompts)
+    }
+
+    @Test
     fun aVaultThatCannotBeCheckedEndsUnavailableWithoutRunningThePrompt() = runBlocking {
         val ports = FakePorts(PasswordCheck.Unavailable)
         val flow = BiometricEnableFlow(ports)

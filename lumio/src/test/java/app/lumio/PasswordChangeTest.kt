@@ -16,6 +16,7 @@ import app.lumio.ui.firstrun.NewPasswordProblem
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
@@ -34,7 +35,8 @@ class PasswordChangeTest {
 
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
-    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
+    private val keys = MemoryKeystore()
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KDF) }
     private val gate by lazy { testVaultGate(vault) }
 
     @Test
@@ -43,6 +45,21 @@ class PasswordChangeTest {
 
         assertEquals(PasswordChange.WrongCurrent, changeLumioPassword(gate, WRONG, NEW, NEW))
 
+        gate.lock()
+        unlocked(unlockAfterDelay(OLD)).close()
+    }
+
+    /** The owner cancels the phone's own check of the right current password: nothing changes, the vault stays open and the try counts (#4324). */
+    @Test
+    fun aCancelledDeviceCheckChangesNothing() = runBlocking {
+        create()
+        keys.hardwareAuthRequired = true
+
+        assertEquals(PasswordChange.Cancelled, changeLumioPassword(gate, OLD, NEW, NEW))
+
+        assertNotNull(gate.openSession(), "The vault stays open.")
+        assertEquals(1, vault.failureCountForTesting(), "The try is counted.")
+        keys.hardwareAuthRequired = false
         gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }

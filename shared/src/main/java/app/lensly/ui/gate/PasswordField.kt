@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -174,6 +175,18 @@ fun GateStatusLine(
                 color = tone,
             )
         }
+    }
+}
+
+/**
+ * The lines under the password field of an App Password check that is not running: [DEVICE_CHECK_NOTICE] when the last device check was
+ * [cancelled], and [warning], the tries left before the erase. Both show together, so the notice never hides the warning.
+ */
+@Composable
+fun CheckNotices(cancelled: Boolean, warning: String?) {
+    Column {
+        if (cancelled) GateStatusLine(text = DEVICE_CHECK_NOTICE)
+        if (warning != null) GateStatusLine(text = warning)
     }
 }
 

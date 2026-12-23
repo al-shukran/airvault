@@ -38,6 +38,9 @@ sealed interface ChangeOutcome {
     /** The current password was wrong, or a Failure Delay is running. */
     data object Rejected : ChangeOutcome
 
+    /** The device check of the current password was cancelled or failed. The vault stays open, and the try stays counted. */
+    data object Cancelled : ChangeOutcome
+
     /** The new password is in place, and the old one no longer opens the vault. */
     data object Changed : ChangeOutcome
 
@@ -147,6 +150,7 @@ fun ChangePasswordFlow(
                 busy = work.busy,
                 changed = work.changed,
                 eraseWarning = triesLeft?.let { eraseWarning?.invoke(it) },
+                cancelled = work.cancelled,
             ),
             onKey = { c ->
                 if (!work.busy && !work.changed && buffer.append(c)) {
@@ -224,6 +228,10 @@ internal class ChangePasswordWork : ViewModel() {
     var changed by mutableStateOf(false)
         private set
 
+    /** The device check of the last try of the current password was cancelled or failed. False again once the next try starts. */
+    var cancelled by mutableStateOf(false)
+        private set
+
     /** An outcome that leaves the flow: [ChangeOutcome.Locked], [ChangeOutcome.Erased] or Unavailable. The screen routes it. */
     var exit by mutableStateOf<ChangeOutcome?>(null)
         private set
@@ -240,6 +248,7 @@ internal class ChangePasswordWork : ViewModel() {
     /** Checks [current], which [verifyCurrent] zeroes. */
     fun verify(gate: VaultGate, current: CharArray) {
         busy = true
+        cancelled = false
         viewModelScope.launch {
             when (val outcome = verifyCurrent(gate, current)) {
                 ChangeOutcome.Verified -> {
@@ -248,6 +257,10 @@ internal class ChangePasswordWork : ViewModel() {
                 }
                 // A wrong password, or a running delay, is silent, as it is at the gate.
                 ChangeOutcome.Rejected -> busy = false
+                ChangeOutcome.Cancelled -> {
+                    cancelled = true
+                    busy = false
+                }
                 else -> exit = outcome
             }
         }
@@ -291,6 +304,7 @@ private suspend fun verifyCurrent(gate: VaultGate, password: CharArray): ChangeO
     when (checkAppPassword(gate, password)) {
         PasswordCheck.Accepted -> ChangeOutcome.Verified
         PasswordCheck.Rejected -> ChangeOutcome.Rejected
+        PasswordCheck.Cancelled -> ChangeOutcome.Cancelled
         PasswordCheck.Unavailable -> ChangeOutcome.Unavailable
         PasswordCheck.Erased -> ChangeOutcome.Erased
     }
