@@ -55,7 +55,7 @@ internal fun ComposeContentTestRule.shownRequest(): UR {
     throw AssertionError("The QR code was not read in $MOST_FRAMES frames: ${outcomes.joinToString(", ")}.")
 }
 
-private fun read(bitmap: Bitmap): String {
+internal fun read(bitmap: Bitmap): String {
     val pixels = IntArray(bitmap.width * bitmap.height)
     bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
     val source = RGBLuminanceSource(bitmap.width, bitmap.height, pixels)
