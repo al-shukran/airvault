@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.FailureCapResult
+import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.eraseWarning
@@ -47,7 +48,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
             FailureCapOutcome.Saved -> navController.popBackStack()
             FailureCapOutcome.Erased -> leaveHidden(navController, gate)
             FailureCapOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
-            FailureCapOutcome.Rejected, null -> Unit
+            FailureCapOutcome.Rejected, FailureCapOutcome.Cancelled, null -> Unit
         }
     }
     if (exit == null) rememberOpenSession(navController, gate) ?: return
@@ -144,10 +145,11 @@ internal class FailureCapWork : ViewModel() {
 
     /** Saves [password]'s [step] choice. The vault zeroes [password]. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: FailureCapStep.Password) {
-        this.step = step.copy(busy = true, refused = false)
+        this.step = step.copy(busy = true, refused = false, cancelled = false)
         viewModelScope.launch {
             when (val outcome = saveFailureLimits(gate, password, step.choice.capMs, step.eraseAfter)) {
-                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false, refused = true)
+                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false, refused = true, cancelled = false)
+                FailureCapOutcome.Cancelled -> this@FailureCapWork.step = step.copy(busy = false, refused = false, cancelled = true)
                 else -> exit = outcome
             }
         }
@@ -161,6 +163,9 @@ internal enum class FailureCapOutcome {
 
     /** The App Password was wrong, or a Failure Delay is running. Nothing was saved. */
     Rejected,
+
+    /** The device check was cancelled or failed. Nothing was saved, the vault stays open, and the try stays counted. */
+    Cancelled,
 
     /** The wrong try was the last one allowed, so the vault was erased. */
     Erased,
@@ -181,6 +186,8 @@ internal suspend fun saveFailureLimits(gate: VaultGate, password: CharArray, cap
                 FailureCapResult.Rejected -> FailureCapOutcome.Rejected
                 FailureCapResult.Erased -> FailureCapOutcome.Erased
             }
+        } catch (e: VaultAuthRequiredException) {
+            FailureCapOutcome.Cancelled
         } catch (e: VaultException) {
             FailureCapOutcome.Unavailable
         }

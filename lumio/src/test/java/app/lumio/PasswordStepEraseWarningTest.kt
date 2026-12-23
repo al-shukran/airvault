@@ -25,6 +25,7 @@ import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.components.typeOnKeyboard
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
@@ -33,6 +34,7 @@ import app.lumio.ui.kit.lumioComposable
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.robolectric.RuntimeEnvironment
@@ -58,8 +60,9 @@ class PasswordStepEraseWarningTest {
     val tmp = TemporaryFolder()
 
     private val clock = FakeClock()
+    private val keys = MemoryKeystore()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
-    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
     private val gate by lazy { testVaultGate(vault) }
     private lateinit var nav: NavHostController
 
@@ -114,6 +117,37 @@ class PasswordStepEraseWarningTest {
         noWrongTryYet()
         show(LumioRoute.entryGestureChange(EntryGesture.PINCH_TRIPLE_TAP))
         assertTheWarningFollowsAWrongTry()
+    }
+
+    @Test
+    fun deviceProtectionStaysAfterACancelledDeviceCheck() {
+        noWrongTryYet()
+        show(LumioRoute.DEVICE_PROTECTION_ENABLE)
+        assertStaysAfterACancelledDeviceCheck()
+    }
+
+    @Test
+    fun theEntryGestureChangeStaysAfterACancelledDeviceCheck() {
+        noWrongTryYet()
+        show(LumioRoute.entryGestureChange(EntryGesture.PINCH_TRIPLE_TAP))
+        assertStaysAfterACancelledDeviceCheck()
+    }
+
+    /**
+     * The right password with the phone's own check cancelled (the vault's authorize answers false): the step stays, says so beside the tries left,
+     * and the vault stays open (#4324).
+     */
+    private fun assertStaysAfterACancelledDeviceCheck() {
+        awaitUntil { compose.onAllNodes(hasContentDescription("Done")).fetchSemanticsNodes().isNotEmpty() }
+        val route = nav.currentDestination?.route
+        keys.hardwareAuthRequired = true
+        compose.typeOnKeyboard(APP)
+        compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        awaitUntil { showing(DEVICE_CHECK_NOTICE) && showing(TWO_TRIES) }
+        assertTrue(showing(DEVICE_CHECK_NOTICE), "the step says that the device check did not pass")
+        assertTrue(showing(TWO_TRIES), "the notice does not hide the tries left")
+        assertEquals(route, nav.currentDestination?.route, "the step does not leave")
+        assertNotNull(gate.openSession(), "the vault stays open")
     }
 
     /** The step opens with no wrong try made, so it shows no warning; then a wrong password is typed on its keyboard and sent with Done. */

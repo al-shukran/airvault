@@ -25,8 +25,11 @@ enum class BiometricEnableOutcome {
 
 /** Where turning Biometric Unlock on is: the App Password, then the biometric prompt, then the outcome. */
 sealed interface BiometricEnableStep {
-    /** The App Password is asked. [busy] while the check and the biometric prompt run. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : BiometricEnableStep
+    /**
+     * The App Password is asked. [busy] while the check and the biometric prompt run. A wrong password returns here with nothing shown, and a
+     * cancelled device check with [cancelled] set.
+     */
+    data class Password(val busy: Boolean, val refused: Boolean = false, val cancelled: Boolean = false) : BiometricEnableStep
 
     /** Turning on has ended, and [outcome] says how. */
     data class Ended(val outcome: BiometricEnableOutcome) : BiometricEnableStep
@@ -63,6 +66,7 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
                         if (ports.enable()) BiometricEnableOutcome.ON else BiometricEnableOutcome.OFF,
                     )
                     PasswordCheck.Rejected -> BiometricEnableStep.Password(busy = false, refused = true)
+                    PasswordCheck.Cancelled -> BiometricEnableStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> BiometricEnableStep.Ended(BiometricEnableOutcome.ERASED)
                     PasswordCheck.Unavailable -> BiometricEnableStep.Ended(BiometricEnableOutcome.UNAVAILABLE)
                 }

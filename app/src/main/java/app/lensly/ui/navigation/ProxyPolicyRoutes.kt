@@ -47,7 +47,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
             PolicyOutcome.Saved -> navController.popBackStack()
             PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
             PolicyOutcome.Erased -> leaveHidden(navController, gate)
-            PolicyOutcome.Rejected, null -> Unit
+            PolicyOutcome.Rejected, PolicyOutcome.Cancelled, null -> Unit
         }
     }
     if (exit == null) rememberOpenSession(navController, gate) ?: return
@@ -136,10 +136,11 @@ internal class ProxyPolicyWork : ViewModel() {
 
     /** Saves [step]'s policy behind [password], which the vault zeroes. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: ProxyPolicyStep.Password) {
-        this.step = step.copy(busy = true, refused = false)
+        this.step = step.copy(busy = true, refused = false, cancelled = false)
         viewModelScope.launch {
             when (val outcome = savePolicy(gate, password, step.policy)) {
-                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = true)
+                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = true, cancelled = false)
+                PolicyOutcome.Cancelled -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = false, cancelled = true)
                 else -> exit = outcome
             }
         }
@@ -153,6 +154,9 @@ internal enum class PolicyOutcome {
 
     /** The App Password was wrong, or a Failure Delay is running. Nothing was saved. */
     Rejected,
+
+    /** The device check was cancelled or failed. Nothing was saved, the vault stays open, and the try stays counted. */
+    Cancelled,
 
     /** The vault cannot be read or written. Nothing was saved. */
     Unavailable,
@@ -169,6 +173,7 @@ internal suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: Pr
     withContext(NonCancellable) {
         when (checkAppPassword(gate, password)) {
             PasswordCheck.Rejected -> PolicyOutcome.Rejected
+            PasswordCheck.Cancelled -> PolicyOutcome.Cancelled
             PasswordCheck.Erased -> PolicyOutcome.Erased
             PasswordCheck.Unavailable -> PolicyOutcome.Unavailable
             PasswordCheck.Accepted -> {

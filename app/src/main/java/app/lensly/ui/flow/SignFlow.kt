@@ -43,9 +43,16 @@ sealed interface SignStep {
 
     /**
      * The hold-to-sign of an approved request of a chain app ran. [approval] is the owner's approval of [ready], which the signature needs. The
-     * App Password is checked before anything is signed. [busy] while that check runs.
+     * App Password is checked before anything is signed. [busy] while that check runs. [cancelled] when its device check was cancelled or failed:
+     * nothing is signed, and the password is asked again.
      */
-    data class AppConfirming(val ready: AppPrepared.Ready, val approval: Approval, val busy: Boolean, val refused: Boolean = false) : SignStep
+    data class AppConfirming(
+        val ready: AppPrepared.Ready,
+        val approval: Approval,
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+    ) : SignStep
 
     /** The signature, as the frames to show the online wallet. */
     data class Signature(val parts: List<String>) : SignStep
@@ -289,10 +296,11 @@ class SignFlow(
     private suspend fun confirmApp(waiting: SignStep.AppConfirming, password: CharArray) {
         if (waiting.busy) return
         val started = epoch
-        current.value = waiting.copy(busy = true, refused = false)
+        current.value = waiting.copy(busy = true, refused = false, cancelled = false)
         val next = when (ports.checkPassword(password)) {
             PasswordCheck.Accepted -> signApp(waiting, started)
             PasswordCheck.Rejected -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false, refused = true)
+            PasswordCheck.Cancelled -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false, cancelled = true)
             PasswordCheck.Erased -> SignStep.Erased
             PasswordCheck.Unavailable ->
                 appRefusal(started, waiting.ready.walletId, waiting.ready.request, VAULT_UNCHECKED, waiting.ready)

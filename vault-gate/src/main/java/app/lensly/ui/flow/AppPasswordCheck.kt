@@ -2,6 +2,7 @@ package app.lensly.ui.flow
 
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,7 +16,8 @@ import kotlinx.coroutines.withContext
  * instead of the result, so a cancelled step never applies its change. [password] is zeroed by the vault.
  *
  * The Duress Password is a wrong password here: the check never promotes the Decoy Vault, which only an unlock does. A wrong password that is
- * the last try the Failure Limits allow erases the vault, closes the open session and gives [PasswordCheck.Erased].
+ * the last try the Failure Limits allow erases the vault, closes the open session and gives [PasswordCheck.Erased]. A device check that the
+ * owner cancels, or that fails, gives [PasswordCheck.Cancelled] for every password, except on that last try, which erases as before.
  */
 suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordCheck =
     withContext(NonCancellable) {
@@ -32,6 +34,8 @@ suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordChec
                     PasswordCheck.Erased
                 }
             }
+        } catch (e: VaultAuthRequiredException) {
+            PasswordCheck.Cancelled
         } catch (e: VaultException) {
             PasswordCheck.Unavailable
         }
@@ -44,6 +48,9 @@ sealed interface ShredCheck {
 
     /** As [PasswordCheck.Erased]: the check itself erased the vault, so no erase of the target follows. */
     data object Erased : ShredCheck
+
+    /** As [PasswordCheck.Cancelled]. */
+    data object Cancelled : ShredCheck
 
     /** As [PasswordCheck.Unavailable]. */
     data object Unavailable : ShredCheck
@@ -60,6 +67,7 @@ class PasswordAccepted private constructor() : ShredCheck {
             PasswordCheck.Accepted -> PasswordAccepted()
             PasswordCheck.Rejected -> ShredCheck.Rejected
             PasswordCheck.Erased -> ShredCheck.Erased
+            PasswordCheck.Cancelled -> ShredCheck.Cancelled
             PasswordCheck.Unavailable -> ShredCheck.Unavailable
         }
     }

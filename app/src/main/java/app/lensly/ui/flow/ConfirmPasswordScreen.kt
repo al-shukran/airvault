@@ -43,8 +43,8 @@ import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
+import app.lensly.ui.gate.CheckNotices
 import app.lensly.ui.gate.GateBody
-import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.theme.ClearAirSpacing
@@ -61,7 +61,8 @@ private val STATUS_SLOT_HEIGHT = 18.dp
 /**
  * The App Password check before a signature. It is the unlock screen with a CONFIRM title and a line that says why the
  * password is asked. Like the unlock screen, it never shows an error: a wrong password only clears the field. Near the
- * erase, [warning] says how many tries are left (see eraseWarning in the gate). While [busy], the status row says the password is
+ * erase, [warning] says how many tries are left (see eraseWarning in the gate). [cancelled] shows the notice of a device check that was
+ * cancelled or failed, above [warning]. While [busy], the status row says the password is
  * being checked, and the keyboard is off. The keyboard is up when the screen opens, and a tap outside the field or the
  * system Back hides it until a tap on the field brings it back.
  */
@@ -75,6 +76,7 @@ fun ConfirmPasswordScreen(
     modifier: Modifier = Modifier,
     warning: String? = null,
     refused: Boolean = false,
+    cancelled: Boolean = false,
 ) {
     // The page takes the Lensly look, but the keys keep the text styles of the theme the screen is shown in.
     val keyTypography = MaterialTheme.typography
@@ -123,8 +125,8 @@ fun ConfirmPasswordScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            } else if (warning != null) {
-                                GateStatusLine(text = warning)
+                            } else {
+                                CheckNotices(cancelled = cancelled, warning = warning)
                             }
                         }
                     },

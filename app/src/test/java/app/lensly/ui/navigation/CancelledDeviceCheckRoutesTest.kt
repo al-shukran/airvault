@@ -1,0 +1,225 @@
+package app.lensly.ui.navigation
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import app.lensly.app.SessionReads
+import app.lensly.app.VaultGate
+import app.lensly.app.WalletStore
+import app.lensly.app.installAll
+import app.lensly.app.testVaultGate
+import app.lensly.core.vault.CreateResult
+import app.lensly.core.vault.FailureCapResult
+import app.lensly.core.vault.FailureDelay
+import app.lensly.core.vault.FakeClock
+import app.lensly.core.vault.KdfParams
+import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.camera.EntryGesture
+import app.lensly.ui.components.typeOnKeyboard
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.theme.CoverTheme
+import java.io.File
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Every Lensly step that checks the App Password runs the phone's own check. When the owner cancels it, the step stays, says that the screen lock
+ * was not confirmed and that the try counts, and keeps the warning of the tries left. It never leaves for the unavailable notice, and the vault
+ * stays open (#4324). Each step is opened through Lensly's real hidden graph, and the password typed is the right one, so a step that took a
+ * cancelled check as accepted would move on and fail here. The check before a signature is in SignFlowTest and ConfirmPasswordWarningTest.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w360dp-h800dp-port-420dpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CancelledDeviceCheckRoutesTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val clock = FakeClock()
+    private val keys = MemoryKeystore()
+    // Lazy, because the rule creates the temporary folder only after the test instance is built. Its authorize answers false: every prompt is cancelled.
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "vault")), keys, clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
+    private val gate: VaultGate by lazy { testVaultGate(vault) { SessionReads(it) } }
+    private lateinit var walletId: String
+    private lateinit var nav: NavHostController
+
+    @After
+    fun lockVault() {
+        gate.lock()
+    }
+
+    @Test
+    fun showSecretAsksAgain() = assertAsksAgain { show(HiddenRoute.showSecret(walletId)) }
+
+    @Test
+    fun deleteWalletAsksAgain() = assertAsksAgain { show(HiddenRoute.deleteWallet(walletId)) }
+
+    @Test
+    fun wipeAsksAgain() = assertAsksAgain { show(HiddenRoute.WIPE) }
+
+    @Test
+    fun removeDuressPasswordAsksAgain() = assertAsksAgain { show(HiddenRoute.DURESS_REMOVE) }
+
+    @Test
+    fun setDuressPasswordAsksAgain() = assertAsksAgain { show(HiddenRoute.DURESS) }
+
+    @Test
+    fun changePasswordAsksAgain() = assertAsksAgain { show(HiddenRoute.CHANGE_PASSWORD) }
+
+    @Test
+    fun accountExportAsksAgain() = assertAsksAgain { show(HiddenRoute.exportAccounts(walletId, listOf(0))) }
+
+    @Test
+    fun theEntryGestureChangeAsksAgain() =
+        assertAsksAgain { show(HiddenRoute.entryGestureChange(EntryGesture.entries.last { it != EntryGesture.DEFAULT })) }
+
+    @Test
+    fun pairWalletAsksAgain() = assertAsksAgain {
+        show(HiddenRoute.PAIR)
+        click("LUMIO (AIRVAULT COMPANION)")
+        click("Show Code")
+    }
+
+    @Test
+    fun proxyPolicyAsksAgain() = assertAsksAgain {
+        show(HiddenRoute.PROXY_POLICY)
+        click("Refuse All Proxies")
+        click("Continue")
+    }
+
+    @Test
+    fun theFailureLimitsAskAgain() = assertAsksAgain {
+        show(HiddenRoute.FAILURE_CAP)
+        val slider = SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)
+        awaitUntil { compose.onAllNodes(slider).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(slider)[0].performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+        compose.waitForIdle()
+        click("Continue")
+    }
+
+    /** [open] opens the step. A cancelled check of the right password stays on it with its notice, and a wrong password after it clears the notice. */
+    private fun assertAsksAgain(open: () -> Unit) {
+        openVault()
+        open()
+        awaitUntil { keyboardUp() }
+        val route = nav.currentDestination?.route
+        keys.hardwareAuthRequired = true
+
+        submit(APP)
+        awaitUntil { showing(DEVICE_CHECK_NOTICE) && showing(TWO_TRIES) }
+
+        assertTrue(showing(DEVICE_CHECK_NOTICE), "the step says that the device check did not pass and that the try counts")
+        assertTrue(showing(TWO_TRIES), "the notice does not hide the tries left before the erase")
+        assertTrue(keyboardUp(), "the step still asks for the password")
+        assertEquals(route, nav.currentDestination?.route, "the step does not leave")
+        assertNotNull(gate.openSession(), "the vault stays open")
+        assertEquals(1, vault.failureCountForTesting(), "the try is counted")
+        assertEquals(1, linesOf(DEVICE_CHECK_NOTICE), "the notice fits one line of a 360 dp phone")
+
+        keys.hardwareAuthRequired = false
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        submit(WRONG)
+        awaitUntil { showing(LAST_TRY) }
+
+        assertTrue(showing(LAST_TRY), "the step takes the next try")
+        assertFalse(showing(DEVICE_CHECK_NOTICE), "the next try clears the notice")
+    }
+
+    /** Opens the vault with one wallet, and sets the fewest wrong tries before the erase, so one counted try already warns. */
+    private fun openVault() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
+        val session = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
+        assertTrue(gate.adopt(session, gate.unlockEpoch()))
+        val store = WalletStore(session)
+        walletId = store.create(name = "Seed wallet", deviceGenerated = false, words = List(23) { "abandon" } + "art", passphrase = null, nowMs = 1L)
+        store.installAll(walletId)
+        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
+    }
+
+    /** Opens [route] in Lensly's real hidden graph. */
+    private fun show(route: String) {
+        compose.setContent {
+            CoverTheme {
+                nav = rememberNavController()
+                val controller = remember { nav }
+                NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
+                    composable(LenslyRoute.CAMERA) {}
+                    hiddenGraph(controller, gate)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnIdle { nav.navigate(route) }
+        compose.waitForIdle()
+    }
+
+    private fun submit(password: String) {
+        compose.typeOnKeyboard(password)
+        compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    private fun click(text: String) {
+        awaitUntil { showing(text) }
+        compose.onAllNodesWithText(text, ignoreCase = true)[0].performClick()
+        compose.waitForIdle()
+    }
+
+    private fun keyboardUp(): Boolean = compose.onAllNodes(hasContentDescription("Done")).fetchSemanticsNodes().isNotEmpty()
+
+    private fun showing(text: String): Boolean =
+        compose.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun linesOf(text: String): Int {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onAllNodesWithText(text, ignoreCase = true)[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        return layouts.single().lineCount
+    }
+
+    /** Idles the UI until [done] holds; gives up quietly after 10 s, so the assertion after it names the failure. */
+    private fun awaitUntil(done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 10_000
+        while (System.currentTimeMillis() < deadline) {
+            Snapshot.sendApplyNotifications()
+            compose.waitForIdle()
+            if (done()) return
+            Thread.sleep(5)
+        }
+    }
+
+    private companion object {
+        const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val WRONG = "wrong"
+        const val TWO_TRIES = "2 tries left before this vault is erased"
+        const val LAST_TRY = "1 try left before this vault is erased"
+    }
+}

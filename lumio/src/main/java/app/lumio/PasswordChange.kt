@@ -20,6 +20,9 @@ sealed interface PasswordChange {
     /** The current password is not the App Password, or a Failure Delay is running. Nothing changed. */
     data object WrongCurrent : PasswordChange
 
+    /** The device check of the current password was cancelled or failed. Nothing changed, the vault stays open, and the try stays counted. */
+    data object Cancelled : PasswordChange
+
     /** The vault was locked before the change could run. Nothing changed. */
     data object Locked : PasswordChange
 
@@ -41,6 +44,7 @@ suspend fun changeLumioPassword(gate: VaultGate, current: CharArray, password: C
     when (checkAppPassword(gate, current)) {
         PasswordCheck.Accepted -> Unit
         PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
+        PasswordCheck.Cancelled -> return PasswordChange.Cancelled
         PasswordCheck.Unavailable -> return PasswordChange.Unavailable
         PasswordCheck.Erased -> return PasswordChange.Erased
     }

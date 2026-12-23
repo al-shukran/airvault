@@ -34,6 +34,9 @@ fun eraseWarning(triesLeft: Int): String =
 /** The one short line the unlock page shows when biometric unlock fails and turns itself off. */
 const val BIOMETRIC_OFF_NOTICE = "Biometric unlock is off. Type your password."
 
+/** The notice of an App Password check whose device check (screen lock or biometric) was cancelled or failed: the try stays counted (#4324). */
+const val DEVICE_CHECK_NOTICE = "Screen lock not confirmed. This try counts."
+
 /**
  * Unlock screen. It shows no error text, ever: a wrong password just clears the field, so the screen
  * never says which factor failed. Near the erase, [warning] says how many tries are left (see [eraseWarning]).

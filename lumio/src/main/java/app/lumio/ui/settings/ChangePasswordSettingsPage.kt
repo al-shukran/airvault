@@ -22,6 +22,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -193,7 +194,11 @@ fun ChangePasswordSettingsPage(
                     focused = typing == PasswordField.Current,
                     onFocus = { typing = PasswordField.Current },
                     masked = !shown,
-                    error = if (problem == PasswordChange.WrongCurrent) WRONG_CURRENT_PASSWORD else null,
+                    error = when (problem) {
+                        PasswordChange.WrongCurrent -> WRONG_CURRENT_PASSWORD
+                        PasswordChange.Cancelled -> DEVICE_CHECK_NOTICE
+                        else -> null
+                    },
                     trailing = { ClearAirEyeToggle(shown = shown, field = "Current Password", onToggle = { shown = !shown }) },
                 )
                 tries?.let {

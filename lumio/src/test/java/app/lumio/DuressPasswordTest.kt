@@ -31,9 +31,11 @@ import app.lumio.pair.PairedWallets
 import app.lumio.ui.firstrun.NewPasswordProblem
 import java.io.File
 import javax.crypto.SecretKey
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -109,6 +111,20 @@ class DuressPasswordTest {
         assertEquals(emptyList(), PairedWallets.list(decoy), "The decoy holds no paired wallet.")
         assertEquals(emptySet(), FinishSetupStore.read(decoy).done, "The decoy starts with nothing ticked.")
         decoy.close()
+    }
+
+    /** The owner cancels the phone's own check of the right current password: no Duress Password is set, and the vault stays open (#4324). */
+    @Test
+    fun aCancelledDeviceCheckSetsNoDuressPassword() = runBlocking {
+        create()
+        val before = layout.vaultKey.readBytes()
+        memory.hardwareAuthRequired = true
+
+        assertEquals(PasswordChange.Cancelled, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
+
+        assertContentEquals(before, layout.vaultKey.readBytes(), "No Duress Password was written.")
+        assertNotNull(gate.openSession(), "The vault stays open.")
+        assertEquals(1, vault.failureCountForTesting(), "The try is counted.")
     }
 
     // The setup writes the decoy's transaction settings, which a promotion keeps when they cannot be read (#3572): a finished setup reads the defaults.

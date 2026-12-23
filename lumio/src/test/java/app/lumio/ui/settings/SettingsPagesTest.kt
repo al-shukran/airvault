@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.PasswordChange
 import app.lumio.data.config.AutoLock
@@ -433,6 +434,39 @@ class SettingsPagesTest {
         assertTrue(accepted)
     }
 
+    /** A cancelled device check keeps the dialog open with its own words: not a wrong password, not an acceptance and not a close (#4324). */
+    @Test
+    fun aCancelledDeviceCheckKeepsTheAutoLockStepOpenWithItsNotice() {
+        compose.setContent {
+            ClearAirHarness {
+                AutoLockPasswordDialog(
+                    choice = AutoLock.IMMEDIATELY,
+                    checkPassword = { PasswordCheck.Cancelled },
+                    triesLeft = { 2 },
+                    onClose = { error("A cancelled device check does not close the step.") },
+                    onAccepted = { error("A cancelled device check is not an acceptance.") },
+                    onErased = { error("A cancelled device check erases nothing here.") },
+                )
+            }
+        }
+
+        compose.typeOnKeyboard("the right one")
+        compose.onNodeWithText("Change").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertExists()
+        compose.onNodeWithText("2 tries left before Lumio is erased", substring = true).assertExists()
+        compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertDoesNotExist()
+    }
+
+    /** A cancelled device check stays on the page with its own words, and leaves no typed password on it (#4324). */
+    @Test
+    fun aCancelledDeviceCheckStaysOnTheChangePageWithItsNotice() =
+        assertFieldsClearedAfter(PasswordChange.Cancelled, "Vk8#Rw2!Lq6Zn4Tp9Xb") {
+            compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertExists()
+            compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertDoesNotExist()
+        }
+
     /** A check that erased the vault leaves through onErased, never with the wrong-password error (#3113). */
     @Test
     fun anAutoLockCheckThatErasedTheVaultLeavesWithoutTheWrongPasswordError() {
@@ -537,7 +571,8 @@ class SettingsPagesTest {
                 ChangePasswordSettingsPage(
                     offline = null,
                     onSubmit = { _, _, _ -> outcome },
-                    onChanged = {}, onLocked = {}, onUnavailable = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
+                    onChanged = {}, onLocked = {}, onErased = {}, onBack = {}, onLock = {}, triesLeft = { null },
+                    onUnavailable = { error("This outcome is not a damaged vault.") },
                 )
             }
         }

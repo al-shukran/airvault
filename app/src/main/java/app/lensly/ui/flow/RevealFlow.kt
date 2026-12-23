@@ -96,8 +96,11 @@ class RevealedSecret private constructor(
 
 /** Where the Show Secret screen is at each point. */
 sealed interface RevealStep {
-    /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : RevealStep
+    /**
+     * The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown, and a cancelled device check
+     * with [cancelled] set.
+     */
+    data class Password(val busy: Boolean, val refused: Boolean = false, val cancelled: Boolean = false) : RevealStep
 
     /** The App Password was right. Nothing is read yet. The owner reads the warning and presses SHOW. */
     data object Warning : RevealStep
@@ -213,6 +216,7 @@ class RevealFlow(
                 val next = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> RevealStep.Warning
                     PasswordCheck.Rejected -> RevealStep.Password(busy = false, refused = true)
+                    PasswordCheck.Cancelled -> RevealStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> RevealStep.Cleared(ClearReason.ERASED)
                     PasswordCheck.Unavailable -> RevealStep.Cleared(ClearReason.UNAVAILABLE)
                 }

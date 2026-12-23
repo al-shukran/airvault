@@ -69,6 +69,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -634,6 +635,32 @@ class SignFlowTest {
         // Not the password step again: the erase leaves, as every erase does (#3113).
         assertEquals(SignStep.Erased, flow.state.value)
         assertEquals(0, ports.keyRequests)
+    }
+
+    /** The request stays open: nothing is signed or recorded, and the next try, whose check passes, signs it (#4324). */
+    @Test
+    fun aCancelledDeviceCheckSignsNothingAndAsksAgain() {
+        var check = PasswordCheck.Cancelled
+        val ports = FakePorts(passwordCheck = { check })
+        val flow = SignFlow(ports, WALLET_ID)
+        reviewOf(flow)
+        flow.approve()
+
+        runBlocking { flow.confirm("pass".toCharArray()) }
+
+        val asked = assertIs<SignStep.AppConfirming>(flow.state.value)
+        assertTrue(asked.cancelled)
+        assertFalse(asked.busy)
+        assertFalse(asked.refused)
+        assertEquals(0, ports.keyRequests)
+        assertEquals(0, ports.signCalls)
+        assertTrue(ports.records.isEmpty(), "a cancelled check is not a refusal of the request")
+
+        check = PasswordCheck.Accepted
+        runBlocking { flow.confirm("pass".toCharArray()) }
+
+        assertIs<SignStep.Signature>(flow.state.value)
+        assertEquals(1, ports.signCalls)
     }
 
     @Test

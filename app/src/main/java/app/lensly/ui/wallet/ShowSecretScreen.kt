@@ -96,6 +96,7 @@ fun ShowSecretScreen(
         is RevealStep.Password -> PasswordStep(
             busy = step.busy,
             refused = step.refused,
+            cancelled = step.cancelled,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,
