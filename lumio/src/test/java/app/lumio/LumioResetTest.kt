@@ -55,14 +55,13 @@ class LumioResetTest {
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
     private val layout by lazy { VaultLayout(File(tmp.root, "data"), File(tmp.root, "photos")) }
-    private val receiveShares by lazy { File(tmp.root, "cache/receive") }
     // What LumioApp closes as its database handle. A test makes it throw to show the stores go all the same.
     private var closeDatabase: () -> Unit = {}
-    // The erase after a wrong try runs what LumioApp runs: the session locks, and the database files, the shared receive code and the lock
-    // choices go, as on Reset Lumio.
+    // The erase after a wrong try runs what LumioApp runs: the session locks, and the database files and the lock choices go, as on
+    // Reset Lumio.
     private val vault: Vault by lazy {
         Vault(layout, MemoryKeystore(), clock, KDF, onErased = {
-            eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), gestures) { websiteDataClears++ }
+            eraseAfterVaultErase(gate, closeDatabase, lumioDatabaseFile(layout), LockSettingsStore.open(context), gestures) { websiteDataClears++ }
         })
     }
     private val lumioGate by lazy { LumioGate(vault) }
@@ -82,7 +81,6 @@ class LumioResetTest {
         LumioDatabase.open(context, databaseFile).close()
         assertTrue(databaseFile.isFile)
         LockSettingsStore.open(context).save(LockSettings(AutoLock.IMMEDIATELY))
-        shareReceiveCode()
         // The wrong tries come from an open session, as Change Password's check of the current password does.
         open()
 
@@ -92,7 +90,6 @@ class LumioResetTest {
         assertNull(gate.openSession(), "the session outlived the erase")
         assertFalse(vault.exists())
         assertFalse(databaseFile.exists())
-        assertFalse(receiveShares.exists(), "the shared receive code outlived the erase")
         assertEquals(1, websiteDataClears, "the website data outlived the erase")
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty(), "the lock choices outlived the erase")
         assertEquals(LockSettings(), LockSettingsStore.open(context).load())
@@ -103,7 +100,6 @@ class LumioResetTest {
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         assertEquals(FailureCapResult.Saved, vault.setFailureLimits(PASSWORD.toCharArray(), null, WIPE_AFTER))
         LockSettingsStore.open(context).save(LockSettings(AutoLock.IMMEDIATELY))
-        shareReceiveCode()
         closeDatabase = { throw IllegalStateException("close failed") }
 
         repeat(WIPE_AFTER - 1) { assertEquals(UnlockResult.Rejected, wrongTry()) }
@@ -111,7 +107,6 @@ class LumioResetTest {
         assertEquals(UnlockResult.Erased, wrongTry())
 
         assertFalse(vault.exists())
-        assertFalse(receiveShares.exists())
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty())
     }
 
@@ -139,11 +134,10 @@ class LumioResetTest {
         LumioDatabase.open(context, databaseFile).close()
         val lock = LockSettingsStore.open(context).also { it.save(LockSettings(AutoLock.AFTER_FIVE_MINUTES)) }
         val gestures = EntryGestureStore.open(context).also { it.save(EntryGesture.PINCH_TRIPLE_TAP) }
-        shareReceiveCode()
         File(layout.photoDir(0).apply { mkdirs() }, "photo.bin").writeBytes(byteArrayOf(9))
         assertTrue(databaseFile.isFile)
 
-        eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ }
+        eraseLumioStores(lumioGate, databaseFile, lock) { websiteDataClears++ }
 
         assertEquals(1, websiteDataClears, "the website data outlived the reset")
         assertNull(gate.openSession())
@@ -151,7 +145,6 @@ class LumioResetTest {
         assertFalse(File(tmp.root, "data").exists())
         assertFalse(layout.photos.exists(), "the photos outlived the reset")
         assertFalse(databaseFile.exists())
-        assertFalse(receiveShares.exists())
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty())
         assertEquals(LockSettings(), lock.load())
         assertEquals(EntryGesture.PINCH_TRIPLE_TAP, gestures.load())
@@ -169,7 +162,7 @@ class LumioResetTest {
         layout.wallets.setWritable(false)
         try {
             assumeFalse(layout.wallets.canWrite())
-            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, receiveShares, lock) { websiteDataClears++ } }
+            assertFailsWith<VaultException> { eraseLumioStores(lumioGate, databaseFile, lock) { websiteDataClears++ } }
         } finally {
             layout.wallets.setWritable(true)
         }
@@ -184,14 +177,12 @@ class LumioResetTest {
     fun aResetWhoseProcessDiedBeforeTheOutsideStoresIsFinishedWithThemAtTheNextGate() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
         LockSettingsStore.open(context).save(LockSettings(AutoLock.AFTER_FIVE_MINUTES))
-        shareReceiveCode()
-        // The process died inside the vault's erase, after its marker was written and before the lock choices and the receive code went.
+        // The process died inside the vault's erase, after its marker was written and before the lock choices went.
         layout.wipeMarker.writeBytes(ByteArray(0))
 
         assertTrue(vault.finishPendingWipe())
 
         assertFalse(File(tmp.root, "data").exists())
-        assertFalse(receiveShares.exists(), "the shared receive code outlived the reset")
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty(), "the lock choices outlived the reset")
     }
 
@@ -227,7 +218,7 @@ class LumioResetTest {
         val database = seedMarketplaceData()
         database.close()
 
-        eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context)) { websiteDataClears++ }
+        eraseLumioStores(lumioGate, lumioDatabaseFile(layout), LockSettingsStore.open(context)) { websiteDataClears++ }
 
         assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a file with Recent or connection data outlived the reset")
         assertEquals(1, websiteDataClears)
@@ -239,22 +230,15 @@ class LumioResetTest {
         open()
         seedMarketplaceData()
         LockSettingsStore.open(context).save(LockSettings(AutoLock.IMMEDIATELY))
-        shareReceiveCode()
 
         assertFailsWith<IllegalStateException> {
-            eraseLumioStores(lumioGate, lumioDatabaseFile(layout), receiveShares, LockSettingsStore.open(context), { throw IllegalStateException("close failed") }) { websiteDataClears++ }
+            eraseLumioStores(lumioGate, lumioDatabaseFile(layout), LockSettingsStore.open(context), { throw IllegalStateException("close failed") }) { websiteDataClears++ }
         }
 
         assertNull(gate.openSession(), "the vault stayed unlocked")
         assertFalse(vault.exists())
-        assertFalse(receiveShares.exists())
         assertTrue(context.getSharedPreferences(LockSettingsStore.FILE, 0).all.isEmpty())
         assertEquals(1, websiteDataClears)
-    }
-
-    /** A receive code shared from Lumio, as the Receive sheet leaves it in the app's cache. */
-    private fun shareReceiveCode() {
-        File(receiveShares.apply { mkdirs() }, "receive-qr.png").writeBytes(byteArrayOf(1, 2, 3))
     }
 
     /** A wrong password, tried after the longest failure delay, so the delay does not refuse the try before it is counted. */

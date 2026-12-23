@@ -106,9 +106,13 @@ internal fun ReceiveSheetStep(step: ReceiveStep.Receive, optedIn: Boolean?, onOp
                     icon = ClearAirGlyph.SHARE,
                     onClick = {
                         val sentence = receiveShareText(symbol, address, network)
-                        scope.launch {
-                            val uri = withContext(Dispatchers.IO) { writeReceiveCode(context, address) }
-                            shareReceive(context, uri, sentence)
+                        // The vault open at the tap. One that locks before its code is drawn keeps no code, and nothing is shared.
+                        val shares = ReceiveShares.ofOpenVault(context)
+                        if (shares != null) {
+                            scope.launch {
+                                val uri = withContext(Dispatchers.IO) { holdReceiveCode(context, shares, address) }
+                                if (uri != null) shareReceive(context, uri, sentence)
+                            }
                         }
                     },
                 )

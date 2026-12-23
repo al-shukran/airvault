@@ -69,7 +69,7 @@ import app.lumio.portfolio.PortfolioBoard
 import app.lumio.send.ArrivalNotifications
 import app.lumio.send.SendArrivals
 import app.lumio.transactions.evmNetwork
-import app.lumio.ui.receive.receiveShareDir
+import app.lumio.ui.receive.deleteReleasedShareFolder
 import app.lumio.wallets.WalletsBoard
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -337,6 +337,7 @@ class LumioApp : Application(), VaultApplication {
         val layout = VaultLayout.of(this)
         // Before any web view: website data that was marked for deletion goes.
         websiteData.deletePending()
+        deleteReleasedShareFolder(this)
         startupShred = shredRecordingInBackground { layout.shredRecordingAtStartup() }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
         runInAppScope { registry }
@@ -383,6 +384,8 @@ class LumioApp : Application(), VaultApplication {
      * A Duress Password unlock on those paths erases the real vault too, so its rows and receive code go as they do on the hidden area's (#3723).
      */
     internal suspend fun purgeUnkept(session: VaultSession) {
+        // The vault that the gate still holds open may be the one that this unlock erased.
+        lumioVault()?.receiveShares?.clear()
         // The Lumio state of the session, not the vault: its wipe zeroes the keys derived for the purge and never reaches Vault.wipe.
         val lumio = LumioVault(session, database())
         try {
@@ -396,12 +399,10 @@ class LumioApp : Application(), VaultApplication {
     private val purges = Mutex()
 
     /**
-     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, the shared
-     * receive code, which names an address of the vault that went, and that vault's website data. Every unlock runs it, kept by the gate or not.
+     * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and that
+     * vault's website data. Every unlock runs it, kept by the gate or not.
      */
     private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
-        // A code shared in an earlier session names an address, and the vault that owned it may be gone.
-        receiveShareDir(this@LumioApp).deleteRecursively()
         // Website data that no marker of this vault covers was written under another one.
         websiteData.purge(vault.cache)
         vault.cache.purgeUnreadable()
@@ -444,12 +445,12 @@ class LumioApp : Application(), VaultApplication {
 
     /** Reset Lumio: closes the database (a failing close skips no erase), then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
     fun eraseLumio() {
-        eraseLumioStores(lumioGate, databaseFile(), receiveShareDir(this), lockSettings, ::closeDatabase, websiteData::clear)
+        eraseLumioStores(lumioGate, databaseFile(), lockSettings, ::closeDatabase, websiteData::clear)
     }
 
     /** The vault erased itself after a wrong try or an unverifiable file, so its folder is gone, with the database in it. See [eraseAfterVaultErase]. */
     private fun onVaultErased() {
-        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), receiveShareDir(this), lockSettings, entryGestureHolder, websiteData::clear)
+        eraseAfterVaultErase(vaultGate, ::closeDatabase, databaseFile(), lockSettings, entryGestureHolder, websiteData::clear)
     }
 
     @Synchronized

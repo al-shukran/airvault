@@ -34,6 +34,7 @@ import app.lumio.portfolio.ChainFamily
 import app.lumio.send.ArrivalNotice
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
+import app.lumio.ui.receive.ReceiveShares
 import app.lumio.wallets.WalletsBoard
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +84,9 @@ class LumioVault(
 
     /** The broadcast attempts of each send, sealed under keys derived from [session]. */
     val attempts: TxAttemptStore = TxAttemptStore(database.attempts(), txKeys)
+
+    /** The receive codes shared from this vault. Memory only, and [wipe] closes them, so no code outlives a lock. */
+    internal val receiveShares = ReceiveShares()
 
     /** The address readings that this session's scans, transaction feed and sends have taken. Memory only, and it goes with the vault. */
     val addressStats = AddressStatsCache()
@@ -205,6 +209,7 @@ class LumioVault(
      * throws [VaultSessionClosed]. [app.lensly.app.VaultHolder] calls it while [session] is still open, then closes the session.
      */
     override fun wipe() {
+        receiveShares.close()
         try {
             scans.cancel()
             arrivals.clear()

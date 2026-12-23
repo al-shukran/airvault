@@ -22,7 +22,6 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
-import app.lumio.ui.receive.receiveShareDir
 import java.math.BigInteger
 import app.lumio.data.sched.Priority
 import java.io.File
@@ -44,8 +43,8 @@ import org.robolectric.annotation.Config
 /**
  * The database holds the real vault's rows, which the promoted vault's key cannot read. Unlocking with the Duress Password erases the
  * real vault, so opening the promoted session through [LumioApp] runs the purge of unreadable rows, and the real wallets' cache, scans,
- * queued jobs, transactions, search terms and comments go with it, and so does the receive code that the real vault shared. The rows of the
- * promoted vault itself are kept.
+ * queued jobs, transactions, search terms and comments go with it. The rows of the promoted vault itself
+ * are kept.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class)
@@ -85,7 +84,6 @@ class DuressUnlockClearsRealRowsTest {
         seed(seeded, REAL_TX, "real memo", "3000")
         seeded.store.save(SNAPSHOT)
         ScanQueue { seeded.scanRows }.enqueue(JOB)
-        File(receiveShareDir(app).apply { mkdirs() }, "receive-qr.png").writeBytes(byteArrayOf(1, 2, 3))
         val reopenedBefore = LumioVault(realSession, database)
         assertNotNull(reopenedBefore.cache.get(CachePolicy.LastKnown, "native-price:ETH"), "The rows are readable before the unlock.")
         assertEquals(REAL_TX, reopenedBefore.txs.tx(REAL_TX.account, REAL_TX.id), "The real transaction is readable before the unlock.")
@@ -112,7 +110,6 @@ class DuressUnlockClearsRealRowsTest {
             rowsIn(database, "tx_term WHERE txId NOT IN (SELECT txId FROM tx UNION SELECT txId FROM tx_comment)"),
             "No search term of the real vault is left.",
         )
-        assertFalse(File(receiveShareDir(app), "receive-qr.png").exists(), "The receive code of the real vault goes.")
 
         // What the promoted vault wrote for itself is still there.
         val kept = app.lumioVault()!!
