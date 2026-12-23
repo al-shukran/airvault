@@ -70,7 +70,8 @@ import app.airvault.core.islands.Islands
  *     password alike. A process ended under the prompt runs no code, so item 18 holds: the count stays at the erase count, one more
  *     verdict follows, and the ended try gave none. The cover gallery's gate asks before it looks at the password or the vault (see
  *     [Vault.deviceCheck]), on a key with a shorter authentication window than the hardware key's, so its prompt does not tell whether a
- *     vault exists either, and no second prompt follows it.
+ *     vault exists either. No second prompt follows it while the try reaches its hardware step within the margin between the two
+ *     windows and the check key can be used; where the key cannot be used, the gate skips its check.
  */
 
 /**

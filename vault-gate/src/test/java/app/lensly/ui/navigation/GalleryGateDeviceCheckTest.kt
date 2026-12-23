@@ -118,9 +118,16 @@ class GalleryGateDeviceCheckTest {
         createVaultWithDuress()
         val withAVault = hardwareKeyOperationsOf { assertNull(gallery(WRONG)) }
 
-        // The device check and one more: the unwrap of a wrong try on a vault, or the second use of the device check key with none.
+        // The wrong try started a delay, which refuses the next try without checking its password.
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(APP.toCharArray()) })
+        val duringADelay = hardwareKeyOperationsOf { assertNull(gallery(WRONG)) }
+        assertEquals(1, vault.failureCountForTesting())
+
+        // The device check and one more: the unwrap of a wrong try on a vault, or the second use of the device check key with none or
+        // during a delay.
         assertEquals(2, withAVault)
         assertEquals(withAVault, beforeSetup)
+        assertEquals(withAVault, duringADelay)
     }
 
     /** The uses of the two keys that need a device authentication, the device check key and the hardware key, during [block]. */

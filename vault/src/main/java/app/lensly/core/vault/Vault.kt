@@ -309,8 +309,8 @@ class Vault constructor(
      * unlock is refused and nothing changes. Use [verify] to check a password without this effect.
      *
      * Returns [UnlockResult.Rejected] for a password that opens neither, and for any attempt made during a failure delay.
-     * A delay attempt does not check the password and does not add to the failure count, but it spends the same Argon2
-     * time as a real check. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased], once the
+     * A delay attempt does not check the password, does not add to the failure count and asks for no device authentication, but it
+     * spends the same Argon2 time as a real check and then uses the device check key once. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased], once the
      * erase is recorded; an erase that left no record returns [UnlockResult.Rejected], and the next try runs it again (see [eraseLocked]).
      * A try whose count cannot be saved is refused the same way, before its password is checked.
      *
@@ -338,8 +338,9 @@ class Vault constructor(
      * The device check of the cover gallery's gate, which runs before the gate looks at a password or at the vault. It uses the device
      * check key (see [VaultKeys.useDeviceCheckKey]), which needs a device authentication whenever the hardware key does and a little
      * sooner, and asks the owner for one when the Keystore refuses for want of it, as the hardware step of [unlock] would. An
-     * authentication that passes this check is still fresh for the hardware key when the same try reaches its hardware step (see
-     * [VaultKeystore.DEVICE_CHECK_MARGIN_SECONDS]), so that step never asks again. False when the owner declines; the
+     * authentication that passes this check is still fresh for the hardware key while the same try reaches its hardware step within
+     * [VaultKeystore.DEVICE_CHECK_MARGIN_SECONDS], so that step does not ask again; a try that takes longer, or a check that could not
+     * run, leaves the hardware step to ask by itself. False when the owner declines; the
      * gate then ends the try. True when the key needed no authentication or the owner gave one, and also when the key cannot be made or
      * used for any other reason, such as a device with no screen lock: the gate then goes on without the check. It reads no vault file and
      * no password, and it counts and erases nothing, so it runs the same before setup, with a vault and after an erase.
@@ -362,20 +363,19 @@ class Vault constructor(
 
     /**
      * Uses the device check key once more, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
-     * runs one hardware-backed unwrap after its stretch, so a try with no vault runs one hardware key operation there too. Every failure
-     * is ignored, and nothing is read, counted or erased.
+     * runs one hardware key operation after its stretch, so a try with no vault runs one there too. Every failure is ignored, and
+     * nothing is read, counted or erased.
      */
     suspend fun spendDeviceCheckKeyUse() {
-        withContext(Dispatchers.IO) {
-            mutex.withLock {
-                try {
-                    keys.useDeviceCheckKey()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // The use only spends the time of a key operation.
-                }
-            }
+        withContext(Dispatchers.IO) { mutex.withLock { useDeviceCheckKeyQuietly() } }
+    }
+
+    /** One use of the device check key that only spends the time of a hardware key operation: no prompt, and every failure is ignored. */
+    private fun useDeviceCheckKeyQuietly() {
+        try {
+            keys.useDeviceCheckKey()
+        } catch (e: Exception) {
+            // Nothing depends on the result.
         }
     }
 
@@ -1924,9 +1924,14 @@ class Vault constructor(
         elapsedMs
     }
 
-    /** [spendKdfTime], then the refusal. A slot key that is gone for good leaves a vault no password opens, so that is erased instead. */
+    /**
+     * [spendKdfTime], then one use of the device check key, then the refusal. A try that is checked runs one hardware-backed unwrap after
+     * its stretches, so a refused try runs one hardware key operation there too, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
+     * key that is gone for good leaves a vault no password opens, so that is erased instead.
+     */
     private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused, derivations: Int): Checked = try {
         spendKdfTime(refused, derivations)
+        useDeviceCheckKeyQuietly()
         Checked.Refused
     } catch (e: VaultKeyInvalidatedException) {
         erasedCheck()
