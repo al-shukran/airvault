@@ -14,7 +14,7 @@ class GateCopyTest {
 
     @Test
     fun theEraseWarningNamesLumio() {
-        assertEquals("1 try left before Lumio is erased", lumioEraseWarning(1))
+        assertEquals("1 try left before Lumio is erased. Cancelling the screen lock erases it too.", lumioEraseWarning(1))
         assertEquals("2 tries left before Lumio is erased", lumioEraseWarning(2))
     }
 }

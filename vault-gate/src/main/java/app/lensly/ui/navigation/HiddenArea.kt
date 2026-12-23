@@ -100,7 +100,8 @@ interface GateLook {
 }
 
 /**
- * What the unlock page shows. [refused] is true from a refused try until the next one starts, so a look can react to each refusal. [triesLeft]
+ * What the unlock page shows. [refused] is true from a refused try until the next one starts, so a look can react to each refusal.
+ * [declined] is true from a try whose device check the owner did not pass, which stays counted, until the next one starts. [triesLeft]
  * is set when the warning is due (see [app.lensly.core.vault.FailureDelay.WARN_TRIES_LEFT]). [waitMs] is the Failure Delay still to run, counted
  * down, or null when none runs.
  */
@@ -115,6 +116,7 @@ class UnlockUi(
     val onKey: (Char) -> Unit,
     val onBackspace: () -> Unit,
     val onSubmit: () -> Unit,
+    val declined: Boolean = false,
 )
 
 /** The camera cover's gate: the pages Lensly shows, which are today's unlock and unavailable screens. */
@@ -126,6 +128,7 @@ object CoverGateLook : GateLook {
             busy = state.busy,
             warning = if (state.biometricOff) BIOMETRIC_OFF_NOTICE else state.triesLeft?.let(::eraseWarning),
             refused = state.refused,
+            declined = state.declined,
             onKey = state.onKey,
             onBackspace = state.onBackspace,
             onSubmit = state.onSubmit,
@@ -238,10 +241,11 @@ fun NavHostController.openHidden(route: String) {
 }
 
 /**
- * The outcome of creating or unlocking the vault from a screen. [Cancelled] is a device check the owner did not pass; nothing
- * is opened, an unlock try stays counted, and the owner can try again.
+ * The outcome of creating or unlocking the vault from a screen. [Declined] is an unlock whose device check the owner did not pass: the try
+ * stays counted. [Cancelled] counts nothing: a creation whose device check was not passed, or a vault locked while the unlock ran. After
+ * either one nothing is opened, and the owner can try again.
  */
-enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, DeviceLocked }
+enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, Declined, DeviceLocked }
 
 @Composable
 private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
@@ -410,6 +414,7 @@ private fun UnlockRoute(
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
     var refused by remember { mutableStateOf(false) }
+    var declined by remember { mutableStateOf(false) }
     var triesLeft by remember { mutableStateOf<Int?>(null) }
     var waitMs by remember { mutableStateOf<Long?>(null) }
     val waitLeft by rememberWaitLeft(waitMs)
@@ -438,9 +443,10 @@ private fun UnlockRoute(
                 triesLeft = gate.triesBeforeErase()
                 waitMs = gate.vault.waitRemainingMs()
             }
-            // A device authentication the owner declined leaves the try counted, for every password, so the warning and the wait are
-            // read again. It is no refused password: nothing is announced. The field was cleared on submit.
-            GateOutcome.Cancelled -> {
+            // A device authentication the owner declined leaves the try counted, for every password, so the page says so, and the warning
+            // and the wait are read again. It is no refused password: no refusal is announced. The field was cleared on submit.
+            GateOutcome.Declined, GateOutcome.Cancelled -> {
+                declined = outcome == GateOutcome.Declined
                 triesLeft = gate.triesBeforeErase()
                 waitMs = gate.vault.waitRemainingMs()
             }
@@ -457,6 +463,7 @@ private fun UnlockRoute(
     fun askBiometric() {
         if (biometric == null || asking || !biometric.isOn()) return
         asking = true
+        declined = false
         scope.launch {
             try {
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
@@ -482,6 +489,7 @@ private fun UnlockRoute(
             length = length,
             busy = work.busy,
             refused = refused,
+            declined = declined,
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
@@ -506,6 +514,7 @@ private fun UnlockRoute(
                 length = 0
                 biometricOff = false
                 refused = false
+                declined = false
                 // The app's warm-up runs while the key is derived, so what Home shows is ready when it opens.
                 scope.launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 work.run { unlockWith(gate, password) }
@@ -523,7 +532,7 @@ suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try
         GateOutcome.Unavailable
     } else {
         when (val outcome = unlockWith(gate, password)) {
-            GateOutcome.Rejected, GateOutcome.Cancelled -> GateOutcome.Unavailable
+            GateOutcome.Rejected, GateOutcome.Cancelled, GateOutcome.Declined -> GateOutcome.Unavailable
             else -> outcome
         }
     }
@@ -537,7 +546,7 @@ suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try
 
 /**
  * Unlocks with [password], which the vault zeroes, and keeps the session if the vault was not locked meanwhile, else the result is
- * [GateOutcome.Cancelled].
+ * [GateOutcome.Cancelled]. A declined device check gives [GateOutcome.Declined].
  * A deleted vault key erases the vault inside the unlock, so it gives [GateOutcome.Erased]. Any other vault error, such as a damaged
  * vault or a Keystore refusal, gives [GateOutcome.Unavailable].
  */
@@ -557,7 +566,8 @@ internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutco
             UnlockResult.Erased -> GateOutcome.Erased
         }
     } catch (e: VaultAuthRequiredException) {
-        GateOutcome.Cancelled
+        // Only the vault's hardware step asks, after the try is counted and before a right password clears the count.
+        GateOutcome.Declined
     } catch (e: VaultDeviceLockedException) {
         GateOutcome.DeviceLocked
     } catch (e: VaultException) {

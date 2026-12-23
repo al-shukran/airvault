@@ -1,0 +1,1 @@
+The unlock screen now says "Screen lock not confirmed. This try counts." after a cancelled or failed screen lock prompt, and with one try left the erase warning says that cancelling the screen lock erases Lumio too.
