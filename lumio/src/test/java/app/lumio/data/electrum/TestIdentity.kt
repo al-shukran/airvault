@@ -9,12 +9,14 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocketFactory
 
 /**
- * A throwaway self-signed TLS identity for a fake server: its certificate's public key, hashed for a [Trust.Pinned], and the socket factory that
- * serves it. The JDK's keytool makes the key, so the tests need no library beyond the JDK.
+ * A throwaway self-signed TLS identity for a fake server: its certificate, the certificate's public key hashed for a [Trust.Pinned], and the
+ * socket factory that serves it. The JDK's keytool makes the key, so the tests need no library beyond the JDK.
  */
 internal class TestIdentity private constructor(keyStore: KeyStore) {
+    private val certificate = keyStore.getCertificate(ALIAS)
+
     val spkiSha256: String = MessageDigest.getInstance("SHA-256")
-        .digest(keyStore.getCertificate(ALIAS).publicKey.encoded)
+        .digest(certificate.publicKey.encoded)
         .toLowerHex()
 
     val serverSocketFactory: SSLServerSocketFactory = run {
@@ -25,19 +27,42 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
         context.serverSocketFactory
     }
 
+    /**
+     * Makes this certificate the only authority in the JVM's default trust store, which [Trust.Authority] checks against, until the returned
+     * handle is closed.
+     */
+    fun trustAsAuthority(): AutoCloseable {
+        val file = Files.createTempFile("electrum-trust", ".p12").toFile()
+        val overrides = mapOf(
+            "javax.net.ssl.trustStore" to file.path,
+            "javax.net.ssl.trustStorePassword" to String(PASSWORD),
+            "javax.net.ssl.trustStoreType" to "PKCS12",
+        )
+        val previous = overrides.keys.associateWith { System.getProperty(it) }
+        val store = KeyStore.getInstance("PKCS12")
+        store.load(null, null)
+        store.setCertificateEntry(ALIAS, certificate)
+        file.outputStream().use { store.store(it, PASSWORD) }
+        overrides.forEach { (name, value) -> System.setProperty(name, value) }
+        return AutoCloseable {
+            previous.forEach { (name, value) -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
+            file.delete()
+        }
+    }
+
     companion object {
         private const val ALIAS = "server"
         private val PASSWORD = "test-only".toCharArray()
 
-        /** A new identity: an EC P-256 key and a certificate for localhost, made by the keytool of the running JDK. */
-        fun generate(): TestIdentity {
+        /** A new identity: an EC P-256 key and a certificate that names [host], made by the keytool of the running JDK. */
+        fun generate(host: String = "localhost"): TestIdentity {
             val dir = Files.createTempDirectory("electrum-test")
             try {
                 val store = dir.resolve("identity.p12").toFile()
                 val keytool = File(System.getProperty("java.home"), "bin/keytool").path
                 val process = ProcessBuilder(
                     keytool, "-genkeypair", "-alias", ALIAS, "-keyalg", "EC", "-groupname", "secp256r1",
-                    "-sigalg", "SHA256withECDSA", "-dname", "CN=localhost", "-validity", "3650",
+                    "-sigalg", "SHA256withECDSA", "-dname", "CN=$host", "-ext", "SAN=dns:$host", "-validity", "3650",
                     "-storetype", "PKCS12", "-keystore", store.path,
                     "-storepass", String(PASSWORD), "-keypass", String(PASSWORD),
                 ).redirectErrorStream(true).start()
@@ -57,4 +82,5 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
 internal object TestIdentities {
     val server: TestIdentity by lazy { TestIdentity.generate() }
     val other: TestIdentity by lazy { TestIdentity.generate() }
+    val otherHost: TestIdentity by lazy { TestIdentity.generate("other-host.invalid") }
 }
