@@ -22,9 +22,9 @@
             android:permission="android.permission.DUMP"
             android:targetActivity=".MainActivity" />
         <!--
-            The demo seed's entry (DebugDemoActivity). Only the shell starts it: DUMP keeps out most apps, and DebugDemoActivity checks the caller's uid,
-            because an app signed with the platform key can hold DUMP on an emulator (#1986).
-            It refuses any launch that is not from the shell's uid, and it finishes at once after it starts Lumio, so it never shows a window.
+            The demo seed's entry (DebugDemoActivity). Only the shell starts it: DUMP keeps out most apps, and DebugDemoActivity checks a one-time
+            ticket that only run-as can write, because an app signed with the platform key can hold DUMP on an emulator (#1986).
+            It refuses any launch without the ticket, and it finishes at once after it starts Lumio, so it never shows a window.
         -->
         <activity
             android:name=".DebugDemoActivity"

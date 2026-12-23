@@ -86,7 +86,10 @@ while IFS=$'\t' read -r id themes _title; do
         # The launch logs "opened <id>" when the frame is on screen, or why the seed did not run (an old process still dying). Then one retry.
         for attempt in 1 2 3; do
             adb_ logcat -c
-            adb_ shell am start -W -n "$PKG/.DebugDemoActivity" --ez debugDemoData true --es debugScreen "$id" --es debugProfile "$(profile_of "$id")" >/dev/null
+            # The demo's entry takes only a launch that carries the ticket left in Lumio's private storage, which run-as lets the shell write.
+            ticket="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+            adb_ shell "run-as $PKG sh -c 'mkdir -p files && echo $ticket > files/debug-shell-ticket'"
+            adb_ shell am start -W -n "$PKG/.DebugDemoActivity" --es debugShellTicket "$ticket" --ez debugDemoData true --es debugScreen "$id" --es debugProfile "$(profile_of "$id")" >/dev/null
             for _ in $(seq 1 60); do
                 log="$(adb_ logcat -d -s DebugDemoData:I DebugDemoSeed:E || true)"
                 case "$log" in *"opened $id"*|*"not seeded"*|*"could not be seeded"*) break ;; esac

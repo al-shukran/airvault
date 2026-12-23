@@ -3,31 +3,30 @@ package app.lumio
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
-import android.os.Process
 import app.lensly.DebugLaunch
+import java.io.File
 
 /**
- * Debug-only: the shell's entry to the demo seed and the demo data mode. It takes the extras that a launch of Lumio took before, for example:
+ * Debug-only: the shell's entry to the demo seed and the demo data mode. It takes the extras that a launch of Lumio took before. The shell first
+ * leaves a ticket in Lumio's private storage, then sends the same ticket with the launch, for example:
  *
- *     adb shell am start -n app.lumio/.DebugDemoActivity --es debugDemoSeed "'<24 words>'"
+ *     adb shell "run-as app.lumio sh -c 'mkdir -p files && echo <ticket> > files/debug-shell-ticket'"
+ *     adb shell am start -n app.lumio/.DebugDemoActivity --es debugShellTicket <ticket> --es debugDemoSeed "'<24 words>'"
  *
- * It is exported behind `android.permission.DUMP`, and it seeds only a launch from the shell's uid. DUMP alone is not enough: an app signed with
- * the platform key can hold it on an emulator (#1986). The launcher does not read these extras, so an intent from another app never reaches the
- * demo vault (#1822). This activity starts Lumio through its debug entry with the same
- * extras, applies the demo data mode and seeds the demo vault. Then it opens the hidden area on the seeded wallet, as a debug launch with
- * `debugHidden` does, and finishes.
+ * It is exported behind `android.permission.DUMP`, and it takes only a launch that carries the ticket. DUMP alone is not enough: an app signed
+ * with the platform key can hold it on an emulator (#1986). `run-as` is open to the shell and root only, so no other app can leave or read a
+ * ticket. The caller's uid is not checked: Android reports -1 for `am start` (#4320). The launcher does not read these extras, so an intent from
+ * another app never reaches the demo vault (#1822). This activity starts Lumio through its debug entry with the same extras, applies the demo data
+ * mode and seeds the demo vault. Then it opens the hidden area on the seeded wallet, as a debug launch with `debugHidden` does, and finishes.
  *
  * This file lives in the debug source set only, so release builds never contain it.
  */
 class DebugDemoActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Activity.getLaunchedFromUid is public from API 34 only. Below that it is a hidden method that can be blocked, so the caller cannot be
-        // checked and the launch is refused.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || launchedFromUid != Process.SHELL_UID) {
-            // Any other caller finishes here, before the demo data mode or the seed sees the intent.
+        if (!spendShellTicket()) {
+            // Any other launch finishes here, before the demo data mode or the seed sees the intent.
             finish()
             return
         }
@@ -49,7 +48,18 @@ class DebugDemoActivity : Activity() {
         finish()
     }
 
+    /** True when this launch carries the ticket that the shell left in Lumio's private storage. The ticket then works no more. */
+    private fun spendShellTicket(): Boolean {
+        val file = File(filesDir, TICKET_FILE)
+        val ticket = file.takeIf { it.isFile }?.readText()?.trim()
+        return !ticket.isNullOrEmpty() && intent.getStringExtra(EXTRA_TICKET) == ticket && file.delete()
+    }
+
     private companion object {
+        /** The file, in Lumio's files directory, that the shell writes its ticket to with `run-as`. */
+        const val TICKET_FILE = "debug-shell-ticket"
+        const val EXTRA_TICKET = "debugShellTicket"
+
         /** The launch extra that opens the hidden area. DebugLaunch reads it in CoverActivity. */
         const val EXTRA_HIDDEN = "debugHidden"
 

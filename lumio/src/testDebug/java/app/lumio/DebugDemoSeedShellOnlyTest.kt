@@ -6,8 +6,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
 import app.lumio.demo.DemoFixtures
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -54,15 +56,45 @@ class DebugDemoSeedShellOnlyTest {
         assertEquals("android.permission.DUMP", entry.permission, "DUMP keeps other apps from starting the entry")
     }
 
+    /** The shell's launch carries the ticket that it left with `run-as`. Its uid reads as -1 on a device, so the ticket is all there is (#4320). */
+    @Test
+    fun aLaunchWithTheShellsTicketStartsLumioOnce() {
+        leaveTicket("ticket-1")
+
+        assertEquals("app.lumio.DebugEntry", startedBy("ticket-1"), "the shell's launch did not start Lumio")
+        assertNull(startedBy("ticket-1"), "a ticket worked twice")
+    }
+
+    @Test
+    fun aLaunchWithoutTheShellsTicketIsRefused() {
+        assertNull(startedBy("ticket-1"), "a ticket started Lumio when the shell had left none")
+        leaveTicket("")
+        assertNull(startedBy(""), "an empty ticket started Lumio")
+        leaveTicket("ticket-1")
+        assertNull(startedBy(null), "a launch with no ticket started Lumio")
+        assertNull(startedBy("ticket-2"), "another ticket started Lumio")
+        assertEquals("app.lumio.DebugEntry", startedBy("ticket-1"), "a refused launch spent the shell's ticket")
+    }
+
     @Test
     fun aSeedLaunchNotFromTheShellIsRefusedBeforeItSeeds() {
-        // Robolectric gives this launch no shell uid, which is what a launch by another app looks like to the entry.
+        // This launch carries no ticket, which is what a launch by another app looks like to the entry.
         val intent = Intent(context, DebugDemoActivity::class.java).putExtra("debugDemoSeed", DemoFixtures.MNEMONIC)
         val entry = Robolectric.buildActivity(DebugDemoActivity::class.java, intent).create().get()
 
         val seedStarted = waitUntil(SEED_WAIT_MS) { ShadowLog.getLogsForTag(SEED_TAG).isNotEmpty() }
         assertFalse(seedStarted, "an app's launch of the entry reached the demo seed")
         assertTrue(entry.isFinishing, "the entry must finish without seeding when the shell did not start it")
+    }
+
+    /** Writes the ticket file as `echo` does from the shell, with a newline after the ticket. */
+    private fun leaveTicket(ticket: String) = File(context.filesDir, "debug-shell-ticket").writeText("$ticket\n")
+
+    /** The class that a launch of the entry with [ticket] starts, or null when the entry refuses the launch. */
+    private fun startedBy(ticket: String?): String? {
+        val intent = Intent(context, DebugDemoActivity::class.java).putExtra("debugShellTicket", ticket)
+        val entry = Robolectric.buildActivity(DebugDemoActivity::class.java, intent).create().get()
+        return shadowOf(entry).nextStartedActivity?.component?.className
     }
 
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {

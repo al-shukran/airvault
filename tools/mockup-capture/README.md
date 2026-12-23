@@ -16,7 +16,8 @@ part of the mockups, then the frame number, as in the rendered mockup PNGs), its
 
 ## What the debug build does
 
-Launch extras of `app.lumio/.DebugDemoActivity`, the entry that only the shell can start:
+Launch extras of `app.lumio/.DebugDemoActivity`, the entry that only the shell can start. Every launch also carries a one-time ticket in
+`debugShellTicket`, which the capture script first writes to Lumio's private storage with `run-as` (see [testing](../../docs/testing/README.md#lumio-demo-seed)).
 
 | Extra | Effect |
 | :---- | :----- |
