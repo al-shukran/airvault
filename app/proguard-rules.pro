@@ -28,8 +28,9 @@
 # a reflective use cannot strip a UR type that a sign request needs.
 -keep class com.sparrowwallet.hummingbird.** { *; }
 
-# Logging. A release build writes nothing to logcat, so the Log calls are removed. The debug harness logs decoded QR text, and that
-# code is not in release.
+# Logging. R8 removes the android.util.Log write calls (v, d, i, w, e, wtf, println) from the release build, and
+# scripts/ci/check-release-dex-log.sh fails on a release DEX that still has one. Only android.util.Log is covered: System.out,
+# System.err, printStackTrace, java.util.logging and native code can still write to logcat.
 -assumenosideeffects class android.util.Log {
     public static *** v(...);
     public static *** d(...);
@@ -37,6 +38,12 @@
     public static *** w(...);
     public static *** e(...);
     public static *** wtf(...);
+    public static *** println(...);
+}
+# R8 keeps a call whose result is read. CameraX ends a branch of two suspend lambdas with Log.d (PipeCameraPresenceSource), so the
+# compiled code boxes the result and then drops it. With the value given, R8 removes those calls too.
+-assumevalues class android.util.Log {
+    public static int d(java.lang.String, java.lang.String) return 0;
 }
 
 # jackson 3 (web3j 6) references java.beans annotations that Android lacks.

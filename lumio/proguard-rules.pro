@@ -21,7 +21,8 @@
 -keep class com.sparrowwallet.hummingbird.** { *; }
 -keep class org.brotli.dec.** { *; }
 
-# Logging. A release build writes nothing to logcat, so the Log calls are removed, as in :app.
+# Logging. R8 removes the android.util.Log write calls from the release build, as in :app (app/proguard-rules.pro says what this
+# leaves out). println is the call of OkHttp's Android log handler.
 -assumenosideeffects class android.util.Log {
     public static *** v(...);
     public static *** d(...);
@@ -29,6 +30,11 @@
     public static *** w(...);
     public static *** e(...);
     public static *** wtf(...);
+    public static *** println(...);
+}
+# The two CameraX Log.d calls whose result is read, as in :app.
+-assumevalues class android.util.Log {
+    public static int d(java.lang.String, java.lang.String) return 0;
 }
 
 # jackson 3 (web3j 6) references java.beans annotations that Android lacks.

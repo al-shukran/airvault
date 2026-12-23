@@ -8,7 +8,7 @@ name: nightly
 # `screenshots` run side by side. `fuzz` and `emulator` need `build`, so a master that does not lint or compile stops there. On a
 # master push only `build` and `screenshots` run. `screenshots` re-records the Roborazzi goldens on the Linux runner (the image they
 # must come from), and a changed golden goes to the goldens-refresh branch for review (the compare link is in the run summary) rather than failing the run. `full` (the
-# R8 build and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks), `kani` (every Kani proof) and
+# R8 builds of both apps with their Log check, and OWASP), `fuzz` (real fuzzing), `emulator` (instrumented tests and benchmarks), `kani` (every Kani proof) and
 # `reproducible` (two release builds compared byte for byte) are schedule-only. A scheduled run on an unchanged master runs `full`
 # only (`changes`).
 #
@@ -168,10 +168,11 @@ jobs:
           retention-days: 3
           if-no-files-found: ignore
 
-  # The release build of :app is minified by R8 (app/build.gradle.kts, app/proguard-rules.pro), then the OWASP CVE scan. It runs
-  # here and not in the pull request gate: a cold R8 build is slow, and OWASP depends on NVD being reachable. mapping.txt is written
-  # only when minify runs, so a build that skipped R8 fails this step. It needs no `build`, and the OWASP steps run after a failed
-  # R8 build (`if: !cancelled()`), so a broken build never hides a CVE.
+  # The release builds of :app and :lumio are minified by R8 (each app's build.gradle.kts and proguard-rules.pro), checked for
+  # android.util.Log write calls (check-release-dex-log.sh), then the OWASP CVE scan. It runs here and not in the pull request gate: a
+  # cold R8 build is slow, and OWASP depends on NVD being reachable. mapping.txt is written only when minify runs, so a build that
+  # skipped R8 fails this step. It needs no `build`, and the OWASP steps run after a failed R8 build (`if: !cancelled()`), so a broken
+  # build never hides a CVE.
   full:
     if: github.event_name != 'push'
     runs-on: ubuntu-24.04
@@ -194,17 +195,19 @@ jobs:
         with:
           cache-read-only: true
 
-      # The islands (islands/) are packaged into the release APK, so the Android targets are added before Gradle (see build above).
+      # The islands (islands/) are packaged into the release APKs, so the Android targets are added before Gradle (see build above).
       - name: Rust targets for the islands
         if: ${{ !cancelled() }}
         run: cd islands && rustup target add aarch64-linux-android x86_64-linux-android
 
-      - name: Release build of :app (R8)
+      - name: Release builds of :app and :lumio (R8)
         if: ${{ !cancelled() }}
         run: |
-          ./gradlew :app:assembleRelease
+          ./gradlew :app:assembleRelease :lumio:assembleRelease
           test -s app/build/outputs/mapping/release/mapping.txt
+          test -s lumio/build/outputs/mapping/release/mapping.txt
           scripts/ci/check-release-classpath.sh
+          scripts/ci/check-release-dex-log.sh app/build/outputs/apk/release/app-release-unsigned.apk lumio/build/outputs/apk/release/lumio-release-unsigned.apk
 
       # OWASP dependency-check (guideline 1.8) runs in three steps after the gates, so one run still reports every
       # broken gate. It needs the NVD database. The database is cached per ISO week in the plugin's data directory,
