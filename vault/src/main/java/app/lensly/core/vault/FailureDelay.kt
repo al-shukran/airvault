@@ -62,11 +62,15 @@ import app.airvault.core.islands.Islands
  *     try is counted, this process keeps the erase owed in memory, and a new process gives that one verdict; its count puts the state
  *     above the erase count, so at most one verdict follows the last allowed try. Two faults in a row on right last tries (a reset that
  *     is not saved, or a crash) can erase the vault on the right password: an accepted cost, as in item 15.
- * 19. Cancel the device-authentication prompt on the last allowed try of a check that never promotes. A wrong password shows the
- *     same prompt as a Duress Password there, and the vault is erased when the step does not finish. The App Password is not told from
- *     a Duress Password until the step ends, so a cancelled prompt on the last try erases the vault for the App Password too: an
- *     accepted cost of hiding the Duress Password. A process ended under the prompt runs no code, so item 18 holds: the count stays at
- *     the erase count, one more verdict follows, and the ended try gave none.
+ * 19. Cancel the device-authentication prompt, on any try or on the last allowed one. Every password check, the unlock included, runs
+ *     the hardware step for every password, a wrong one on random bytes, so a wrong, an App and a Duress Password show the same prompt,
+ *     and a cancelled prompt ends the try alike for all three, with the try counted: the prompt does not tell whether a password is
+ *     valid. On the last allowed try the vault is erased when the step does not finish. No password is told from another until the step
+ *     ends, so a cancelled prompt on the last try erases the vault for the App Password too: an accepted cost of treating every
+ *     password alike. A process ended under the prompt runs no code, so item 18 holds: the count stays at the erase count, one more
+ *     verdict follows, and the ended try gave none. The cover gallery's gate asks before it looks at the password or the vault (see
+ *     [Vault.deviceCheck]), on a key with a shorter authentication window than the hardware key's, so its prompt does not tell whether a
+ *     vault exists either, and no second prompt follows it.
  */
 
 /**

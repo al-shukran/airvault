@@ -60,12 +60,79 @@ class VaultDeviceAuthTest {
     }
 
     @Test
-    fun aWrongPasswordIsRejectedBeforeTheOwnerIsAsked() {
+    fun aWrongPasswordAtTheUnlockAsksOnceAndIsThenRejected() {
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         keys.hardwareAuthRequired = true
 
         assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(WRONG.toCharArray()) })
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aDeclinedPromptEndsTheUnlockAlikeForEveryPassword() {
+        createWithDuress()
+        answer = false
+
+        for (password in listOf(WRONG, APP, DURESS)) {
+            keys.hardwareAuthRequired = true
+            asked = 0
+            assertFailsWith<VaultAuthRequiredException>(password) { runBlocking { vault.unlock(password.toCharArray()) } }
+            assertEquals(1, asked, password)
+            assertTrue(vault.exists(), password)
+            clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        }
+        // No try promoted the decoy or cleared the count: each one stayed a counted try.
+        assertEquals(3, vault.failureCountForTesting())
+    }
+
+    @Test
+    fun aDeclinedPromptOnTheLastTryOfAnUnlockErasesForEveryPassword() {
+        for (password in listOf(WRONG, DURESS, APP)) {
+            answer = true
+            val own = lastTryVault("unlock-$password")
+            keys.hardwareAuthRequired = true
+            answer = false
+            asked = 0
+
+            assertEquals(UnlockResult.Erased, runBlocking { own.unlock(password.toCharArray()) }, password)
+            assertEquals(1, asked, password)
+            assertFalse(own.exists(), password)
+        }
+    }
+
+    @Test
+    fun theDeviceCheckAsksWhenTheHardwareKeyWould() {
+        assertTrue(runBlocking { vault.deviceCheck() })
+        assertEquals(0, asked, "A fresh authentication is not asked for again")
+
+        keys.hardwareAuthRequired = true
+        answer = false
+        assertFalse(runBlocking { vault.deviceCheck() })
+        assertEquals(1, asked)
+
+        answer = true
+        assertTrue(runBlocking { vault.deviceCheck() })
+        assertEquals(2, asked)
+    }
+
+    @Test
+    fun aDeviceThatRefusesTheDeviceCheckKeyGoesOnWithoutAsking() {
+        keys.deviceCheckKeyRefused = true
+        keys.hardwareAuthRequired = true
+
+        assertTrue(runBlocking { vault.deviceCheck() })
         assertEquals(0, asked)
+    }
+
+    @Test
+    fun aWipeRemovesTheDeviceCheckKey() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+        assertTrue(runBlocking { vault.deviceCheck() })
+        assertTrue(keys.deviceCheckKeyPresent)
+
+        vault.wipe()
+
+        assertFalse(keys.deviceCheckKeyPresent)
     }
 
     @Test

@@ -87,9 +87,9 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  *
  * `unlock.bin` holds two slots: one for the real vault and one for the Decoy Vault that a Duress Password opens. Its size
  * never changes (see [VaultKeyFile]). [unlock] derives `K_sw` once and tries it on both slots, so the Duress Password
- * costs what the App Password costs. At an unlock a wrong password pays the same stretch and skips only the hardware unwrap
- * that a real or decoy password runs. A check that never promotes runs that step for a wrong password too. On its last allowed try,
- * a step cut short (a cancelled prompt included) erases the vault, whichever password was typed, the App Password too.
+ * costs what the App Password costs. A wrong password pays the same stretch and runs the same hardware unwrap, on random bytes, at
+ * every password check, the unlock included, so it asks for device authentication whenever a real or decoy password does. On the last
+ * allowed try, a step cut short (a cancelled prompt included) erases the vault, whichever password was typed, the App Password too.
  *
  * Unlocking with the Duress Password erases the real vault and promotes the decoy to be the vault: [unlock] commits a new `unlock.bin`
  * that holds the decoy's key under the same password in a real slot and random bytes in the other, so the old vault key is gone from that
@@ -314,7 +314,13 @@ class Vault constructor(
      * erase is recorded; an erase that left no record returns [UnlockResult.Rejected], and the next try runs it again (see [eraseLocked]).
      * A try whose count cannot be saved is refused the same way, before its password is checked.
      *
-     * @throws VaultException if the password is correct but the stored state is damaged or the hardware key is gone.
+     * Every password that is checked runs the hardware step, a wrong one too, so each asks for device authentication when the hardware
+     * key needs one. A prompt the owner declines ends the try with [VaultAuthRequiredException] for every password, and the try stays
+     * counted. On the last allowed try, a hardware step that does not finish (a declined prompt, a Keystore failure) erases the vault for
+     * every password, the App Password too, and the result is [UnlockResult.Erased].
+     *
+     * @throws VaultAuthRequiredException if the owner declines the device authentication, whichever password was typed.
+     * @throws VaultException if the stored state is damaged or the Keystore refuses the hardware step.
      */
     suspend fun unlock(password: CharArray): UnlockResult =
         withContext(Dispatchers.IO) { mutex.withLock { unlockLocked(password, promote = true) } }
@@ -327,6 +333,51 @@ class Vault constructor(
      */
     suspend fun verify(password: CharArray): UnlockResult =
         withContext(Dispatchers.IO) { mutex.withLock { unlockLocked(password, promote = false) } }
+
+    /**
+     * The device check of the cover gallery's gate, which runs before the gate looks at a password or at the vault. It uses the device
+     * check key (see [VaultKeys.useDeviceCheckKey]), which needs a device authentication whenever the hardware key does and a little
+     * sooner, and asks the owner for one when the Keystore refuses for want of it, as the hardware step of [unlock] would. An
+     * authentication that passes this check is still fresh for the hardware key when the same try reaches its hardware step (see
+     * [VaultKeystore.DEVICE_CHECK_MARGIN_SECONDS]), so that step never asks again. False when the owner declines; the
+     * gate then ends the try. True when the key needed no authentication or the owner gave one, and also when the key cannot be made or
+     * used for any other reason, such as a device with no screen lock: the gate then goes on without the check. It reads no vault file and
+     * no password, and it counts and erases nothing, so it runs the same before setup, with a vault and after an erase.
+     */
+    suspend fun deviceCheck(): Boolean =
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                try {
+                    keystore(DEVICE_CHECK_FAILURE) { keys.useDeviceCheckKey() }
+                    true
+                } catch (e: VaultAuthRequiredException) {
+                    authorize()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    true
+                }
+            }
+        }
+
+    /**
+     * Uses the device check key once more, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
+     * runs one hardware-backed unwrap after its stretch, so a try with no vault runs one hardware key operation there too. Every failure
+     * is ignored, and nothing is read, counted or erased.
+     */
+    suspend fun spendDeviceCheckKeyUse() {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                try {
+                    keys.useDeviceCheckKey()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The use only spends the time of a key operation.
+                }
+            }
+        }
+    }
 
     /**
      * Opens the real vault from its Vault Key, for Lumio's biometric unlock, which keeps that key sealed under a biometric key (see
@@ -1325,9 +1376,11 @@ class Vault constructor(
      * checked. Otherwise the try is counted first, so a try that a restart or an error cuts short still counts. A password that opens
      * neither slot is a wrong try, and it is [Checked.Refused] too, unless it is the owner's last allowed wrong try: that erases the
      * vault instead, and the result is [Checked.Erased]. Otherwise the result holds the slot the password opened, and the caller closes
-     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. Unless [promote], a wrong password
-     * runs the hardware step too, so it asks for device authentication whenever a Duress Password does. On the last allowed try such a
-     * step that does not finish (a cancelled prompt, a Keystore failure) erases the vault, for every password.
+     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. Every password that is checked runs
+     * the same hardware step, at the unlock as at a check that never promotes: a wrong password runs it on random bytes, so it asks for
+     * device authentication whenever an App or Duress Password does, and a step that throws ends the try alike for all three. On the last
+     * allowed try a step that does not finish (a cancelled prompt, a Keystore failure) erases the vault, for every password, the App
+     * Password too.
      */
     private suspend fun checkPasswordLocked(password: CharArray, promote: Boolean): Checked {
         val nfc = PasswordForm.nfcOrNull(password)
@@ -1342,9 +1395,8 @@ class Vault constructor(
      * The check of [checkPasswordLocked], with [nfc], the NFC form of [password], or null when [password] is NFC already. A password that
      * is not NFC derives two keys, the typed text's and its NFC form's, always both and in that order, so the cost depends on the form
      * typed and never on the outcome: a real, a decoy and a wrong password pay the same stretches, and the try is counted once. The stretch
-     * dominates the cost. A real or decoy password then runs one hardware-backed unwrap. At an unlock a wrong password skips it, a
-     * difference far less than a stretch; at a check that never promotes it runs one too. The typed text's key wins when both open a slot, so a vault made from the raw text keeps
-     * opening. A vault made now holds the NFC form.
+     * dominates the cost. Every password then runs one hardware-backed unwrap, a wrong one on random bytes. The typed text's key wins
+     * when both open a slot, so a vault made from the raw text keeps opening. A vault made now holds the NFC form.
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
         // An erase that left no record runs again before anything else, and no password is tried until it is recorded.
@@ -1384,17 +1436,16 @@ class Vault constructor(
                 // Two slots opening under one password is a damaged file, which is unverifiable, so the vault is erased.
                 return erasedCheck()
             }
-            // At an unlock a wrong password ends here. A check that never promotes goes on: a Duress Password runs the hardware step
-            // there, so a wrong password runs it too, on random bytes (#4165).
-            if (opened.isEmpty() && promote) return wrongTry(counted)
-            // The software layer authenticated, so the password is right. Which vault it opened is known only from the hardware step, so the
+            // A wrong password goes on to the hardware step too, on random bytes, at every check: an App or Duress Password runs that
+            // step, so all three ask for device authentication alike (#4165).
+            // For a password whose software layer authenticated, which vault it opened is known only from the hardware step, so the
             // success is recorded after that step. A right password whose hardware step is cut short keeps its counted try (FailureDelay
             // threat 15). The decoy's password clears the count after its promotion is committed, not here (see [promoteLocked]).
             // A hardware key that is gone for good, or a slot that holds no vault key and role, cannot be repaired: the vault is erased.
-            // The last allowed try of a check that never promotes: a wrong or Duress Password must erase even when this step is cut
-            // short. No password is known to be the App Password before the step ends, so every password is treated alike. A process
-            // that ends under the prompt leaves the count at the erase count, which gets one more verdict (FailureDelay threat 19).
-            val lastTry = !promote && FailureDelay.erases(counted)
+            // The last allowed try: a wrong password must erase even when this step is cut short, and so must a Duress Password at a
+            // check that never promotes. No password is told from another before the step ends, so every password is treated alike. A
+            // process that ends under the prompt leaves the count at the erase count, which gets one more verdict (FailureDelay threat 19).
+            val lastTry = FailureDelay.erases(counted)
             val unwrapped = try {
                 withHardwareAuth {
                     val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
@@ -2502,6 +2553,7 @@ class Vault constructor(
         const val UNKNOWN_SECURITY_LEVEL = -1
         const val HARDWARE_FAILURE = "The vault's hardware key cannot unwrap the vault key."
         const val HEADER_UNVERIFIED = "The vault header does not verify."
+        const val DEVICE_CHECK_FAILURE = "The device check key cannot be used."
         const val MARKER_BYTES = 32
 
         /** The size of a hardware-wrapped blob: the IV, the Vault Key, its role byte and the 16-byte tag. */
