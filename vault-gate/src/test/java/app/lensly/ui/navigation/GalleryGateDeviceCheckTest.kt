@@ -36,12 +36,14 @@ class GalleryGateDeviceCheckTest {
     private val keys = MemoryKeystore()
     private var asked = 0
     private var answer = false
+    private var promptFails = false
     private var stretchPasses = 0
 
     private val layout by lazy { VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos")) }
     private val vault by lazy {
         Vault(layout, keys, clock, KDF, authorize = {
             asked++
+            check(!promptFails) { "the prompt could not be shown" }
             if (answer) {
                 keys.hardwareAuthRequired = false
                 keys.deviceCheckAuthRequired = false
@@ -155,6 +157,40 @@ class GalleryGateDeviceCheckTest {
         answer = true
         asked = 0
         assertEquals(1, assertNotNull(gallery(APP)).list().size)
+        assertEquals(1, asked)
+    }
+
+    @Test
+    fun aPromptThatFailsEndsTheTryAsADeclinedOne() {
+        for (state in listOf("before setup", "with a vault")) {
+            if (state == "with a vault") createVaultWithDuress()
+            keys.hardwareAuthRequired = true
+            promptFails = true
+            asked = 0
+            val typed = APP.toCharArray()
+
+            assertNull(runBlocking { galleryStoreFor(vault, layout, typed, stretchPass = { stretchPasses++ }) }, state)
+
+            assertEquals(1, asked, state)
+            assertTrue(typed.all { it == 0.toChar() }, "$state: the password is zeroed")
+            assertEquals(0, stretchPasses, state)
+            keys.hardwareAuthRequired = false
+            promptFails = false
+        }
+        assertEquals(0, vault.failureCountForTesting())
+        assertTrue(vault.exists())
+    }
+
+    @Test
+    fun aCheckKeyThatExpiresDuringTheStretchOfATryWithNoVaultDoesNotAskAgain() {
+        keys.hardwareAuthRequired = true
+        answer = true
+        val before = keys.deviceCheckKeyUses
+
+        assertNull(runBlocking { galleryStoreFor(vault, layout, WRONG.toCharArray(), stretchPass = { keys.deviceCheckAuthRequired = true }) })
+
+        assertTrue(keys.deviceCheckAuthRequired, "the second call was refused")
+        assertEquals(2, keys.deviceCheckKeyUses - before)
         assertEquals(1, asked)
     }
 

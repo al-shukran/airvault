@@ -362,15 +362,18 @@ class Vault constructor(
         }
 
     /**
-     * Uses the device check key once more, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
-     * runs one hardware key operation after its stretch, so a try with no vault runs one there too. Every failure is ignored, and
-     * nothing is read, counted or erased.
+     * Calls the device check key once more, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
+     * calls a hardware-backed key after its stretch, so a try with no vault calls one there too (see [useDeviceCheckKeyQuietly]). Every
+     * failure is ignored, and nothing is read, counted or erased.
      */
     suspend fun spendDeviceCheckKeyUse() {
         withContext(Dispatchers.IO) { mutex.withLock { useDeviceCheckKeyQuietly() } }
     }
 
-    /** One use of the device check key that only spends the time of a hardware key operation: no prompt, and every failure is ignored. */
+    /**
+     * One call of the device check key that only stands in for a hardware key operation: no prompt, and every failure is ignored. It is a
+     * full operation while the key's window ([VaultKeystore.DEVICE_CHECK_AUTH_SECONDS]) is open. After it the Keystore refuses the call.
+     */
     private fun useDeviceCheckKeyQuietly() {
         try {
             keys.useDeviceCheckKey()
@@ -1926,7 +1929,7 @@ class Vault constructor(
 
     /**
      * [spendKdfTime], then one use of the device check key, then the refusal. A try that is checked runs one hardware-backed unwrap after
-     * its stretches, so a refused try runs one hardware key operation there too, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
+     * its stretches, so a refused try calls a hardware-backed key there too, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
      * key that is gone for good leaves a vault no password opens, so that is erased instead.
      */
     private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused, derivations: Int): Checked = try {

@@ -4,6 +4,7 @@ import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.UserNotAuthenticatedException
 import java.io.File
 import java.security.GeneralSecurityException
+import java.security.ProviderException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -122,6 +123,41 @@ class VaultDeviceAuthTest {
 
         assertTrue(runBlocking { vault.deviceCheck() })
         assertEquals(0, asked)
+    }
+
+    @Test
+    fun aTryRefusedByADelayCallsTheCheckKeyOnceAndNeverAsks() {
+        createWithDuress()
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(WRONG.toCharArray()) })
+        keys.hardwareAuthRequired = true
+        asked = 0
+
+        for (password in listOf(APP, DURESS, WRONG)) {
+            val before = keys.deviceCheckKeyUses
+            assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(password.toCharArray()) }, password)
+            assertEquals(UnlockResult.Rejected, runBlocking { vault.verify(password.toCharArray()) }, password)
+            assertEquals(2, keys.deviceCheckKeyUses - before, password)
+        }
+        assertEquals(0, asked)
+        assertEquals(1, vault.failureCountForTesting())
+    }
+
+    @Test
+    fun aCheckKeyThatFailsDuringADelayChangesNothing() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(WRONG.toCharArray()) })
+
+        for (failure in listOf(VaultException("refused"), VaultKeyInvalidatedException("gone"), GeneralSecurityException("boom"), ProviderException("boom"))) {
+            val failing = object : VaultKeys by keys {
+                override fun useDeviceCheckKey() = throw failure
+            }
+            val own = Vault(VaultLayout(File(tmp.root, "vault")), failing, clock, KDF)
+
+            assertEquals(UnlockResult.Rejected, runBlocking { own.unlock(APP.toCharArray()) }, "$failure")
+            assertEquals(UnlockResult.Rejected, runBlocking { own.verify(APP.toCharArray()) }, "$failure")
+            assertTrue(own.exists(), "$failure")
+            assertEquals(1, own.failureCountForTesting(), "$failure")
+        }
     }
 
     @Test
