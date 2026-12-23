@@ -19,6 +19,7 @@ import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.PasswordPolicy
 import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
+import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.PasswordCheck
@@ -40,6 +41,9 @@ sealed interface ChangeOutcome {
 
     /** The device check of the current password was cancelled or failed. The vault stays open, and the try stays counted. */
     data object Cancelled : ChangeOutcome
+
+    /** The device check that writing the new password needs was declined. Nothing changed, the vault stays open, and no try is counted. */
+    data object WriteDeclined : ChangeOutcome
 
     /** The new password is in place, and the old one no longer opens the vault. */
     data object Changed : ChangeOutcome
@@ -78,6 +82,8 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
                 is CreateResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 CreateResult.DeviceUnsupported, CreateResult.BackupAllowed -> ChangeOutcome.Unavailable
             }
+        } catch (e: VaultAuthRequiredException) {
+            ChangeOutcome.WriteDeclined
         } catch (e: VaultException) {
             ChangeOutcome.Unavailable
         } catch (e: IllegalStateException) {
@@ -93,7 +99,8 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
  * own change such as the Duress Password. [onLeave] is Back and Done; Back and the lock icon do nothing while the check or the change runs. [onLocked] runs when the vault was locked before the change could run,
  * [onUnavailable] when the vault cannot be checked or changed, and [onErased] when the change or the current-password check erased the vault.
  * The app decides where each of them goes. With [eraseWarning], the current-password step shows the tries left before the erase in the app's
- * words, read each time that password is asked, once the next wrong try can erase the vault (#3701).
+ * words, read each time that password is asked, once the next wrong try can erase the vault (#3701). A change whose device check is declined
+ * stays on the last step and says so; typing the new password again tries once more (#4341).
  */
 @Composable
 fun ChangePasswordFlow(
@@ -151,6 +158,7 @@ fun ChangePasswordFlow(
                 changed = work.changed,
                 eraseWarning = triesLeft?.let { eraseWarning?.invoke(it) },
                 cancelled = work.cancelled,
+                writeDeclined = work.writeDeclined,
             ),
             onKey = { c ->
                 if (!work.busy && !work.changed && buffer.append(c)) {
@@ -194,14 +202,12 @@ fun ChangePasswordFlow(
                         val matches = expected != null && PasswordForm.sameText(expected, second)
                         second.fill('\u0000')
                         clearEntry()
+                        work.writeDeclined = false
                         if (expected == null || !matches) {
                             work.error = PolicyError.Mismatch
                         } else {
                             // The vault zeroes the array it is given, so the change gets a copy.
-                            val next = expected.copyOf()
-                            expected.fill('\u0000')
-                            work.first = null
-                            work.change(change, next)
+                            work.change(change, expected.copyOf())
                         }
                     }
                 }
@@ -232,6 +238,9 @@ internal class ChangePasswordWork : ViewModel() {
     var cancelled by mutableStateOf(false)
         private set
 
+    /** The device check of the last change was declined. False again once the Confirm step is sent again. */
+    var writeDeclined by mutableStateOf(false)
+
     /** An outcome that leaves the flow: [ChangeOutcome.Locked], [ChangeOutcome.Erased] or Unavailable. The screen routes it. */
     var exit by mutableStateOf<ChangeOutcome?>(null)
         private set
@@ -242,7 +251,7 @@ internal class ChangePasswordWork : ViewModel() {
         busy = false
     }
 
-    /** The first new password, held only between the New and Confirm steps. Zeroed when the screen is left. */
+    /** The first new password, held from the New step until the change ends. A declined change keeps it for the next try. Zeroed when the screen is left. */
     var first: CharArray? = null
 
     /** Checks [current], which [verifyCurrent] zeroes. */
@@ -270,7 +279,9 @@ internal class ChangePasswordWork : ViewModel() {
     fun change(change: suspend (CharArray) -> ChangeOutcome, next: CharArray) {
         busy = true
         viewModelScope.launch {
-            when (val outcome = change(next)) {
+            val outcome = change(next)
+            if (outcome != ChangeOutcome.WriteDeclined) clearFirst()
+            when (outcome) {
                 ChangeOutcome.Changed -> {
                     changed = true
                     busy = false
@@ -285,15 +296,21 @@ internal class ChangePasswordWork : ViewModel() {
                     error = PolicyError.SameAsApp
                     busy = false
                 }
+                ChangeOutcome.WriteDeclined -> {
+                    writeDeclined = true
+                    busy = false
+                }
                 else -> exit = outcome
             }
         }
     }
 
-    override fun onCleared() {
+    private fun clearFirst() {
         first?.fill('\u0000')
         first = null
     }
+
+    override fun onCleared() = clearFirst()
 }
 
 /**

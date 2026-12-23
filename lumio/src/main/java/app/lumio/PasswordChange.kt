@@ -23,6 +23,9 @@ sealed interface PasswordChange {
     /** The device check of the current password was cancelled or failed. Nothing changed, the vault stays open, and the try stays counted. */
     data object Cancelled : PasswordChange
 
+    /** The device check that writing the new password needs was declined. Nothing changed, the vault stays open, and no try is counted. */
+    data object WriteDeclined : PasswordChange
+
     /** The vault was locked before the change could run. Nothing changed. */
     data object Locked : PasswordChange
 
@@ -55,6 +58,7 @@ suspend fun changeLumioPassword(gate: VaultGate, current: CharArray, password: C
                 if (outcome.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,
             )
         ChangeOutcome.Locked -> PasswordChange.Locked
+        ChangeOutcome.WriteDeclined -> PasswordChange.WriteDeclined
         else -> PasswordChange.Unavailable
     }
 }

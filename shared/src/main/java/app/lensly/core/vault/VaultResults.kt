@@ -32,6 +32,9 @@ sealed interface DuressResult {
     /** The populate step left the Decoy Vault without a wallet, so the Duress Password was not enabled. */
     data object DecoyEmpty : DuressResult
 
+    /** The owner declined the device authentication that sealing the decoy's slot needs. The vault is as it was, with any earlier decoy. */
+    data object Declined : DuressResult
+
     /**
      * The new vault key file could not be written and read back, or the decoy could not be made. The vault is as it was, unless the undo
      * of a half-made decoy failed and its erase is only owed: then the next gate erases it.

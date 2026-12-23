@@ -10,10 +10,12 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lumio.ui.firstrun.NewPasswordProblem
 import java.io.File
+import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -35,7 +37,13 @@ class PasswordChangeTest {
 
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
-    private val keys = MemoryKeystore()
+    private val memory = MemoryKeystore()
+
+    /** Once set, the device authentication runs out after the next use of the hardware key, so the check passes and the write asks again. */
+    private var authEndsAfterNextUse = false
+    private val keys: VaultKeys = object : VaultKeys by memory {
+        override fun hardwareKey(): SecretKey = memory.hardwareKey().also { if (authEndsAfterNextUse) memory.hardwareAuthRequired = true }
+    }
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KDF) }
     private val gate by lazy { testVaultGate(vault) }
 
@@ -53,14 +61,31 @@ class PasswordChangeTest {
     @Test
     fun aCancelledDeviceCheckChangesNothing() = runBlocking {
         create()
-        keys.hardwareAuthRequired = true
+        memory.hardwareAuthRequired = true
 
         assertEquals(PasswordChange.Cancelled, changeLumioPassword(gate, OLD, NEW, NEW))
 
         assertNotNull(gate.openSession(), "The vault stays open.")
         assertEquals(1, vault.failureCountForTesting(), "The try is counted.")
-        keys.hardwareAuthRequired = false
+        memory.hardwareAuthRequired = false
         gate.lock()
+        unlocked(unlockAfterDelay(OLD)).close()
+    }
+
+    /** The right current password passes, and the owner cancels the prompt of the write: nothing changes and no try counts (#4341). */
+    @Test
+    fun aDeclinedWriteChangesNothing() = runBlocking {
+        create()
+        authEndsAfterNextUse = true
+
+        assertEquals(PasswordChange.WriteDeclined, changeLumioPassword(gate, OLD, NEW, NEW))
+
+        assertNotNull(gate.openSession(), "The vault stays open.")
+        assertEquals(0, vault.failureCountForTesting(), "No try is counted.")
+        authEndsAfterNextUse = false
+        memory.hardwareAuthRequired = false
+        gate.lock()
+        assertEquals(UnlockResult.Rejected, unlockAfterDelay(NEW))
         unlocked(unlockAfterDelay(OLD)).close()
     }
 

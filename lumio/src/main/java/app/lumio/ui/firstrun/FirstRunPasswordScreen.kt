@@ -31,6 +31,7 @@ import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.theme.ClearAirSpacing
 import androidx.compose.ui.text.TextStyle
 import app.lensly.ui.theme.ClearAirType
@@ -44,8 +45,8 @@ import app.lumio.ui.kit.NoteCard
 import app.lumio.ui.kit.ClearAirPrimaryButton
 import app.lumio.ui.kit.TypedPassword
 
-/** The first problem with a new App Password or Duress Password. [SameAsLumio] is only a Duress Password that opens the real vault. Null means the password is acceptable and the repeat matches it. */
-enum class NewPasswordProblem { TooShort, TooWeak, Mismatch, SameAsLumio }
+/** The first problem with a new App Password or Duress Password. [SameAsLumio] is only a Duress Password that opens the real vault, and [NotConfirmed] only a Duress Password set whose device check was declined. Null means the password is acceptable and the repeat matches it. */
+enum class NewPasswordProblem { TooShort, TooWeak, Mismatch, SameAsLumio, NotConfirmed }
 
 /**
  * The first problem with [password] and its [repeat], or null when both are acceptable. The policy is checked first, as the gate does. Both arrays
@@ -221,6 +222,7 @@ internal fun policyMessage(problem: NewPasswordProblem?): String? = when (proble
     NewPasswordProblem.TooShort -> "Use at least $MIN_PASSWORD_LENGTH characters."
     NewPasswordProblem.TooWeak -> "Too easy to guess. Add variety."
     NewPasswordProblem.SameAsLumio -> "That's your Lumio password. Use a different one."
+    NewPasswordProblem.NotConfirmed -> WRITE_DECLINED_NOTICE
     NewPasswordProblem.Mismatch, null -> null
 }
 

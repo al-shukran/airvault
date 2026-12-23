@@ -5,10 +5,12 @@ import android.security.keystore.UserNotAuthenticatedException
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.ProviderException
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -250,6 +252,98 @@ class VaultDeviceAuthTest {
         assertTrue(own.exists())
     }
 
+    /** #4341: the prompt comes before the key file is written, so a declined one leaves the old App Password and counts no try. */
+    @Test
+    fun aDeclinedPromptAtAPasswordChangeChangesNothing() {
+        createWithDuress()
+        val session = opened(APP)
+        val before = keyFile().readBytes()
+        declineFromNow()
+
+        assertFailsWith<VaultAuthRequiredException> { runBlocking { vault.rekey(session, NEW.toCharArray()) } }
+
+        assertEquals(1, asked)
+        assertContentEquals(before, keyFile().readBytes())
+        assertEquals(0, vault.failureCountForTesting())
+        session.close()
+        keys.hardwareAuthRequired = false
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(NEW.toCharArray()) })
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        opened(APP).close()
+        assertEquals(1, opened(DURESS).also { it.close() }.side, "the Duress Password still opens its decoy")
+    }
+
+    /** #4341: a declined prompt at a Duress Password set keeps the earlier Duress Password with its decoy, and leaves nothing of the new decoy. */
+    @Test
+    fun aDeclinedPromptAtADuressSetKeepsTheEarlierDecoyAndLeavesNoNewOne() {
+        createWithDuress()
+        val session = opened(APP)
+        val before = keyFile().readBytes()
+        val realKey = session.copyOfVaultKey()
+        val layout = VaultLayout(File(tmp.root, "vault"))
+        val free = WalletPad(layout, keys, realKey, session.side).freeSlots()
+        var decoyKey = ByteArray(0)
+        var decoyWallet = ""
+        declineFromNow()
+
+        val result = runBlocking {
+            vault.setDuress(session, NEW.toCharArray()) {
+                decoyKey = it.copyOfVaultKey()
+                decoyWallet = it.createWallet()
+            }
+        }
+
+        assertEquals(DuressResult.Declined, result)
+        assertEquals(1, asked)
+        assertContentEquals(before, keyFile().readBytes())
+        assertEquals(0, vault.failureCountForTesting())
+        assertNull(WalletFolder.walletKeyOf(keys, layout.walletDir(decoyWallet), decoyKey, decoyWallet), "the new decoy's wallet is gone")
+        assertEquals(free, WalletPad(layout, keys, realKey, session.side).freeSlots(), "the real vault has its spare slots back")
+        session.close()
+        keys.hardwareAuthRequired = false
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(NEW.toCharArray()) })
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        opened(APP).close()
+        val decoy = opened(DURESS)
+        assertEquals(1, decoy.side)
+        assertEquals(1, decoy.listWallets().size, "the earlier decoy keeps its wallet")
+        decoy.close()
+    }
+
+    /** #4341: once the new decoy's slot is written nothing asks again, so no prompt can make the drop of that decoy fail and erase the vault. */
+    @Test
+    fun aDuressSetThatFailsAfterItsSlotIsWrittenDropsTheDecoyWithoutAsking() {
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+        val session = opened(APP)
+
+        val result = runBlocking {
+            vault.setDuress(session, DURESS.toCharArray(), populate = { it.createWallet() }, fillRecords = {
+                declineFromNow()
+                throw VaultException("The records cannot be written.")
+            })
+        }
+
+        assertEquals(DuressResult.Failed, result)
+        assertEquals(0, asked)
+        assertTrue(vault.exists())
+        session.close()
+        keys.hardwareAuthRequired = false
+        assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(DURESS.toCharArray()) })
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        opened(APP).close()
+    }
+
+    /** The authentication of the last check has run out, and the owner cancels every prompt from here on. */
+    private fun declineFromNow() {
+        keys.hardwareAuthRequired = true
+        answer = false
+        asked = 0
+    }
+
+    private fun keyFile(): File = VaultLayout(File(tmp.root, "vault")).vaultKey
+
+    private fun opened(password: String): VaultSession = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(password.toCharArray()) }).session
+
     private class ProcessEnded : Error()
 
     /** A vault with a Duress Password and erase count 3, two wrong tries made, so the next check is the last allowed one. */
@@ -337,6 +431,7 @@ class VaultDeviceAuthTest {
         const val APP = "TEST_ONLY_q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DECOMPOSED = "TEST_ONLY_e\u0301q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DURESS = "TEST_ONLY_m4Kp!9Sd#Lf2Hj6Gt1Yx"
+        const val NEW = "TEST_ONLY_Hj3!kP9wQz#Lm6Tn2Ysd"
         const val WRONG = "TEST_ONLY_Zx8#Vb2!Nm5\$Qw7%Ld4"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }

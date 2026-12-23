@@ -32,8 +32,11 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.components.typeOnKeyboard
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
+import app.lensly.ui.settings.ChangeOutcome
 import app.lensly.ui.theme.CoverTheme
 import java.io.File
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
@@ -52,7 +55,7 @@ import org.robolectric.annotation.GraphicsMode
  * Every Lensly step that checks the App Password runs the phone's own check. When the owner cancels it, the step stays, says that the screen lock
  * was not confirmed and that the try counts, and keeps the warning of the tries left. It never leaves for the unavailable notice, and the vault
  * stays open (#4324). Each step is opened through Lensly's real hidden graph, and the password typed is the right one, so a step that took a
- * cancelled check as accepted would move on and fail here. The check before a signature is in SignFlowTest and ConfirmPasswordWarningTest.
+ * cancelled check as accepted would move on and fail here. A prompt declined at the write of a new password keeps the step too, and counts no try (#4341). The check before a signature is in SignFlowTest and ConfirmPasswordWarningTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-port-420dpi")
@@ -127,6 +130,67 @@ class CancelledDeviceCheckRoutesTest {
         click("Continue")
     }
 
+    @Test
+    fun changePasswordStaysOnItsLastStepWhenTheWriteIsDeclined() {
+        openVault()
+        assertStaysAfterADeclinedWrite(HiddenRoute.CHANGE_PASSWORD, opensSide = 0)
+        assertEquals(UnlockResult.Rejected, unlock(APP), "the change made by the next try replaced the old password")
+    }
+
+    @Test
+    fun setDuressPasswordStaysOnItsLastStepWhenTheWriteIsDeclined() {
+        openVault()
+        assertEquals(ChangeOutcome.Changed, runBlocking { setDuressWith(gate, EARLIER.toCharArray()) })
+        assertStaysAfterADeclinedWrite(HiddenRoute.DURESS, opensSide = 1)
+    }
+
+    /**
+     * The password check passes, and the owner then cancels the prompt of the write itself. The last step stays with its own notice, no password
+     * changes, the vault stays open and no try is counted (#4341). The new password typed again then makes the change, and opens vault [opensSide].
+     */
+    private fun assertStaysAfterADeclinedWrite(route: String, opensSide: Int) {
+        show(route)
+        awaitUntil { keyboardUp() }
+        submit(APP)
+        awaitUntil { showing("Step 2 of 3") }
+        submit(NEW)
+        awaitUntil { showing("Step 3 of 3") }
+        val keyFile = VaultLayout(File(tmp.root, "vault")).vaultKey
+        val before = keyFile.readBytes()
+        keys.hardwareAuthRequired = true
+
+        submit(NEW)
+        awaitUntil { showing(WRITE_DECLINED_NOTICE) }
+
+        assertTrue(showing(WRITE_DECLINED_NOTICE), "the step says that nothing changed")
+        assertEquals(1, linesOf(WRITE_DECLINED_NOTICE), "the notice fits one line of a 360 dp phone")
+        assertTrue(showing("Step 3 of 3") && keyboardUp(), "the step still asks for the new password")
+        assertEquals(route, nav.currentDestination?.route, "the step does not leave")
+        assertContentEquals(before, keyFile.readBytes(), "no password changed")
+        assertNotNull(gate.openSession(), "the vault stays open")
+        assertEquals(0, vault.failureCountForTesting(), "no try is counted")
+
+        submit(WRONG)
+        awaitUntil { showing("The two passwords do not match") }
+        assertTrue(showing("The two passwords do not match"), "the next try is checked")
+
+        // The mismatch hides the notice, and typing clears the mismatch, so the notice would show again here if the try had kept it.
+        keys.hardwareAuthRequired = false
+        compose.typeOnKeyboard(NEW)
+        assertFalse(showing("The two passwords do not match"), "typing clears the mismatch")
+        assertFalse(showing(WRITE_DECLINED_NOTICE), "the next try cleared the notice")
+        done()
+        awaitUntil { showing("Complete") }
+        assertTrue(showing("Complete"), "the new password typed again makes the change")
+        gate.lock()
+        assertEquals(opensSide, (unlock(NEW) as UnlockResult.Unlocked).session.also { it.close() }.side)
+    }
+
+    private fun unlock(password: String): UnlockResult {
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        return runBlocking { vault.unlock(password.toCharArray()) }
+    }
+
     /** [open] opens the step. A cancelled check of the right password stays on it with its notice, and a wrong password after it clears the notice. */
     private fun assertAsksAgain(open: () -> Unit) {
         openVault()
@@ -185,6 +249,10 @@ class CancelledDeviceCheckRoutesTest {
 
     private fun submit(password: String) {
         compose.typeOnKeyboard(password)
+        done()
+    }
+
+    private fun done() {
         compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
     }
 
@@ -218,6 +286,8 @@ class CancelledDeviceCheckRoutesTest {
 
     private companion object {
         const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val NEW = "Hj3!kP9wQz#Lm6Tn2Ysd"
+        const val EARLIER = "Rk5!Wm8#Xc2@Lp7Vb4Q"
         const val WRONG = "wrong"
         const val TWO_TRIES = "2 tries left before this vault is erased"
         const val LAST_TRY = "1 try left before this vault is erased"

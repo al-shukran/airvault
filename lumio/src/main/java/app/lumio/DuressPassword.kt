@@ -51,6 +51,7 @@ suspend fun setLumioDuressPassword(gate: VaultGate, current: CharArray?, passwor
                     if (result.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,
                 )
                 DuressResult.SameAsAppPassword -> PasswordChange.NewPassword(NewPasswordProblem.SameAsLumio)
+                DuressResult.Declined -> PasswordChange.WriteDeclined
                 DuressResult.DecoyEmpty, DuressResult.Failed -> PasswordChange.Unavailable
                 DuressResult.Erased -> PasswordChange.Erased
             }
