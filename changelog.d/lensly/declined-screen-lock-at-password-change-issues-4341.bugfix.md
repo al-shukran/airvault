@@ -1,0 +1,1 @@
+Cancelling the phone's screen lock prompt while Lensly saves a new Application Password or Duress Password no longer shows "Lensly cannot open on this device". The page stays open, says that the screen lock was not confirmed and that nothing changed, and lets you try again.

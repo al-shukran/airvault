@@ -126,7 +126,7 @@ internal fun openPairStep(navController: NavHostController, home: String) {
 
 /**
  * The Duress Password page that Set Up Now opens. The owner has just made the App Password, so the page asks for no current password. A password
- * that is set goes on to I9, and Back returns to the question. A password that opens the real vault stays on the page with its words.
+ * that is set goes on to I9, and Back returns to the question. A password that opens the real vault, or a declined device check, stays on the page with its words.
  */
 @Composable
 private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate) {
@@ -145,6 +145,7 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
                 popUpTo(FirstRunStep.DuressPassword.route) { inclusive = true }
             }
             is PasswordChange.NewPassword -> work.problem = outcome.problem
+            PasswordChange.WriteDeclined -> work.problem = NewPasswordProblem.NotConfirmed
             PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
             PasswordChange.Erased -> leaveHidden(navController, gate)
             else -> navController.openHidden(GateRoutes.UNAVAILABLE)

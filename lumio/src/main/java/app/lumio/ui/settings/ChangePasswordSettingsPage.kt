@@ -24,6 +24,7 @@ import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
@@ -197,6 +198,7 @@ fun ChangePasswordSettingsPage(
                     error = when (problem) {
                         PasswordChange.WrongCurrent -> WRONG_CURRENT_PASSWORD
                         PasswordChange.Cancelled -> DEVICE_CHECK_NOTICE
+                        PasswordChange.WriteDeclined -> WRITE_DECLINED_NOTICE
                         else -> null
                     },
                     trailing = { ClearAirEyeToggle(shown = shown, field = "Current Password", onToggle = { shown = !shown }) },

@@ -573,6 +573,9 @@ class Vault constructor(
      * the exception. The one exception is a device that locks: a [VaultDeviceLockedException] reaches the caller and erases nothing, and
      * a lock during such a drop leaves the written slot in place, as a killed process does (#3812). [duressUnfinished] is then true (#3820).
      *
+     * The hardware key seals the new decoy's slot, and it can ask for a device authentication. It asks before the slot is written, never after
+     * it. A declined prompt drops the new decoy and gives [DuressResult.Declined], so an earlier Duress Password and its decoy stay (#4341).
+     *
      * Unlocking with the Duress Password promotes the Decoy Vault to be the vault (see [unlock]). A promoted vault holds no Duress
      * Password, so setting one makes an ordinary decoy.
      */
@@ -1717,6 +1720,10 @@ class Vault constructor(
         } catch (e: VaultDeviceLockedException) {
             withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
             throw e
+        } catch (e: VaultAuthRequiredException) {
+            // Only the seal asks for a device authentication, and it runs before the commit, so no slot was written (#4341).
+            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
+            return DuressResult.Declined
         } catch (e: VaultException) {
             false
         } catch (e: IOException) {

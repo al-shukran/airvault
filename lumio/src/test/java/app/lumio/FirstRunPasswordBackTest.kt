@@ -7,16 +7,20 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.testVaultGate
+import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.ui.firstrun.FirstRunPasswordCopy
@@ -24,6 +28,7 @@ import app.lumio.ui.firstrun.FirstRunStep
 import app.lumio.ui.kit.lumioComposable
 import java.io.File
 import kotlin.test.assertEquals
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -33,10 +38,12 @@ import org.robolectric.annotation.Config
 import app.lumio.ui.kit.typeInField
 
 private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
+private const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
 
 /**
  * Back on the first run's Create Password and Duress Password steps does nothing while the vault is made or the Duress Password is set, judged
- * at the press, so a Back in the frame the work starts is held too. Once nothing runs, Back returns one step as before.
+ * at the press, so a Back in the frame the work starts is held too. Once nothing runs, Back returns one step as before. A Duress Password set
+ * whose device check is declined stays on its step.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class)
@@ -48,7 +55,8 @@ class FirstRunPasswordBackTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
-    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
+    private val keys = MemoryKeystore()
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
     private val gate by lazy { testVaultGate(vault) }
     private lateinit var nav: NavHostController
 
@@ -90,6 +98,31 @@ class FirstRunPasswordBackTest {
         settle()
         assertEquals(FirstRunStep.Duress.route, route(), "Back returns one step once the set has ended")
     }
+
+    /** The owner cancels the prompt of the set: the step stays with its notice, sets nothing, and Create tries once more (#4341). */
+    @Test
+    fun aDeclinedPromptAtTheDuressSetStaysOnTheStep() {
+        runBlocking {
+            assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
+            gate.adopt((vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session, gate.unlockEpoch())
+        }
+        show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
+        type(STRONG, STRONG)
+        keys.hardwareAuthRequired = true
+        clickOf(FirstRunPasswordCopy.Duress.button)()
+        awaitUntil { showing(WRITE_DECLINED_NOTICE) }
+
+        assertEquals(true, showing(WRITE_DECLINED_NOTICE), "the step says that nothing changed")
+        assertEquals(FirstRunStep.DuressPassword.route, route(), "the step does not leave")
+        assertEquals(0, vault.failureCountForTesting(), "no try is counted")
+
+        keys.hardwareAuthRequired = false
+        clickOf(FirstRunPasswordCopy.Duress.button)()
+        awaitUntil { route() == FirstRunStep.DeviceProtection.route }
+        assertEquals(FirstRunStep.DeviceProtection.route, route(), "the next try sets the Duress Password")
+    }
+
+    private fun showing(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Opens [open] above [start] in the real first-run graph. */
     private fun show(start: FirstRunStep, open: FirstRunStep) {

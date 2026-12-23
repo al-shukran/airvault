@@ -67,7 +67,11 @@ class DuressPasswordTest {
     private var savesAllowed = 0
     private var refusal: () -> VaultException = { VaultException("The Keystore refused the key.") }
     private val memory = MemoryKeystore()
+    /** Once set, the device authentication runs out after the next use of the hardware key, so the check passes and the write asks again. */
+    private var authEndsAfterNextUse = false
     private val keys: VaultKeys = object : VaultKeys by memory {
+        override fun hardwareKey(): SecretKey = memory.hardwareKey().also { if (authEndsAfterNextUse) memory.hardwareAuthRequired = true }
+
         override fun headerMac(message: ByteArray): ByteArray {
             if (lockOnHeaderCheck) {
                 lockOnHeaderCheck = false
@@ -125,6 +129,28 @@ class DuressPasswordTest {
         assertContentEquals(before, layout.vaultKey.readBytes(), "No Duress Password was written.")
         assertNotNull(gate.openSession(), "The vault stays open.")
         assertEquals(1, vault.failureCountForTesting(), "The try is counted.")
+    }
+
+    /** The right current password passes, and the owner cancels the prompt of the write: the earlier Duress Password and its decoy stay (#4341). */
+    @Test
+    fun aDeclinedWriteKeepsTheEarlierDuressPassword() = runBlocking {
+        create()
+        assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, REAL, DURESS, DURESS))
+        val before = layout.vaultKey.readBytes()
+        authEndsAfterNextUse = true
+
+        assertEquals(PasswordChange.WriteDeclined, setLumioDuressPassword(gate, REAL, OTHER, OTHER))
+
+        assertContentEquals(before, layout.vaultKey.readBytes(), "No Duress Password was written.")
+        assertNotNull(gate.openSession(), "The vault stays open.")
+        assertEquals(0, vault.failureCountForTesting(), "No try is counted.")
+        assertEquals(setOf(FinishItem.DURESS), FinishSetupStore.read(gate.openSession()!!).done, "The tick of the earlier one stays.")
+        authEndsAfterNextUse = false
+        memory.hardwareAuthRequired = false
+        gate.lock()
+        assertEquals(UnlockResult.Rejected, unlockAfterDelay(OTHER))
+        assertEquals(0, unlocked(unlockAfterDelay(REAL)).also { it.close() }.side)
+        assertEquals(1, unlocked(unlockAfterDelay(DURESS)).also { it.close() }.side)
     }
 
     // The setup writes the decoy's transaction settings, which a promotion keeps when they cannot be read (#3572): a finished setup reads the defaults.
