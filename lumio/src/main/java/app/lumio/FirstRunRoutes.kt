@@ -165,6 +165,7 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
             if (work.busy) return@submit
             val password = work.password.toCharArray()
             val repeat = work.repeat.toCharArray()
+            work.problem = null
             work.start { zeroingAfter(password, repeat) { setLumioDuressPassword(gate, current = null, password = password, repeat = repeat) } }
         },
     )

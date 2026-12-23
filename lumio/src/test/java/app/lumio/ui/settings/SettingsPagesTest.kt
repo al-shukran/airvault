@@ -458,6 +458,9 @@ class SettingsPagesTest {
         compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertExists()
         compose.onNodeWithText("2 tries left before Lumio is erased", substring = true).assertExists()
         compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertDoesNotExist()
+
+        compose.typeOnKeyboard("t")
+        compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertDoesNotExist()
     }
 
     /** A cancelled device check stays on the page with its own words, and leaves no typed password on it (#4324). */
@@ -466,6 +469,8 @@ class SettingsPagesTest {
         assertFieldsClearedAfter(PasswordChange.Cancelled, "Vk8#Rw2!Lq6Zn4Tp9Xb") {
             compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertExists()
             compose.onNodeWithText(WRONG_CURRENT_PASSWORD, substring = true).assertDoesNotExist()
+            compose.typeInField(0, "t")
+            compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertDoesNotExist()
         }
 
     /** A device check declined at the write stays on the page and says that nothing changed, not that a try counts (#4341). */
@@ -474,6 +479,8 @@ class SettingsPagesTest {
         assertFieldsClearedAfter(PasswordChange.WriteDeclined, "Vk8#Rw2!Lq6Zn4Tp9Xb") {
             compose.onNodeWithText(WRITE_DECLINED_NOTICE, substring = true).assertExists()
             compose.onNodeWithText(DEVICE_CHECK_NOTICE, substring = true).assertDoesNotExist()
+            compose.typeInField(0, "t")
+            compose.onNodeWithText(WRITE_DECLINED_NOTICE, substring = true).assertDoesNotExist()
         }
 
     /** A check that erased the vault leaves through onErased, never with the wrong-password error (#3113). */

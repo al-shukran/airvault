@@ -13,6 +13,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.testVaultGate
+import app.lensly.core.vault.Argon2Kdf
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -27,6 +28,8 @@ import app.lumio.ui.firstrun.FirstRunPasswordCopy
 import app.lumio.ui.firstrun.FirstRunStep
 import app.lumio.ui.kit.lumioComposable
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -39,6 +42,7 @@ import app.lumio.ui.kit.typeInField
 
 private const val STRONG = "Vk8#Rw2!Lq6Zn4Tp9Xb"
 private const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+private const val SAME_AS_LUMIO = "That's your Lumio password"
 
 /**
  * Back on the first run's Create Password and Duress Password steps does nothing while the vault is made or the Duress Password is set, judged
@@ -56,7 +60,15 @@ class FirstRunPasswordBackTest {
     val tmp = TemporaryFolder()
 
     private val keys = MemoryKeystore()
-    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1)) }
+    // While set, every password stretch waits for it, so the work stays running until the test releases it.
+    @Volatile
+    private var hold: CountDownLatch? = null
+    private val vault by lazy {
+        Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1), argon2 = { password, salt, params ->
+            hold?.await(10, TimeUnit.SECONDS)
+            Argon2Kdf.derive(password, salt, params)
+        })
+    }
     private val gate by lazy { testVaultGate(vault) }
     private lateinit var nav: NavHostController
 
@@ -102,10 +114,7 @@ class FirstRunPasswordBackTest {
     /** The owner cancels the prompt of the set: the step stays with its notice, sets nothing, and Create tries once more (#4341). */
     @Test
     fun aDeclinedPromptAtTheDuressSetStaysOnTheStep() {
-        runBlocking {
-            assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
-            gate.adopt((vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session, gate.unlockEpoch())
-        }
+        openVault()
         show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
         type(STRONG, STRONG)
         keys.hardwareAuthRequired = true
@@ -117,9 +126,39 @@ class FirstRunPasswordBackTest {
         assertEquals(0, vault.failureCountForTesting(), "no try is counted")
 
         keys.hardwareAuthRequired = false
-        clickOf(FirstRunPasswordCopy.Duress.button)()
+        assertTheNextTryClears(WRITE_DECLINED_NOTICE)
         awaitUntil { route() == FirstRunStep.DeviceProtection.route }
         assertEquals(FirstRunStep.DeviceProtection.route, route(), "the next try sets the Duress Password")
+    }
+
+    @Test
+    fun theNextTryClearsTheSameAsLumioMessage() {
+        openVault()
+        show(start = FirstRunStep.Duress, open = FirstRunStep.DuressPassword)
+        type(APP, APP)
+        clickOf(FirstRunPasswordCopy.Duress.button)()
+        awaitUntil { showing(SAME_AS_LUMIO) }
+        assertEquals(true, showing(SAME_AS_LUMIO), "the Lumio password is refused")
+
+        assertTheNextTryClears(SAME_AS_LUMIO)
+        awaitUntil { showing(SAME_AS_LUMIO) }
+        assertEquals(true, showing(SAME_AS_LUMIO), "the same password is refused again")
+    }
+
+    /** Presses the Duress Password button again and holds the set while it runs: [message] of the try before is gone. */
+    private fun assertTheNextTryClears(message: String) {
+        val latch = CountDownLatch(1)
+        hold = latch
+        clickOf(FirstRunPasswordCopy.Duress.button)()
+        settle()
+        assertEquals(false, showing(message), "the next try clears the message while it runs")
+        hold = null
+        latch.countDown()
+    }
+
+    private fun openVault() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
+        gate.adopt((vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session, gate.unlockEpoch())
     }
 
     private fun showing(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()

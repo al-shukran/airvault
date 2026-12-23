@@ -172,10 +172,14 @@ class CancelledDeviceCheckRoutesTest {
 
         submit(WRONG)
         awaitUntil { showing("The two passwords do not match") }
-        assertFalse(showing(WRITE_DECLINED_NOTICE), "the next try clears the notice")
+        assertTrue(showing("The two passwords do not match"), "the next try is checked")
 
+        // The mismatch hides the notice, and typing clears the mismatch, so the notice would show again here if the try had kept it.
         keys.hardwareAuthRequired = false
-        submit(NEW)
+        compose.typeOnKeyboard(NEW)
+        assertFalse(showing("The two passwords do not match"), "typing clears the mismatch")
+        assertFalse(showing(WRITE_DECLINED_NOTICE), "the next try cleared the notice")
+        done()
         awaitUntil { showing("Complete") }
         assertTrue(showing("Complete"), "the new password typed again makes the change")
         gate.lock()
@@ -245,6 +249,10 @@ class CancelledDeviceCheckRoutesTest {
 
     private fun submit(password: String) {
         compose.typeOnKeyboard(password)
+        done()
+    }
+
+    private fun done() {
         compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
     }
 
