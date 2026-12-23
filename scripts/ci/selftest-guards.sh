@@ -12,6 +12,7 @@
 #   check-chains-dependencies.sh a chain module depends on an unlisted module or library, reaches shared, app or lumio, or puts testFixtures on main (FS-657)
 #   check-owasp-suppressions.sh  a suppression pin in app/owasp-suppressions.xml that matches no resolved dependency (#4279, #4278)
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
+#   check-compose-test-rule.sh   a unit test imports the v1 Compose test rule (#4346)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
@@ -2660,6 +2661,33 @@ while IFS= read -r set; do
     net_tree "$set/Probe.kt"
     if bash "$work/net/scripts/ci/check-test-network.sh" >/dev/null 2>&1; then fail "a network reference in $set was accepted"; fi
 done < <(find . -type d -path '*/src/*' -not -path '*/build/*' | sed 's|^\./||' | awk -F/ '$(NF-1) == "src" && ($NF ~ /^test/ || $NF ~ /^androidTest/)')
+
+# --- check-compose-test-rule.sh: the v1 rule in a unit-test source set fails; v2, androidTest and design/ pass (#4346).
+compose_tree() {
+    # compose_tree <path> <import>: a tree holding a copy of the guard and one Kotlin file with <import> at <path>.
+    rm -rf "$work/compose"
+    mkdir -p "$work/compose/scripts/ci" "$work/compose/$(dirname "$1")"
+    cp "$root/scripts/ci/check-compose-test-rule.sh" "$work/compose/scripts/ci/"
+    printf 'import %s\n' "$2" >"$work/compose/$1"
+}
+compose_guard=$work/compose/scripts/ci/check-compose-test-rule.sh
+junit4=androidx.compose.ui.test.junit4
+for name in createComposeRule createAndroidComposeRule createEmptyComposeRule '*'; do
+    compose_tree lumio/src/test/java/p/ProbeTest.kt "$junit4.$name"
+    expect_fail "a unit test that imports the v1 $name" bash "$compose_guard"
+done
+for set in vault-gate/src/test chains/evm/signer/src/testFixtures app/src/testDebug app/src/test/java/p/build; do
+    compose_tree "$set/ProbeTest.kt" "$junit4.createComposeRule"
+    expect_fail "the v1 rule in $set" bash "$compose_guard"
+done
+compose_tree lumio/src/test/java/p/ProbeTest.kt "$junit4.v2.createComposeRule"
+expect_pass "a unit test on the v2 rule" bash "$compose_guard"
+compose_tree lumio/src/test/java/p/ProbeTest.kt "$junit4.ComposeContentTestRule"
+expect_pass "a unit test that imports a junit4 rule type" bash "$compose_guard"
+compose_tree app/src/androidTest/java/p/ProbeTest.kt "$junit4.createComposeRule"
+expect_pass "the v1 rule in an instrumented test" bash "$compose_guard"
+compose_tree design/approved/p/tools/src/test/ProbeTest.kt "$junit4.createComposeRule"
+expect_pass "the v1 rule under design/" bash "$compose_guard"
 
 # --- release.yml "Verify the signature and the permissions" (#4176, #4244): the step's run text runs unchanged, with stub build tools,
 # in a tree that holds the real Lumio allow-list. A Lumio APK may request only the allow-listed permissions; a Lensly APK may not request INTERNET.

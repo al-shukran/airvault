@@ -57,6 +57,7 @@ GUARDS = [  # name, the files it reads
     ("workflow-guards", r"^\.github/|^app/src/main/cpp/CMakeLists\.txt$|^(app|lumio)/build\.gradle\.kts$"),
     ("design-index", r"^design/|^scripts/ci/check-design-index\.py$"),
     ("owasp-suppressions", r"^app/owasp-suppressions\.xml$|^gradle/libs\.versions\.toml$|^gradle/verification-metadata\.xml$|^scripts/ci/check-owasp-suppressions\.sh$"),
+    ("compose-test-rule", r"(?i)\.(kt|java)$|^scripts/ci/check-compose-test-rule\.sh$"),
 ]
 DOC = re.compile(r"\.md$|^docs/|^changelog\.d/|^signatures/|^LICENSE$|^\.gitignore$|^\.gitattributes$")
 GATE = re.compile(r"^\.github/workflows/ci\.yml$|^scripts/ci/(run-step\.sh|scope\.py|selected-tests\.init\.gradle)$")
