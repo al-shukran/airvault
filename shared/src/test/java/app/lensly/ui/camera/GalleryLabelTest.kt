@@ -103,6 +103,8 @@ class GalleryLabelTest {
 
         compose.onNodeWithContentDescription(label).performClick()
 
+        // The photo is decoded off the main thread, so wait until the viewer speaks its label.
+        compose.waitUntil(timeoutMillis = 5_000L) { labelledNodes(label, hidden = false).isNotEmpty() }
         compose.onAllNodes(hasContentDescription(label) and hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodes(hasContentDescription(label) and !hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
 
