@@ -180,7 +180,7 @@ fun GateStatusLine(
 
 /**
  * The lines under the password field of an App Password check that is not running: [DEVICE_CHECK_NOTICE] when the last device check was
- * [cancelled], and [warning], the tries left before the erase. Both show together, so the notice never hides the warning.
+ * [cancelled], and [warning], the tries left before the erase. Both show together: the notice never takes the warning's place.
  */
 @Composable
 fun CheckNotices(cancelled: Boolean, warning: String?) {
