@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.security.keystore.StrongBoxUnavailableException
 import android.security.keystore.UserNotAuthenticatedException
@@ -37,6 +38,11 @@ import javax.crypto.spec.PSource
  *   when available, otherwise TEE. Its use needs the screen lock or a strong biometric within
  *   [HARDWARE_KEY_AUTH_SECONDS] of the last authentication. Removing or changing the screen lock invalidates
  *   it for good, so the vault must then be restored from its seed phrase.
+ * - `k13`: AES-256-GCM, made as [HARDWARE_KEY_ALIAS] is, with the same authenticators and a shorter window,
+ *   [DEVICE_CHECK_AUTH_SECONDS]. It protects nothing. The cover gallery's gate uses it once before it looks at a password or at the
+ *   vault, so the gate asks for a device authentication whenever the hardware key would, with a vault and with none, and an
+ *   authentication that passes the gate still covers the hardware step of the same try (see [useDeviceCheckKey]). Made on first use, and
+ *   deleted with the vault.
  * - `k2`: HMAC-SHA256, StrongBox when available, otherwise TEE. The software key of every slot is bound to it, so
  *   each password guess needs this device (see [Vault]).
  * - `k3`: HMAC-SHA256, StrongBox when available, otherwise TEE. It MACs `header.bin`, which is checked before any
@@ -73,6 +79,16 @@ object VaultKeystore {
     /** How long one device authentication lets the hardware key be used. A later use asks for one again. */
     const val HARDWARE_KEY_AUTH_SECONDS = 30
 
+    /**
+     * How long one device authentication lets the device check key be used. Shorter than [HARDWARE_KEY_AUTH_SECONDS] by
+     * [DEVICE_CHECK_MARGIN_SECONDS], so an authentication that the device check accepts cannot expire for the hardware key before the
+     * same try reaches its hardware step.
+     */
+    const val DEVICE_CHECK_AUTH_SECONDS = 20
+
+    /** The time a try may take from its device check to its hardware step: far more than its password stretches. */
+    const val DEVICE_CHECK_MARGIN_SECONDS = HARDWARE_KEY_AUTH_SECONDS - DEVICE_CHECK_AUTH_SECONDS
+
     /** Every Delay State MAC key alias starts with this. */
     private const val FAILURE_MAC_PREFIX = "k7"
 
@@ -91,6 +107,8 @@ object VaultKeystore {
     private const val PROBE_ALIAS = "k4"
     private const val BIOMETRIC_KEY_ALIAS = "k11"
     private const val PHOTO_KEY_FILE_TAG_ALIAS = "k12"
+    private const val DEVICE_CHECK_ALIAS = "k13"
+    private const val DEVICE_CHECK_TRANSFORMATION = "AES/GCM/NoPadding"
 
     /** The biometric unlock key of Lumio 1.1.0. Read only: see [releasedBiometricCipher]. */
     private const val RELEASED_BIOMETRIC_KEY_ALIAS = "k6"
@@ -111,6 +129,31 @@ object VaultKeystore {
     fun createHardwareKey(userAuth: Boolean): SecretKey {
         delete(HARDWARE_KEY_ALIAS)
         return generateAes(HARDWARE_KEY_ALIAS) { if (userAuth) requireHardwareUserAuth() }
+    }
+
+    /**
+     * Uses the device check key once: one encryption of a fixed byte, whose result is dropped. The key is made first when the Keystore
+     * holds none, as [createHardwareKey] makes the hardware key, but with the window [DEVICE_CHECK_AUTH_SECONDS], so it needs a device
+     * authentication whenever the hardware key does, and [DEVICE_CHECK_MARGIN_SECONDS] sooner. A key that
+     * Android invalidated, as it does the hardware key when the screen lock is removed, is made again and used. Throws a
+     * [UserNotAuthenticatedException] when the key needs a device authentication, and another exception when the key cannot be made or
+     * used, as on a device without a screen lock.
+     */
+    fun useDeviceCheckKey(userAuth: Boolean) {
+        try {
+            useOnce(get(DEVICE_CHECK_ALIAS) ?: createDeviceCheckKey(userAuth))
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            useOnce(createDeviceCheckKey(userAuth))
+        }
+    }
+
+    private fun createDeviceCheckKey(userAuth: Boolean): SecretKey {
+        delete(DEVICE_CHECK_ALIAS)
+        return generateAes(DEVICE_CHECK_ALIAS) { if (userAuth) requireHardwareUserAuth(DEVICE_CHECK_AUTH_SECONDS) }
+    }
+
+    private fun useOnce(key: SecretKey) {
+        Cipher.getInstance(DEVICE_CHECK_TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key) }.doFinal(ByteArray(1))
     }
 
     /** True when the device has a screen lock (a PIN, pattern or password). The hardware key cannot be made without one. */
@@ -394,12 +437,12 @@ object VaultKeystore {
 
     /**
      * True for every alias the vault uses: the hardware key, the slot key, the probe, the pending photo key, the photo key file tag key, the
-     * biometric key in both forms, and every other folder or MAC key.
+     * device check key, the biometric key in both forms, and every other folder or MAC key.
      */
     internal fun isVaultAlias(alias: String): Boolean =
         alias == HARDWARE_KEY_ALIAS || alias == SLOT_KEY_ALIAS || alias == HEADER_KEY_ALIAS || alias == PROBE_ALIAS ||
             alias == PENDING_PHOTO_ALIAS || alias == BIOMETRIC_KEY_ALIAS || alias == RELEASED_BIOMETRIC_KEY_ALIAS ||
-            alias == PHOTO_KEY_FILE_TAG_ALIAS ||
+            alias == PHOTO_KEY_FILE_TAG_ALIAS || alias == DEVICE_CHECK_ALIAS ||
             alias.startsWith(FAILURE_MAC_PREFIX) ||
             alias.startsWith(FOLDER_KEY_PREFIX)
 
@@ -448,13 +491,13 @@ object VaultKeystore {
     }
 
     /**
-     * The hardware key's user auth: each use needs a device authentication within [HARDWARE_KEY_AUTH_SECONDS]. The key is not
-     * invalidated by a new fingerprint, so only removing or changing the screen lock costs the vault its key.
+     * The hardware key's user auth: each use needs a device authentication within [seconds], [HARDWARE_KEY_AUTH_SECONDS] for the hardware
+     * key. The key is not invalidated by a new fingerprint, so only removing or changing the screen lock costs the vault its key.
      */
-    private fun KeyGenParameterSpec.Builder.requireHardwareUserAuth() {
+    private fun KeyGenParameterSpec.Builder.requireHardwareUserAuth(seconds: Int = HARDWARE_KEY_AUTH_SECONDS) {
         setUserAuthenticationRequired(true)
         setUserAuthenticationParameters(
-            HARDWARE_KEY_AUTH_SECONDS,
+            seconds,
             KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL,
         )
         setInvalidatedByBiometricEnrollment(false)

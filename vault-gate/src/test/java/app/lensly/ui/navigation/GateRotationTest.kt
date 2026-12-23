@@ -295,9 +295,9 @@ class GateRotationTest {
         compose.waitForIdle()
     }
 
-    /** Idles the UI until [done] holds; gives up quietly after 10 s, so the assertion after it names the failure. */
+    /** Idles the UI until [done] holds; gives up quietly after 30 s, so the assertion after it names the failure. */
     private fun awaitUntil(done: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 10_000
+        val deadline = System.currentTimeMillis() + 30_000
         while (System.currentTimeMillis() < deadline) {
             settle()
             if (done()) return

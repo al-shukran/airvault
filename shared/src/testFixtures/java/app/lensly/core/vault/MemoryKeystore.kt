@@ -32,6 +32,32 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     /** When true, using the hardware key needs a device authentication first, as a user-auth Keystore key does. */
     var hardwareAuthRequired = false
 
+    /** When true, the device check key can be neither made nor used, as on a device without a screen lock. */
+    var deviceCheckKeyRefused = false
+
+    /** True while the Keystore holds the device check key. */
+    var deviceCheckKeyPresent = false
+        private set
+
+    /** When true, the device check key alone needs a device authentication: its window has passed, and the hardware key's has not. */
+    var deviceCheckAuthRequired = false
+
+    /** How many times the device check key was used, refused uses included. */
+    var deviceCheckKeyUses = 0
+        private set
+
+    /** How many times the hardware key was asked for, refused uses included. */
+    var hardwareKeyUses = 0
+        private set
+
+    /** The device check key needs a device authentication whenever the hardware key does, and when its own shorter window has passed. */
+    override fun useDeviceCheckKey() {
+        deviceCheckKeyUses++
+        if (deviceCheckKeyRefused) throw VaultException("The Keystore refused the device check key.")
+        deviceCheckKeyPresent = true
+        if (hardwareAuthRequired || deviceCheckAuthRequired) throw VaultAuthRequiredException("The device check key needs a device authentication.")
+    }
+
     /** When true, the hardware key is gone for good, as after the screen lock was removed. */
     var hardwareKeyInvalidated = false
 
@@ -52,6 +78,7 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     override fun createHardwareKey(): SecretKey = newAesKey().also { hardware = it }
 
     override fun hardwareKey(): SecretKey {
+        hardwareKeyUses++
         if (hardwareKeyInvalidated) throw VaultKeyInvalidatedException("The hardware key was invalidated.")
         if (hardwareAuthRequired) throw VaultAuthRequiredException("The hardware key needs a device authentication.")
         return hardware ?: throw VaultKeyInvalidatedException("The vault's hardware key is missing from the Keystore.")
@@ -165,6 +192,7 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     override fun deleteAllButPendingPhotoKey() {
         if (failDeleteAll) throw VaultException("The Keystore refused to delete the keys.")
         hardware = null
+        deviceCheckKeyPresent = false
         slotKey = null
         headerKey = null
         failureMacs.clear()

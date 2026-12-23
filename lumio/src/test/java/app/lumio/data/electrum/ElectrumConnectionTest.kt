@@ -130,4 +130,22 @@ class ElectrumConnectionTest {
             assertTrue(fake.lineSizes.isEmpty())
         }
     }
+
+    @Test
+    fun aTrustedCertificateForAnotherHostIsRefusedBeforeAnyRequestIsSent(): Unit = runBlocking {
+        fun expectsAuthority(port: Int) = ElectrumServer("localhost", Trust.Authority, 100, port)
+        // The control: a trusted certificate that names the host connects, so below it is the name that is refused and not the authority.
+        identity.trustAsAuthority().use {
+            FakeElectrum(identity, answer = ::echo).use { fake ->
+                ElectrumConnection.open(expectsAuthority(fake.port), 5_000, 5_000).close()
+            }
+        }
+        val otherHost = TestIdentities.otherHost
+        otherHost.trustAsAuthority().use {
+            FakeElectrum(otherHost, answer = ::echo).use { fake ->
+                assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(expectsAuthority(fake.port), 5_000, 5_000) }
+                assertTrue(fake.lineSizes.isEmpty())
+            }
+        }
+    }
 }
