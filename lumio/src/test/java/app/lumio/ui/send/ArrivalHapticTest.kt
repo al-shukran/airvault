@@ -6,7 +6,7 @@ import android.view.View
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lumio.ui.kit.LumioHaptics
 import org.junit.Assert.assertEquals
 import org.junit.Rule

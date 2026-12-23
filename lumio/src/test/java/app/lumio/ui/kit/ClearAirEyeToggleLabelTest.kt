@@ -1,6 +1,6 @@
 package app.lumio.ui.kit
 
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import app.lensly.ui.theme.ClearAirTheme
 import org.junit.Rule
