@@ -59,7 +59,10 @@ class ConfirmPasswordWarningTest {
         }
 
         compose.onNodeWithText("Screen lock not confirmed. This try counts.", useUnmergedTree = true).assertIsDisplayed()
-        compose.onNodeWithText("1 try left before this vault is erased", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithText(
+            "1 try left before this vault is erased. Cancelling the screen lock erases it too.",
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     @Test
