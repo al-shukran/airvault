@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.security.KeyStore
 import java.security.MessageDigest
+import java.security.Security
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocketFactory
@@ -28,8 +29,9 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
     }
 
     /**
-     * Makes this certificate the only authority in the JVM's default trust store, which [Trust.Authority] checks against, until the returned
-     * handle is closed.
+     * Makes this certificate the only authority that [Trust.Authority] checks against, until the returned handle is closed. That takes the trust
+     * store properties, and Conscrypt out of the security providers meanwhile: a Robolectric test leaves it first in the JVM, and its trust
+     * manager does not read the properties.
      */
     fun trustAsAuthority(): AutoCloseable {
         val file = Files.createTempFile("electrum-trust", ".p12").toFile()
@@ -44,7 +46,11 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
         store.setCertificateEntry(ALIAS, certificate)
         file.outputStream().use { store.store(it, PASSWORD) }
         overrides.forEach { (name, value) -> System.setProperty(name, value) }
+        val conscrypt = Security.getProvider("Conscrypt")
+        val position = Security.getProviders().indexOf(conscrypt) + 1
+        if (conscrypt != null) Security.removeProvider(conscrypt.name)
         return AutoCloseable {
+            if (conscrypt != null) Security.insertProviderAt(conscrypt, position)
             previous.forEach { (name, value) -> if (value == null) System.clearProperty(name) else System.setProperty(name, value) }
             file.delete()
         }
