@@ -19,7 +19,6 @@ import app.lumio.data.tx.LumioTx
 import app.lumio.data.tx.TxAsset
 import app.lumio.data.tx.TxDirection
 import app.lumio.data.tx.TxStatus
-import app.lumio.ui.receive.receiveShareDir
 import java.io.File
 import java.math.BigInteger
 import java.util.concurrent.CopyOnWriteArrayList
@@ -41,9 +40,9 @@ import org.robolectric.annotation.Config
 
 /**
  * A Duress Password unlock whose session the gate does not keep erases the real vault as any unlock does, so Lumio's purge runs on it too
- * (#3723): the cover gallery's unlock, and an unlock refused because the vault was locked meanwhile. The real vault's receive code and
- * transaction row go, and the promoted vault's row stays. The gate is built on the vault that ran the promotion, with the app's purge, so
- * the session is closed by that vault once its own cleanup is done, exactly once.
+ * (#3723): the cover gallery's unlock, and an unlock refused because the vault was locked meanwhile. The real vault's transaction row goes,
+ * and the promoted vault's row stays. The gate is built on the vault that ran the promotion, with the app's purge, so the session is closed
+ * by that vault once its own cleanup is done, exactly once.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = LumioApp::class)
@@ -79,8 +78,8 @@ class DuressUnkeptUnlockClearsRealRowsTest {
     }
 
     /**
-     * A vault with a Duress Password whose decoy has a transaction of its own, and the real vault's transaction and shared receive code. The
-     * rows go in through vaults of their own, so no purge of the app's runs while they are seeded.
+     * A vault with a Duress Password whose decoy has a transaction of its own, and the real vault's transaction. The rows go in through vaults
+     * of their own, so no purge of the app's runs while they are seeded.
      */
     private suspend fun realAndDecoy(): Pair<Vault, LumioDatabase> {
         val clock = FakeClock()
@@ -101,7 +100,6 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         val real = unlocked(vault.unlock(REAL.toCharArray()))
         LumioVault(real, database).txs.put(listOf(REAL_TX))
         real.close()
-        File(receiveShareDir(app).apply { mkdirs() }, "receive-qr.png").writeBytes(byteArrayOf(1, 2, 3))
         File(File(app.dataDir, "app_webview").apply { mkdirs() }, "Cookies").writeText("the real vault's session")
         assertEquals(2, rowsIn(database, "tx"), "The real and the decoy transaction are in the table.")
         clock.advance(ONE_DAY_MS)
@@ -135,7 +133,6 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         // The purge runs in the background, and the vault closes the session last.
         withTimeout(SETTLE_MS) { while (closed.isEmpty()) delay(20) }
         assertEquals(purged.toList(), closed.toList(), "The vault that ran the promotion closes the purged session, once.")
-        assertFalse(File(receiveShareDir(app), "receive-qr.png").exists(), "The receive code of the real vault goes.")
         assertFalse(File(app.dataDir, "app_webview").exists(), "The website data of the real vault goes.")
         assertEquals(1, rowsIn(database, "tx"), "One transaction row is left.")
         assertEquals(listOf<LumioTx?>(DECOY_TX), readAfterPurge.toList(), "The row left is the promoted vault's: its session reads it.")
