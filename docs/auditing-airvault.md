@@ -306,7 +306,7 @@ Goal: find a working path from the phone (each variant in 3.2) to the mnemonic, 
 - [ ] Debuggable test build only: take a heap dump while the vault is open, while a mnemonic is on screen, and after `wipe()`. Search for mnemonic words and seed bytes, and record each surviving copy and how long it lives. A debuggable release build is a finding in its own right. `am dumpheap` needs `<profileable android:shell="true">` or `debuggable`; the `benchmark` APK has `profileable shell="true"` and the release APK has neither, so the dump comes from `benchmark` or a debug build, and installing `benchmark` on a phone is itself a finding (6.3). Prove the search method on a JVM heap dump first: `HotSpotDiagnostic.dumpHeap` keeps a dead local `byte[]` in the file, so a zeroed buffer is not proof of absence.
 - [ ] Rooted test device, release build: scan process memory at the same moments.
 - [ ] Crash the reveal, sign, import, and unlock flows. Read logcat, tombstones, `dumpsys dropbox --print`, and the bug report. Any secret found is a finding.
-- [ ] Release output contains no `Log` calls: verify that the R8 rules strip them (`assumenosideeffects`) and, when a release APK exists, grep its dex and mapping. No debug logging can be switched on in release.
+- [ ] Release output contains no `Log` write calls (`v`, `d`, `i`, `w`, `e`, `wtf`, `println`): run `scripts/ci/check-release-dex-log.sh` on the release APKs. The R8 rules strip the calls; `System.out`, `System.err`, `printStackTrace`, `java.util.logging` and native logging are outside the rules and the script, so check those by hand. No debug logging can be switched on in release.
 
 #### Stage 6: Coercion and Duress Wipe (S5)
 

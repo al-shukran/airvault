@@ -22,6 +22,7 @@
 #   islands-needed.sh            Kani runs for a change under islands/ other than islands/lean/ or Markdown, for a change to scripts/ci/run-step.sh, islands-needed.sh or ci.yml, a diff that fails or an empty base, and is skipped otherwise
 #   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits (#2596), free memory below 2 GB warns, and a gate over its time budget fails
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
+#   check-release-dex-log.sh     a release APK that calls Log.v, d, i, w, e, wtf or println, and every input it cannot check (#4318, #4319)
 #
 # Usage: scripts/ci/selftest-guards.sh
 
@@ -2732,6 +2733,63 @@ expect_pass "the real Lumio suppression pin" "$owasp" "$root"
 perl -pe 's/okhttp\@5\\\.5\\\.1\$/okhttp\@5\\.4\\.0\$/' "$root/lumio/owasp-suppressions.xml" >"$owasp_tree/lumio/owasp-suppressions.xml"
 cmp -s "$root/lumio/owasp-suppressions.xml" "$owasp_tree/lumio/owasp-suppressions.xml" && fail "the stale Lumio pin fixture changed nothing"
 expect_error_naming "a Lumio pin at an OkHttp version the catalog no longer resolves" lumio/owasp-suppressions.xml "$owasp" "$owasp_tree"
+
+# --- check-release-dex-log.sh (#4318, #4319): each APK is a ZIP whose classes*.dex hold the text dexdump would print, and the stub dexdump
+# prints it back, so the cases need no Android SDK.
+dexlog=$root/scripts/ci/check-release-dex-log.sh
+dl=$work/dex-log
+mkdir -p "$dl/sdk/build-tools/9.0.0" "$dl/sdk/build-tools/36.0.0"
+printf '#!/usr/bin/env bash\n[ "$1" = -d ] || exit 2\ncat "$2"\n' >"$dl/dexdump"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$dl/dexdump-broken"
+cp "$dl/dexdump" "$dl/sdk/build-tools/36.0.0/dexdump"
+cp "$dl/dexdump-broken" "$dl/sdk/build-tools/9.0.0/dexdump"
+chmod +x "$dl/dexdump" "$dl/dexdump-broken" "$dl/sdk/build-tools/36.0.0/dexdump" "$dl/sdk/build-tools/9.0.0/dexdump"
+# dex_dump <instruction...>: the dump of one class with one method that holds the instructions.
+dex_dump() {
+    printf "  Class descriptor  : 'La/b;'\n000110:                                        |[000110] a.b.c:()V\n"
+    local instruction
+    for instruction in "$@"; do
+        printf '000124: 7120 0100 1000                         |0000: %s // method@0001\n' "$instruction"
+    done
+}
+# dex_apk <apk> <entry> <text> [<entry> <text>...]: a ZIP with these entries.
+dex_apk() {
+    python3 -I -c 'import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for name, text in zip(sys.argv[2::2], sys.argv[3::2]):
+        z.writestr(name, text)' "$@"
+}
+log_call() { printf 'invoke-static {v0, v1}, Landroid/util/Log;.%s:(Ljava/lang/String;Ljava/lang/String;)I' "$1"; }
+dexlog_with() { env DEXDUMP="$dl/dexdump" "$dexlog" "$@"; }
+# A read-only Log method, a logger of another class and a string that names Log.d write nothing to android.util.Log.
+dex_apk "$dl/clean.apk" classes.dex "$(dex_dump \
+    'invoke-static {v0, v1}, Landroid/util/Log;.isLoggable:(Ljava/lang/String;I)Z' \
+    'invoke-static {v0}, Landroid/util/Log;.getStackTraceString:(Ljava/lang/Throwable;)Ljava/lang/String;' \
+    'invoke-static {v0, v1}, La/Log;.d:(Ljava/lang/String;Ljava/lang/String;)I' \
+    'const-string v0, "Landroid/util/Log;.d:("')"
+expect_pass "a release APK with no Log write call" dexlog_with "$dl/clean.apk"
+expect_pass "dexdump of the newest build-tools under ANDROID_HOME" env -u DEXDUMP ANDROID_HOME="$dl/sdk" "$dexlog" "$dl/clean.apk"
+for method in v d i w e wtf println; do
+    dex_apk "$dl/call.apk" classes.dex "$(dex_dump "$(log_call "$method")")"
+    expect_error_naming "a Log.$method call" "$dl/call.apk" dexlog_with "$dl/call.apk"
+    grep -q "a.b.c calls Log.$method\$" <<<"$(dexlog_with "$dl/call.apk" 2>&1)" || fail "the Log.$method call is not named by class and method"
+done
+dex_apk "$dl/call.apk" classes.dex "$(dex_dump 'invoke-static/range {v0 .. v2}, Landroid/util/Log;.w:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I')"
+expect_error_naming "a Log call in the range form" "$dl/call.apk" dexlog_with "$dl/call.apk"
+dex_apk "$dl/second.apk" classes.dex "$(dex_dump return-void)" classes2.dex "$(dex_dump "$(log_call d)")"
+expect_error_naming "a Log call in classes2.dex" "$dl/second.apk" dexlog_with "$dl/second.apk"
+expect_error_naming "a Log call in the second APK" "$dl/second.apk" dexlog_with "$dl/clean.apk" "$dl/second.apk"
+expect_fail "no APK argument" dexlog_with
+expect_error_naming "an APK that does not exist" "$dl/none.apk" dexlog_with "$dl/none.apk"
+printf 'not a zip\n' >"$dl/text.apk"
+expect_error_naming "an APK that is not a ZIP" "$dl/text.apk" dexlog_with "$dl/text.apk"
+dex_apk "$dl/nodex.apk" assets/classes.dex "$(dex_dump return-void)"
+expect_error_naming "an APK with no classes*.dex" "$dl/nodex.apk" dexlog_with "$dl/nodex.apk"
+dex_apk "$dl/noclass.apk" classes.dex "Processing 'classes.dex'..."
+expect_error_naming "a DEX of which dexdump dumps no class" "$dl/noclass.apk" dexlog_with "$dl/noclass.apk"
+expect_error_naming "a dexdump that fails" "$dl/clean.apk" env DEXDUMP="$dl/dexdump-broken" "$dexlog" "$dl/clean.apk"
+expect_fail "a DEXDUMP that does not exist" env DEXDUMP="$dl/no-dexdump" "$dexlog" "$dl/clean.apk"
+expect_fail "no DEXDUMP and no ANDROID_HOME" env -u DEXDUMP -u ANDROID_HOME "$dexlog" "$dl/clean.apk"
 
 if [ "$failed" -ne 0 ]; then
     exit 1
