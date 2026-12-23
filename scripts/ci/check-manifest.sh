@@ -155,7 +155,8 @@ for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
 done
 
 # A debug build exports no component that the release build does not export (#4175). The exceptions are the debug entries named here,
-# each of which must also be guarded by android.permission.DUMP (the shell holds it; other apps do not).
+# each of which must also be guarded by android.permission.DUMP. The shell holds it and an ordinary app does not. A platform-signed app can
+# hold it on an emulator (#1986), so app.lumio.DebugDemoActivity also asks for a ticket that only the shell can write.
 check_debug_exports "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED" "app.lumio.DebugEntry app.lumio.DebugDemoActivity" ":lumio" || status=1
 check_debug_exports "$MERGED" "$APP_RELEASE_MERGED" "app.lensly.DebugEntry app.lensly.ui.gate.GatePreviewActivity app.lensly.ui.wallet.WalletPreviewActivity" ":app" || status=1
 
