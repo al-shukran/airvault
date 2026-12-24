@@ -55,8 +55,8 @@ import kotlinx.coroutines.withContext
  *
  * With no vault, [Vault.unlock] refuses at once. The gate then spends the stretches that a wrong try on a vault spends (one, or two for a
  * password not in NFC), each as [stretchPass] runs until a vault's stretch time has passed, so the time of a try does not tell whether a
- * vault exists (#3477). It then calls the device check key once more ([Vault.spendDeviceCheckKeyUse]), as a wrong try on a vault runs one
- * hardware-backed unwrap after its stretch. The password is not stretched, and nothing is read, counted, saved or erased.
+ * vault exists (#3477). It then calls the device check key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try on a vault uses
+ * the hardware key after its stretch. The password is not stretched, and nothing is read, counted, saved or erased.
  */
 suspend fun galleryStoreFor(
     vault: Vault,

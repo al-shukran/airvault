@@ -87,7 +87,7 @@ private class PromotionUnfinishedException(cause: Throwable) : VaultException("T
  *
  * `unlock.bin` holds two slots: one for the real vault and one for the Decoy Vault that a Duress Password opens. Its size
  * never changes (see [VaultKeyFile]). [unlock] derives `K_sw` once and tries it on both slots, so the Duress Password
- * costs what the App Password costs. A wrong password pays the same stretch and runs the same hardware unwrap, on random bytes, at
+ * costs what the App Password costs. A wrong password pays the same stretch and runs the same hardware step, on random bytes, at
  * every password check, the unlock included, so it asks for device authentication whenever a real or decoy password does. On the last
  * allowed try, a step cut short (a cancelled prompt included) erases the vault, whichever password was typed, the App Password too.
  *
@@ -310,7 +310,7 @@ class Vault constructor(
      *
      * Returns [UnlockResult.Rejected] for a password that opens neither, and for any attempt made during a failure delay.
      * A delay attempt does not check the password, does not add to the failure count and asks for no device authentication, but it
-     * spends the same Argon2 time as a real check and then uses the device check key once. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased], once the
+     * spends the same Argon2 time as a real check and then uses the device check key. A wrong try that is the owner's last allowed one erases the vault and returns [UnlockResult.Erased], once the
      * erase is recorded; an erase that left no record returns [UnlockResult.Rejected], and the next try runs it again (see [eraseLocked]).
      * A try whose count cannot be saved is refused the same way, before its password is checked.
      *
@@ -362,23 +362,26 @@ class Vault constructor(
         }
 
     /**
-     * Calls the device check key once more, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
-     * calls a hardware-backed key after its stretch, so a try with no vault calls one there too (see [useDeviceCheckKeyQuietly]). Every
-     * failure is ignored, and nothing is read, counted or erased.
+     * Calls the device check key again, with no prompt, for the cover gallery's gate when there is no vault: a refused try on a vault
+     * calls a hardware-backed key after its stretch, so a try with no vault calls one there as often (see [useDeviceCheckKeyQuietly]).
+     * Every failure is ignored, and nothing is read, counted or erased.
      */
     suspend fun spendDeviceCheckKeyUse() {
         withContext(Dispatchers.IO) { mutex.withLock { useDeviceCheckKeyQuietly() } }
     }
 
     /**
-     * One call of the device check key that only stands in for a hardware key operation: no prompt, and every failure is ignored. It is a
-     * full operation while the key's window ([VaultKeystore.DEVICE_CHECK_AUTH_SECONDS]) is open. After it the Keystore refuses the call.
+     * Calls of the device check key that only stand in for the [HARDWARE_STEP_USES] uses of the hardware key in a [hardwareStep]: no prompt,
+     * and every failure is ignored. Each is a full operation while the key's window ([VaultKeystore.DEVICE_CHECK_AUTH_SECONDS]) is open.
+     * After it the Keystore refuses the call.
      */
     private fun useDeviceCheckKeyQuietly() {
-        try {
-            keys.useDeviceCheckKey()
-        } catch (e: Exception) {
-            // Nothing depends on the result.
+        repeat(HARDWARE_STEP_USES) {
+            try {
+                keys.useDeviceCheckKey()
+            } catch (e: Exception) {
+                // Nothing depends on the result.
+            }
         }
     }
 
@@ -832,7 +835,8 @@ class Vault constructor(
 
     /**
      * Commits the new `unlock.bin` that makes the decoy [opened] the vault: its key under the same password in a real slot, and random bytes
-     * in the other. From that commit on the old vault key is unrecoverable. The failure count is cleared as for any right password, after
+     * in the other. The check that opened the slot has sealed the real one already ([OpenedSlot.realSlot]), so nothing here uses the hardware
+     * key or asks for a device authentication. From that commit on the old vault key is unrecoverable. The failure count is cleared as for any right password, after
      * the commit. The cleanup of the old vault's files is left for the session that opens (see [startPromotionCleanup]). Returns false when
      * the commit failed, and then nothing changed, or when only its last step failed, which the next unlock finishes (see
      * [recoverPromotionLocked]).
@@ -841,16 +845,9 @@ class Vault constructor(
      * rotate, so its bytes must not outlive the commit. They are overwritten in place before the new file replaces it (see
      * [rollForwardKeyFile]), and a crash at any step is recovered to the same end, so no moment leaves the old bytes behind.
      */
-    private suspend fun promoteLocked(opened: OpenedSlot): Boolean {
-        val role = VaultRole.real(VaultRole.sideOf(opened.role))
-        val (hardwareKey, slot) = withHardwareAuth {
-            val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-            key to sealSlot(opened.softKey, key, opened.vaultKey, role, opened.format)
-        }
+    private fun promoteLocked(opened: OpenedSlot): Boolean {
         try {
-            commitKeyFile(listOf(slot, VaultKeyFile.randomSlot(random)), opened.format, onDigest = ::writePromotionMarker, promotion = true) {
-                unwrapsTo(opened.softKey, hardwareKey, slot, opened.vaultKey, role, opened.format)
-            }
+            commitKeyFile(listOf(opened.realSlot, VaultKeyFile.randomSlot(random)), opened.format, onDigest = ::writePromotionMarker, promotion = true)
         } catch (e: PromotionUnfinishedException) {
             // The commit stands and the marker and the new file are kept: the next unlock puts the file in place. That unlock opens the
             // promoted vault as the real one, so the notice of an unfinished setup goes now (#3820).
@@ -1254,6 +1251,8 @@ class Vault constructor(
     /**
      * Runs [block], which obtains the hardware key and uses it. When the Keystore refuses for want of a device authentication, the
      * owner is asked once, and [block] runs again. The password is not asked for again, so the retry is cheap. A cancel rethrows.
+     * One password step holds every use of the hardware key it needs in one [block], so an authentication that ends between two uses
+     * starts the block again and asks no second time.
      */
     private suspend inline fun <T> withHardwareAuth(block: () -> T): T = try {
         block()
@@ -1313,14 +1312,16 @@ class Vault constructor(
     }
 
     /**
-     * A password that opened one slot: its Vault Key and role (see [VaultRole]), and the software key. The caller closes it. The [token] of
-     * the check is what lets it open, so a slot opens only after the try is counted and saved.
+     * A password that opened one slot: its Vault Key and role (see [VaultRole]), the software key, and [realSlot], the slot that
+     * [promoteLocked] commits (see [hardwareStep]). The caller closes it. The [token] of the check is what lets it open, so a slot opens only
+     * after the try is counted and saved.
      */
     private class OpenedSlot(
         token: FailureChecked,
         val softKey: ByteArray,
         val vaultKey: ByteArray,
         val role: Byte,
+        val realSlot: ByteArray,
         val state: FailureState,
     ) {
         val store: FailureStore = token.store
@@ -1401,7 +1402,7 @@ class Vault constructor(
      * The check of [checkPasswordLocked], with [nfc], the NFC form of [password], or null when [password] is NFC already. A password that
      * is not NFC derives two keys, the typed text's and its NFC form's, always both and in that order, so the cost depends on the form
      * typed and never on the outcome: a real, a decoy and a wrong password pay the same stretches, and the try is counted once. The stretch
-     * dominates the cost. Every password then runs one hardware-backed unwrap, a wrong one on random bytes. The typed text's key wins
+     * dominates the cost. Every password then runs one [hardwareStep], a wrong one on random bytes. The typed text's key wins
      * when both open a slot, so a vault made from the raw text keeps opening. A vault made now holds the NFC form.
      */
     private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
@@ -1452,12 +1453,8 @@ class Vault constructor(
             // check that never promotes. No password is told from another before the step ends, so every password is treated alike. A
             // process that ends under the prompt leaves the count at the erase count, which gets one more verdict (FailureDelay threat 19).
             val lastTry = FailureDelay.erases(counted)
-            val unwrapped = try {
-                withHardwareAuth {
-                    val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                    val wrapped = opened.singleOrNull()?.second ?: ByteArray(WRAPPED_KEY_BYTES).also { random.nextBytes(it) }
-                    unwrapOpened(key, wrapped, contents.format)
-                }
+            val step = try {
+                withHardwareAuth { hardwareStep(softKey, opened.singleOrNull()?.second, contents.format) }
             } catch (e: Exception) {
                 if (!lastTry) throw e
                 val erased = erasedCheck()
@@ -1465,8 +1462,7 @@ class Vault constructor(
                 return erased
             }
             if (opened.isEmpty()) return wrongTry(counted)
-            if (unwrapped == null) return erasedCheck()
-            val (vaultKey, role) = unwrapped
+            val (vaultKey, role) = step.unwrapped ?: return erasedCheck()
             if (VaultRole.isDecoy(role) && !promote) {
                 // Not this vault's password: it is a wrong try, and it promotes nothing.
                 Arrays.fill(vaultKey, 0)
@@ -1474,7 +1470,7 @@ class Vault constructor(
             }
             val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(counted, clock)
             handedKey = softKey
-            return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, success))
+            return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, step.realSlot, success))
         } catch (e: VaultKeyInvalidatedException) {
             // A key that is gone for good, whichever step finds it, leaves a vault that no password opens.
             return erasedCheck()
@@ -1483,6 +1479,29 @@ class Vault constructor(
             if (nfcKey != null && handedKey !== nfcKey) Arrays.fill(nfcKey, 0)
         }
     }
+
+    /** What a [hardwareStep] gives: the Vault Key and role it unwrapped, or null when nothing opened, and the real slot it sealed for them. */
+    private class HardwareStep(val unwrapped: Pair<ByteArray, Byte>?, val realSlot: ByteArray)
+
+    /**
+     * The hardware step of a password check, with every use of the hardware key that any password can need: the unwrap of [wrapped], then the
+     * seal and the check of the slot that a promotion commits (see [promoteLocked]). Every password runs all [HARDWARE_STEP_USES] uses, a
+     * wrong one, whose [wrapped] is null, on random bytes, so the step asks, ends and costs alike for all of them. Only the slot of a
+     * promotion is ever written; the others are dropped. The caller runs it in one [withHardwareAuth] and zeroes the unwrapped key.
+     */
+    private fun hardwareStep(softKey: ByteArray, wrapped: ByteArray?, format: Byte): HardwareStep {
+        val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
+        val unwrapped = unwrapOpened(key, wrapped ?: randomBytes(WRAPPED_KEY_BYTES), format)
+        val (vaultKey, role) = unwrapped ?: (randomBytes(KEY_BYTES) to VaultRole.REAL_SIDE_0)
+        try {
+            return HardwareStep(unwrapped, sealCheckedSlot(softKey, key, vaultKey, VaultRole.real(VaultRole.sideOf(role)), format))
+        } catch (e: Exception) {
+            Arrays.fill(vaultKey, 0)
+            throw e
+        }
+    }
+
+    private fun randomBytes(size: Int): ByteArray = ByteArray(size).also { random.nextBytes(it) }
 
     /**
      * The step that checks the saved state and counts the try, before any password is stretched. A header, a failure state or a key file that
@@ -1612,13 +1631,10 @@ class Vault constructor(
                     if (opensSlot(newPassword, softKey, header, contents, decoy)) {
                         return CreateResult.PolicyRejected(PolicyReason.WEAK_SCORE)
                     }
-                    val (hardwareKey, realSlot) = withHardwareAuth {
-                        val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                        key to sealSlot(softKey, key, vaultKey, role, header.format)
+                    val realSlot = withHardwareAuth {
+                        sealCheckedSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, vaultKey, role, header.format)
                     }
-                    commitKeyFile(listOf(realSlot, contents.slots[decoy]), header.format) {
-                        unwrapsTo(softKey, hardwareKey, realSlot, vaultKey, role, header.format)
-                    }
+                    commitKeyFile(listOf(realSlot, contents.slots[decoy]), header.format)
                     return CreateResult.Created
                 } finally {
                     Arrays.fill(softKey, 0)
@@ -1709,19 +1725,16 @@ class Vault constructor(
         }
 
         val committed = try {
-            val (hardwareKey, decoySlot) = withHardwareAuth {
-                val key = keystore(HARDWARE_FAILURE) { keys.hardwareKey() }
-                key to sealSlot(softKey, key, decoyKey, VaultRole.decoy(decoySide), contents.format)
+            val decoySlot = withHardwareAuth {
+                sealCheckedSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, decoyKey, VaultRole.decoy(decoySide), contents.format)
             }
-            commitKeyFile(listOf(contents.slots[real], decoySlot), contents.format) {
-                unwrapsTo(softKey, hardwareKey, decoySlot, decoyKey, VaultRole.decoy(decoySide), contents.format)
-            }
+            commitKeyFile(listOf(contents.slots[real], decoySlot), contents.format)
             true
         } catch (e: VaultDeviceLockedException) {
             withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
             throw e
         } catch (e: VaultAuthRequiredException) {
-            // Only the seal asks for a device authentication, and it runs before the commit, so no slot was written (#4341).
+            // Only the seal and its check ask for a device authentication, and they run before the commit, so no slot was written (#4341).
             withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
             return DuressResult.Declined
         } catch (e: VaultException) {
@@ -1871,7 +1884,7 @@ class Vault constructor(
      */
     private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray, format: Byte): DuressResult {
         try {
-            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format) { true }
+            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format)
         } catch (e: VaultDeviceLockedException) {
             duressUnfinished = true
             throw e
@@ -1906,7 +1919,7 @@ class Vault constructor(
             // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. Its files
             // are purged after that, so a failure before the write leaves the decoy as it was.
             try {
-                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format) { true }
+                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format)
             } catch (e: IOException) {
                 throw VaultException("The vault key file could not be changed.", e)
             }
@@ -1935,8 +1948,8 @@ class Vault constructor(
     }
 
     /**
-     * [spendKdfTime], then one use of the device check key, then the refusal. A try that is checked runs one hardware-backed unwrap after
-     * its stretches, so a refused try calls a hardware-backed key there too, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
+     * [spendKdfTime], then the uses of the device check key, then the refusal. A try that is checked runs one [hardwareStep] after
+     * its stretches, so a refused try calls a hardware-backed key there as often, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
      * key that is gone for good leaves a vault no password opens, so that is erased instead.
      */
     private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused, derivations: Int): Checked = try {
@@ -1993,7 +2006,8 @@ class Vault constructor(
 
     /**
      * True when [slot], of vault [format], opens under [softKey] and the hardware key to exactly [vaultKey] followed by [role]. The two are
-     * compared in place, so no copy of the Vault Key is made that this function could not zero.
+     * compared in place, so no copy of the Vault Key is made that this function could not zero. A Keystore refusal is thrown as for any
+     * other use of the hardware key, so a missing device authentication is a [VaultAuthRequiredException] and never a slot that is wrong.
      */
     internal fun unwrapsTo(
         softKey: ByteArray,
@@ -2003,21 +2017,21 @@ class Vault constructor(
         role: Byte,
         format: Byte = VAULT_FORMAT_VERSION,
     ): Boolean {
-        return try {
-            val hardwareWrapped = Aead.open(softKey, VaultKeyFile.softwareAad(format), VaultKeyFile.sealedPartOf(slot))
-            val plain = Aead.openWithKeystore(hardwareKey, VaultKeyFile.hardwareAad(format), hardwareWrapped)
+        val plain = keystore(HARDWARE_FAILURE) {
             try {
-                var difference = plain.size xor (vaultKey.size + 1)
-                for (i in vaultKey.indices) difference = difference or (plain.getOrElse(i) { 0 }.toInt() xor vaultKey[i].toInt())
-                difference = difference or (plain.getOrElse(vaultKey.size) { 0 }.toInt() xor role.toInt())
-                difference == 0
-            } finally {
-                Arrays.fill(plain, 0)
+                val hardwareWrapped = Aead.open(softKey, VaultKeyFile.softwareAad(format), VaultKeyFile.sealedPartOf(slot))
+                Aead.openWithKeystore(hardwareKey, VaultKeyFile.hardwareAad(format), hardwareWrapped)
+            } catch (e: AEADBadTagException) {
+                return false
             }
-        } catch (e: GeneralSecurityException) {
-            false
-        } catch (e: ProviderException) {
-            false
+        }
+        try {
+            var difference = plain.size xor (vaultKey.size + 1)
+            for (i in vaultKey.indices) difference = difference or (plain.getOrElse(i) { 0 }.toInt() xor vaultKey[i].toInt())
+            difference = difference or (plain.getOrElse(vaultKey.size) { 0 }.toInt() xor role.toInt())
+            return difference == 0
+        } finally {
+            Arrays.fill(plain, 0)
         }
     }
 
@@ -2035,8 +2049,18 @@ class Vault constructor(
     }
 
     /**
+     * [sealSlot], and the check that the new slot opens to what was sealed ([unwrapsTo]). Both use the hardware key, so a caller runs this in
+     * one [withHardwareAuth], before it writes anything: the write itself then needs no hardware key and no device authentication.
+     */
+    private fun sealCheckedSlot(softKey: ByteArray, hardwareKey: SecretKey, vaultKey: ByteArray, role: Byte, format: Byte): ByteArray {
+        val slot = sealSlot(softKey, hardwareKey, vaultKey, role, format)
+        if (!unwrapsTo(softKey, hardwareKey, slot, vaultKey, role, format)) throw VaultException("The new vault key slot did not verify.")
+        return slot
+    }
+
+    /**
      * Writes [slots] as the new `unlock.bin` of vault [format], after reading it back. The file is committed only if every slot in [slots] is in it
-     * byte for byte and [verified] holds. Otherwise the temp file is removed and nothing changes. [onDigest] gets the digest of the verified
+     * byte for byte. Otherwise the temp file is removed and nothing changes. [onDigest] gets the digest of the verified
      * new file before anything is replaced, and a failure in it stops the change. A [promotion] retires the old file by overwriting it in place
      * before the new one replaces it (see [rollForwardKeyFile]): from the moment the state names the new file the change only goes forward, and a
      * step that fails then throws [PromotionUnfinishedException], with the temp file kept for [recoverPromotionLocked].
@@ -2046,7 +2070,6 @@ class Vault constructor(
         format: Byte,
         onDigest: (String) -> Unit = {},
         promotion: Boolean = false,
-        verified: () -> Boolean,
     ) {
         // The file in place must be the one last written. An older copy put back while the vault is open would have its other slot carried
         // into the new file, and the swap recorded as the owner's. The change is refused, and the next unlock erases the vault.
@@ -2061,7 +2084,7 @@ class Vault constructor(
             val bytes = temp.readBytes()
             val contents = VaultKeyFile.decode(bytes, readsLumio110)
             digest = VaultKeyFile.digestOf(bytes)
-            contents.format == format && slots.all { wanted -> contents.slots.any { it.contentEquals(wanted) } } && verified()
+            contents.format == format && slots.all { wanted -> contents.slots.any { it.contentEquals(wanted) } }
         } catch (e: VaultException) {
             false
         } catch (e: IOException) {
@@ -2575,6 +2598,9 @@ class Vault constructor(
         const val WRAPPED_KEY_BYTES = Aead.IV_BYTES + KEY_BYTES + 1 + 16
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
+
+        /** The uses of the hardware key in one [hardwareStep]: the unwrap, the seal of the real slot, and the check of that seal. */
+        const val HARDWARE_STEP_USES = 3
 
         /** The HKDF info of a slot's software key in vault [format]. It names the format, so a key of one format opens no slot of another. */
         fun slotInfo(format: Byte): ByteArray = "lensly-vault-slot-v$format".toByteArray(Charsets.US_ASCII)

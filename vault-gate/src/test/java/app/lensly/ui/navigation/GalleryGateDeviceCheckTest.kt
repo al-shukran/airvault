@@ -7,6 +7,7 @@ import app.lensly.core.vault.FailureDelay
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
+import app.lensly.core.vault.TimedHardwareKeys
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
@@ -34,6 +35,7 @@ class GalleryGateDeviceCheckTest {
 
     private val clock = FakeClock()
     private val keys = MemoryKeystore()
+    private val timedKeys = TimedHardwareKeys(keys)
     private var asked = 0
     private var answer = false
     private var promptFails = false
@@ -41,7 +43,7 @@ class GalleryGateDeviceCheckTest {
 
     private val layout by lazy { VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos")) }
     private val vault by lazy {
-        Vault(layout, keys, clock, KDF, authorize = {
+        Vault(layout, timedKeys, clock, KDF, authorize = {
             asked++
             check(!promptFails) { "the prompt could not be shown" }
             if (answer) {
@@ -125,18 +127,18 @@ class GalleryGateDeviceCheckTest {
         val duringADelay = hardwareKeyOperationsOf { assertNull(gallery(WRONG)) }
         assertEquals(1, vault.failureCountForTesting())
 
-        // The device check and one more: the unwrap of a wrong try on a vault, or the second use of the device check key with none or
+        // The device check and three more: the hardware step of a wrong try on a vault, or more uses of the device check key with none or
         // during a delay.
-        assertEquals(2, withAVault)
+        assertEquals(4, withAVault)
         assertEquals(withAVault, beforeSetup)
         assertEquals(withAVault, duringADelay)
     }
 
     /** The uses of the two keys that need a device authentication, the device check key and the hardware key, during [block]. */
     private fun hardwareKeyOperationsOf(block: () -> Unit): Int {
-        val before = keys.deviceCheckKeyUses + keys.hardwareKeyUses
+        val before = keys.deviceCheckKeyUses + timedKeys.operations
         block()
-        return keys.deviceCheckKeyUses + keys.hardwareKeyUses - before
+        return keys.deviceCheckKeyUses + timedKeys.operations - before
     }
 
     @Test
@@ -189,8 +191,8 @@ class GalleryGateDeviceCheckTest {
 
         assertNull(runBlocking { galleryStoreFor(vault, layout, WRONG.toCharArray(), stretchPass = { keys.deviceCheckAuthRequired = true }) })
 
-        assertTrue(keys.deviceCheckAuthRequired, "the second call was refused")
-        assertEquals(2, keys.deviceCheckKeyUses - before)
+        assertTrue(keys.deviceCheckAuthRequired, "the calls after the stretch were refused")
+        assertEquals(4, keys.deviceCheckKeyUses - before)
         assertEquals(1, asked)
     }
 

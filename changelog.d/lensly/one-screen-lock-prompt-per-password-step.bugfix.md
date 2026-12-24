@@ -1,0 +1,1 @@
+A password check, a password change and a Duress Password set now ask for the phone's screen lock at most once each. Before, a check or change that began just before the last screen lock confirmation ran out could ask again or fail.
