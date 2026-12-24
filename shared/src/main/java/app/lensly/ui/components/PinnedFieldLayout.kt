@@ -2,6 +2,10 @@ package app.lensly.ui.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -51,13 +55,15 @@ fun PinnedFieldLayout(
 }
 
 /**
- * Whether the window is up to 640 dp tall. A password screen then closes up the space around its field, so the notice and the tries left still
- * show whole at large text.
+ * Whether the usable height, the window without the system bars and cutouts, is up to 640 dp. A password screen then closes up the space around
+ * its field, so the notice and the tries left still show whole at large text.
  */
 @Composable
 fun isShortWindow(): Boolean {
-    val height = LocalWindowInfo.current.containerSize.height
-    return with(LocalDensity.current) { height.toDp() } <= SHORT_WINDOW_HEIGHT
+    val density = LocalDensity.current
+    val bars = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val usable = LocalWindowInfo.current.containerSize.height - bars.getTop(density) - bars.getBottom(density)
+    return with(density) { usable.toDp() } <= SHORT_WINDOW_HEIGHT
 }
 
 private val SHORT_WINDOW_HEIGHT = 640.dp

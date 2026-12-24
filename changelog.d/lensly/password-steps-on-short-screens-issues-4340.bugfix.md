@@ -1,0 +1,1 @@
+Password screens on short phones show more of their text. The compact layout now follows the height between the system bars, so more phones get it, the sign confirmation scrolls, so the tries left can be read to the end, and the current-password step of Change Password and Duress Password has a smaller field.
