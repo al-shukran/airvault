@@ -4,6 +4,65 @@ All notable changes to Lensly. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-24
+
+**Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.
+
+### Changed
+
+- Lensly outlines the selected segment of a segmented control and draws unfocused field edges in a darker colour, so the chosen option no longer depends on a faint fill. [Issue #4120](https://github.com/al-shukran/airvault/issues/4120)
+- Lensly's Home readiness rows show a warning icon in place of the status dot when a count needs attention, and a screen reader says Ready or Warning for each row. [Issue #4137](https://github.com/al-shukran/airvault/issues/4137)
+
+### Fixed
+
+- A Duress Password set with 16 wallets no longer leaves 32 wallet folders after it is removed or after it is used to unlock. [Issue #1714](https://github.com/al-shukran/airvault/issues/1714)
+- A namespace prefix on a typed-data type name, such as Ns:Message on an AsterDex message or Ns:Agent on a Hyperliquid L1 action, no longer hides the type from the agent-approval DANGER, the Hyperliquid label and hashed-action note, or a primaryType denylist entry. [Issue #4034](https://github.com/al-shukran/airvault/issues/4034)
+- A phone lock while Change Password saves the new password is now treated as a lock, not as a vault that cannot be used. The old password still works. [Issue #4350](https://github.com/al-shukran/airvault/issues/4350)
+- A refused App Password is now announced to screen readers on every screen that asks for it. The screen shows nothing new. [Issue #4108](https://github.com/al-shukran/airvault/issues/4108)
+- A token approval of 0 and a Solana authority removal are no longer shown as giving another address control, an ERC-20 approval of 0 of a listed token and a Permit2 permit of 0 on the Universal Router read as removing the approval, and only a removed mint or freeze authority is called removed for good. [Issue #4083](https://github.com/al-shukran/airvault/issues/4083)
+- A typed-data request of type UpdateAgent now gets the same agent-approval warning and tick as an ApproveAgent, on any domain. [Issue #4027](https://github.com/al-shukran/airvault/issues/4027)
+- An EIP-3009 TransferWithAuthorization or ReceiveWithAuthorization with a namespace prefix, such as Foo:TransferWithAuthorization, now gets the token-movement warning and tick, and a namespaced AsterDex grant type gets the DANGER of its kind. [Issue #4035](https://github.com/al-shukran/airvault/issues/4035)
+- An address that cannot be tapped no longer tells screen readers it can be activated, and a tap on an address inside an Address Book entry opens that entry. [Issue #4123](https://github.com/al-shukran/airvault/issues/4123)
+- An approval on a contract that is not in the token list is no longer shown as a spend of base units: Lensly says the number can be an NFT token ID and asks for a tick before signing. [Issue #4170](https://github.com/al-shukran/airvault/issues/4170)
+- At a screen that only checks the App Password, a wrong password and a Duress Password now ask for device authentication alike. On the last allowed try there, cancelling that prompt erases the vault, even when the App Password was typed. [Issue #4165](https://github.com/al-shukran/airvault/issues/4165)
+- Buttons, rows and browser controls in Lensly and Lumio can now be reached with a hardware keyboard or a D-pad, and Enter, Space or the D-pad centre key activates them as a tap does. [Issue #4106](https://github.com/al-shukran/airvault/issues/4106)
+- Cancelling the phone's screen lock prompt after typing the Application Password no longer shows "Lensly cannot open on this device" or closes the vault. The page stays open, says that the screen lock was not confirmed and that the try counts, and changes nothing. [Issue #4324](https://github.com/al-shukran/airvault/issues/4324)
+- Cancelling the phone's screen lock prompt while Lensly saves a new Application Password or Duress Password no longer shows "Lensly cannot open on this device". The page stays open, says that the screen lock was not confirmed and that nothing changed, and lets you try again. [Issue #4341](https://github.com/al-shukran/airvault/issues/4341)
+- History and Activity rows name their network for screen readers. [Issue #4132](https://github.com/al-shukran/airvault/issues/4132)
+- Hold to Sign now ends a touch hold when Lensly is paused. [Issue #4152](https://github.com/al-shukran/airvault/issues/4152)
+- Hold to Sign now has a name for TalkBack, and a hardware keyboard or D-pad can focus it and hold it with Enter, Space or the centre key. [Issue #4103](https://github.com/al-shukran/airvault/issues/4103) [Issue #4107](https://github.com/al-shukran/airvault/issues/4107)
+- Keyboard and D-pad users now see a focus ring on every Lensly and Lumio tappable control (buttons, rows and text actions), so they can tell which one is selected.
+- Keyboard and D-pad users now see a focus ring on the pill buttons, camera controls, settings rows and secure keyboard keys, so they can tell which control is selected. [Issue #4122](https://github.com/al-shukran/airvault/issues/4122)
+- Lensly announces pairing and wallet deletion results, bulk and catalog progress, dice entry status, and the Show Secret countdown and its expiry to screen readers.
+- Lensly controls under 48 dp (restore words, segmented controls, Skip and Reset, Restore, section links, Done) have a 48 dp touch target. [Issue #4126](https://github.com/al-shukran/airvault/issues/4126)
+- Lensly honours the system Remove animations setting on the camera cover, the in-app keyboard and button presses. A screen reader hears one label for a multi-part QR code instead of a new one for each part; the code keeps cycling its parts. [Issue #4130](https://github.com/al-shukran/airvault/issues/4130) [Issue #4114](https://github.com/al-shukran/airvault/issues/4114)
+- Lensly no longer tries to change screens when a read fails after its screen was already closed, which could stop the app. [Issue #4086](https://github.com/al-shukran/airvault/issues/4086)
+- Lensly now labels Lighter's registration of an ECDSA API key and warns about it like the other Lighter key registration, and it shows a registration of the zero key as removing a key. [Issue #4080](https://github.com/al-shukran/airvault/issues/4080)
+- Lensly now shows a caution when a typed-data request on a Hyperliquid or AsterDex master-account signature has a message type it does not know, as it already did on the other Hyperliquid and AsterDex signatures. [Issue #4045](https://github.com/al-shukran/airvault/issues/4045)
+- Lensly now shows the builder-fee and asset-migration danger warning for an AsterDex ApproveBuilder, UpdateBuilder or UserAssetMigrate message whose type name carries a namespace prefix, instead of the general caution. [Issue #4034](https://github.com/al-shukran/airvault/issues/4034)
+- Lensly text and number fields are named by their label for screen readers, and a focused empty field no longer speaks its cursor. [Issue #4115](https://github.com/al-shukran/airvault/issues/4115)
+- Lensly's Back and row arrows point the right way in right-to-left layouts. [Issue #4138](https://github.com/al-shukran/airvault/issues/4138)
+- On the Lensly password keyboard, Backspace and the letter keys with accents can be reached with a hardware keyboard or a D-pad. Enter, Space or the D-pad centre presses the focused key, and holding a letter key with accents opens them for the D-pad left and right to choose from. [Issue #4104](https://github.com/al-shukran/airvault/issues/4104)
+- Restore Wallet lines up each word number at the start of its slot, and Wrong Password Lockout highlights a wait only when it reaches the Longest Wait chosen.
+- Screen readers and Switch Access can use the Camera options action on the viewfinder in place of the hidden entry gesture. The entry gesture practice shows no flash control and no gallery control that does nothing. [Issue #4105](https://github.com/al-shukran/airvault/issues/4105)
+- Screen readers and Switch Access can zoom the camera with the Zoom in and Zoom out actions, and hear the current zoom level. [Issue #4129](https://github.com/al-shukran/airvault/issues/4129)
+- Screen readers now announce each gallery photo or video with its place in the gallery and its capture time, and a video also with its length. While the full-screen photo is open, the grid behind it is hidden from screen readers. [Issue #4109](https://github.com/al-shukran/airvault/issues/4109) [Issue #4133](https://github.com/al-shukran/airvault/issues/4133)
+- Selected Ethereum accounts report checked to screen readers, and the selection count is announced when it changes. [Issue #4112](https://github.com/al-shukran/airvault/issues/4112)
+- Settings sliders speak the value shown beside them, and page and section titles are headings for screen reader heading navigation. [Issue #4124](https://github.com/al-shukran/airvault/issues/4124) [Issue #4135](https://github.com/al-shukran/airvault/issues/4135)
+- Shared camera and segmented controls under 48 dp have a 48 dp touch target. [Issue #4125](https://github.com/al-shukran/airvault/issues/4125)
+- The action dock shows its four actions in two rows of two at a text size of 150% or more, so no label is cut. Buttons, rows and the testnet label wrap their text and grow at large text sizes instead of clipping it. [Issue #4119](https://github.com/al-shukran/airvault/issues/4119)
+- The chosen network of the Bulk Generate Mainnet and Testnet selector fills its half of the control again. [Issue #4126](https://github.com/al-shukran/airvault/issues/4126)
+- The gallery's video viewer speaks the same label as its tile, the video's length included.
+- The photo folders no longer keep a modification time that shows when a shot was last saved or deleted. [Issue #4167](https://github.com/al-shukran/airvault/issues/4167)
+- The release build no longer contains the two debug log calls of the camera library that it still had, so they cannot write to Android's log. [Issue #4318](https://github.com/al-shukran/airvault/issues/4318)
+- The unlock screen now says "Screen lock not confirmed. This try counts." after a cancelled or failed screen lock prompt, and with one try left the erase warning says that cancelling the screen lock erases the vault too. [Issue #4338](https://github.com/al-shukran/airvault/issues/4338)
+- When the vault's key needs a fresh device authentication, the unlock screen and the camera's gallery now ask for it in the same way for every password, and declining it on the last allowed try at the unlock screen erases the vault whichever password was typed.
+- With the system "Remove animations" setting on, Lensly opens and closes the network rows at once, shows the Home notice and the wait bars of the failure cap at once, and moves the Bitcoin and Ethereum account rows at once, with no slide, size or position animation. [Issue #4157](https://github.com/al-shukran/airvault/issues/4157)
+
+### Security
+
+- A phone that locked while Lensly was using its keys could erase the vault; only your recovery phrases (and passphrases, and private keys for single-key wallets) brought your wallets back. A vault check that runs while the phone is locked now answers that the device is locked and changes nothing.
+
 ## [2.0.0] - 2026-12-14
 
 **Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.

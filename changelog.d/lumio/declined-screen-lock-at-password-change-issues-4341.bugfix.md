@@ -1,1 +1,0 @@
-Cancelling the phone's screen lock prompt while Lumio saves a new password or Duress Password no longer shows "Lumio can’t open on this device". The page stays open, says that the screen lock was not confirmed and that nothing changed, and lets you try again.

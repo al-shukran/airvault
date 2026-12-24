@@ -1,1 +1,0 @@
-The Advanced fees, Technical Details, folded accounts and Where Is Pair on Lensly controls say whether they are expanded or collapsed, and the content they reveal is read to a screen reader when it appears.

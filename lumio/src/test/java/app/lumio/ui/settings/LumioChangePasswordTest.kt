@@ -8,11 +8,14 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultDeviceLockedException
+import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
 import app.lensly.ui.settings.ChangeOutcome
 import app.lensly.ui.settings.changeAppPassword
 import java.io.File
+import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlinx.coroutines.runBlocking
@@ -31,7 +34,15 @@ class LumioChangePasswordTest {
 
     private val clock = FakeClock()
     // Lazy, because the rule creates the temporary folder only after the test instance is built.
-    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), clock, KDF) }
+    private val memory = MemoryKeystore()
+
+    /** While true, the phone is locked for the failure state's key, which the change writes with. */
+    private var deviceLocked = false
+    private val keys: VaultKeys = object : VaultKeys by memory {
+        override fun createFailureMacKey(seq: Long): SecretKey =
+            if (deviceLocked) throw VaultDeviceLockedException() else memory.createFailureMacKey(seq)
+    }
+    private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KDF) }
     private val gate by lazy { testVaultGate(vault) }
 
     @Test
@@ -66,6 +77,20 @@ class LumioChangePasswordTest {
 
         assertEquals(ChangeOutcome.Locked, changeAppPassword(gate, NEW.toCharArray()))
 
+        unlocked(unlockAfterDelay(OLD)).close()
+    }
+
+    /** The phone locks while the new password is written: the change answers as a lock, and the old password still works (#4350). */
+    @Test
+    fun aDeviceLockAtTheWriteAnswersLocked() = runBlocking {
+        assertEquals(CreateResult.Created, vault.create(OLD.toCharArray()))
+        open(OLD)
+        deviceLocked = true
+
+        assertEquals(ChangeOutcome.Locked, changeAppPassword(gate, NEW.toCharArray()))
+
+        deviceLocked = false
+        gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }
 

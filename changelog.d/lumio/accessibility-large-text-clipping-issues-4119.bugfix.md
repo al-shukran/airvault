@@ -1,1 +1,0 @@
-Primary buttons, the testnet band, network rows and provider order rows wrap their text and grow at large text sizes instead of clipping it. The compact Send button and Add Custom Network show their whole labels, and Receive moves to its own line when it does not fit.

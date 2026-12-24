@@ -1,1 +1,0 @@
-An EIP-3009 TransferWithAuthorization or ReceiveWithAuthorization with a namespace prefix, such as Foo:TransferWithAuthorization, now gets the token-movement warning and tick, and a namespaced AsterDex grant type gets the DANGER of its kind.

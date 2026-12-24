@@ -1,1 +1,0 @@
-A token approval of 0 and a Solana authority removal are no longer shown as giving another address control, an ERC-20 approval of 0 of a listed token and a Permit2 permit of 0 on the Universal Router read as removing the approval, and only a removed mint or freeze authority is called removed for good.
