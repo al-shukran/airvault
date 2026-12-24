@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyInfo
 import android.security.keystore.KeyPermanentlyInvalidatedException
@@ -58,7 +59,7 @@ import javax.crypto.spec.PSource
  * - `k8.<id>`: AES-256-GCM, one for each wallet folder, wallet or unused slot alike. The id is random and kept in
  *   the folder's key file (see [WalletFolder]). Deleting the key makes that folder's key file unreadable, even with the Vault Key.
  * - `k2`, `k3` and `k7.<seq>` work only while the device is unlocked (see [hmacKeySpec]); a refusal on a locked device is a
- *   [VaultDeviceLockedException].
+ *   [VaultDeviceLockedException] (see [refusingWhileLocked]).
  * - `k5`: AES-256-GCM. It wraps the private photo key of photos taken before the first setup
  *   (see [PendingPhotoKey]). The vault takes that key over when it is created, and the key is deleted with it.
  * - `k12`: HMAC-SHA256, TEE-backed and not StrongBox, with no user auth. It tags the photo key files, so the cover, which has no
@@ -158,6 +159,16 @@ object VaultKeystore {
 
     /** True when the device has a screen lock (a PIN, pattern or password). The hardware key cannot be made without one. */
     fun isDeviceSecure(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
+
+    /**
+     * True while the device is locked, which is when the Keystore refuses the keys that need an unlocked device (see [hmacKeySpec]). A
+     * state that cannot be read is not a locked device.
+     */
+    fun isDeviceLocked(context: Context): Boolean = try {
+        context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked == true
+    } catch (e: RuntimeException) {
+        false
+    }
 
     /**
      * Creates the key of wallet folder [keyId], replacing any key under that id. It is TEE-backed and not StrongBox: every folder has
@@ -273,9 +284,11 @@ object VaultKeystore {
 
     /**
      * Creates the Delay State MAC key for [seq], replacing any key under that number. It is StrongBox when the device has one,
-     * and the TEE otherwise. As for the vault key, a key that is not hardware-backed is refused in a release build.
+     * and the TEE otherwise. As for the vault key, a key that is not hardware-backed is refused in a release build. The key is made while
+     * a vault is in use, so a failure while [deviceLocked] is a [VaultDeviceLockedException] (see [refusingWhileLocked]).
      */
-    fun createFailureMacKey(seq: Long): SecretKey = createHmacKey(failureMacAlias(seq), "Delay State MAC key")
+    fun createFailureMacKey(seq: Long, deviceLocked: () -> Boolean = { false }): SecretKey =
+        refusingWhileLocked(deviceLocked) { createHmacKey(failureMacAlias(seq), "Delay State MAC key") }
 
     /** Creates the registry floor key for [seq], replacing any key under that number. Hardware-backed, as the Delay State MAC key is. */
     fun createRegistryMacKey(seq: Long): SecretKey = createHmacKey(registryMacAlias(seq), "registry floor key")
@@ -338,16 +351,19 @@ object VaultKeystore {
 
     /**
      * HMAC-SHA256 of [message] under the slot key. Throws [VaultKeyInvalidatedException] if the key has been removed, which no vault
-     * survives, or [VaultException] if the Keystore refuses the operation.
+     * survives, [VaultDeviceLockedException] if the device is locked (see [refusingWhileLocked], which takes [deviceLocked]), or another
+     * exception if the Keystore refuses the operation.
      */
-    fun slotMac(message: ByteArray): ByteArray = macUnder(SLOT_KEY_ALIAS, "slot", message)
+    fun slotMac(message: ByteArray, deviceLocked: () -> Boolean = { false }): ByteArray =
+        macUnder(SLOT_KEY_ALIAS, "slot", message, deviceLocked)
 
-    /** HMAC-SHA256 of [message] under the header key. Throws if the key has been removed, or if the Keystore refuses the operation. */
-    fun headerMac(message: ByteArray): ByteArray = macUnder(HEADER_KEY_ALIAS, "header", message)
+    /** HMAC-SHA256 of [message] under the header key. It throws as [slotMac] does. */
+    fun headerMac(message: ByteArray, deviceLocked: () -> Boolean = { false }): ByteArray =
+        macUnder(HEADER_KEY_ALIAS, "header", message, deviceLocked)
 
-    private fun macUnder(alias: String, what: String, message: ByteArray): ByteArray {
+    private fun macUnder(alias: String, what: String, message: ByteArray, deviceLocked: () -> Boolean): ByteArray {
         val key = get(alias) ?: throw VaultKeyInvalidatedException("The vault's $what key is missing from the Keystore.")
-        return refusingWhileLocked { Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(message) }
+        return refusingWhileLocked(deviceLocked) { Mac.getInstance("HmacSHA256").apply { init(key) }.doFinal(message) }
     }
 
     /** The Delay State MAC key for [seq], or null once it has been deleted. */
@@ -546,16 +562,41 @@ object VaultKeystore {
 }
 
 /**
- * Runs a use of a key that needs the device unlocked and no user authentication. The Keystore refuses such a key on a locked device with
- * a [UserNotAuthenticatedException], which here can mean nothing else, so it becomes a [VaultDeviceLockedException].
+ * Runs a use of a key that needs the device unlocked and no user authentication (see [VaultKeystore.hmacKeySpec]). A failure becomes a
+ * [VaultDeviceLockedException] when it is the Keystore's refusal on a locked device (see [isLockedDeviceRefusal]), or when
+ * [deviceLocked] says that the device is locked now: a locked device gives no verdict on the key, the vault's files or the password,
+ * whatever the failure looks like. Any other failure is thrown as it is. [deviceLocked] is asked only after a failure.
  */
-internal inline fun <T> refusingWhileLocked(block: () -> T): T = try {
+internal inline fun <T> refusingWhileLocked(deviceLocked: () -> Boolean, block: () -> T): T = try {
     block()
 } catch (e: Exception) {
-    // JCA may hand the refusal over as the cause of its own exception.
-    if (generateSequence<Throwable>(e) { it.cause }.none { it is UserNotAuthenticatedException }) throw e
+    if (e is VaultDeviceLockedException || !(isLockedDeviceRefusal(e) || deviceLocked())) throw e
     throw VaultDeviceLockedException(e)
 }
+
+/**
+ * True when [e], or one of its causes, is the Keystore's refusal of a key that needs an unlocked device. JCA hands the refusal over as
+ * the cause of its own exception. Such a key needs no user authentication, so a refusal for want of one can mean nothing but the lock:
+ * - a [UserNotAuthenticatedException];
+ * - the platform's `android.security.KeyStoreException` for `KM_ERROR_DEVICE_LOCKED` (-72). On Android 12 to 16 the framework maps
+ *   that code to no exception of its own: it arrives as the cause of an `InvalidKeyException` or a `ProviderException`, both with the
+ *   message "Keystore operation failed". Its message starts with "Device locked" on every one of those versions. The class is public only
+ *   from Android 13, where its public code for the refusal is `ERROR_USER_AUTHENTICATION_REQUIRED`, so it is named by its class name.
+ */
+internal fun isLockedDeviceRefusal(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }.any { it is UserNotAuthenticatedException || isDeviceLockedError(it) }
+
+private fun isDeviceLockedError(e: Throwable): Boolean {
+    if (e.javaClass.name != PLATFORM_KEYSTORE_EXCEPTION) return false
+    if (e.message?.startsWith(DEVICE_LOCKED_MESSAGE) == true) return true
+    return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        (e as android.security.KeyStoreException).numericErrorCode == android.security.KeyStoreException.ERROR_USER_AUTHENTICATION_REQUIRED
+}
+
+private const val PLATFORM_KEYSTORE_EXCEPTION = "android.security.KeyStoreException"
+
+/** What `KeymasterDefs.getErrorMessage` gives for `KM_ERROR_DEVICE_LOCKED`, which starts the exception's message on Android 12 to 16. */
+private const val DEVICE_LOCKED_MESSAGE = "Device locked"
 
 /**
  * Runs [action] on every item, even after one of them throws. The first exception is rethrown at the end, and later ones are added to it

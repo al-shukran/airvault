@@ -10,6 +10,7 @@ import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
@@ -21,6 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -41,8 +43,18 @@ class PasswordChangeTest {
 
     /** Once set, the device authentication runs out after the next use of the hardware key, so the check passes and the write asks again. */
     private var authEndsAfterNextUse = false
+
+    /** The phone locks at this use of the hardware key. The check of the current password makes one use, and the write the next. */
+    private var locksAtHardwareKeyUse: Int? = null
+    private var deviceLocked = false
     private val keys: VaultKeys = object : VaultKeys by memory {
-        override fun hardwareKey(): SecretKey = memory.hardwareKey().also { if (authEndsAfterNextUse) memory.hardwareAuthRequired = true }
+        override fun hardwareKey(): SecretKey = memory.hardwareKey().also {
+            if (authEndsAfterNextUse) memory.hardwareAuthRequired = true
+            if (memory.hardwareKeyUses == locksAtHardwareKeyUse) deviceLocked = true
+        }
+
+        override fun createFailureMacKey(seq: Long): SecretKey =
+            if (deviceLocked) throw VaultDeviceLockedException() else memory.createFailureMacKey(seq)
     }
     private val vault by lazy { Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KDF) }
     private val gate by lazy { testVaultGate(vault) }
@@ -86,6 +98,21 @@ class PasswordChangeTest {
         memory.hardwareAuthRequired = false
         gate.lock()
         assertEquals(UnlockResult.Rejected, unlockAfterDelay(NEW))
+        unlocked(unlockAfterDelay(OLD)).close()
+    }
+
+    /** The right current password passes, and the phone locks while the new one is written: a lock, and nothing changes (#4350). */
+    @Test
+    fun aDeviceLockAtTheWriteAnswersLocked() = runBlocking {
+        create()
+        locksAtHardwareKeyUse = memory.hardwareKeyUses + 2
+
+        assertEquals(PasswordChange.Locked, changeLumioPassword(gate, OLD, NEW, NEW))
+
+        assertTrue(deviceLocked, "The phone locked at the write.")
+        assertEquals(0, vault.failureCountForTesting(), "No try is counted.")
+        deviceLocked = false
+        gate.lock()
         unlocked(unlockAfterDelay(OLD)).close()
     }
 

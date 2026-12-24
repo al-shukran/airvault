@@ -1,1 +1,0 @@
-Lensly honours the system Remove animations setting on the camera cover, the in-app keyboard and button presses. A screen reader hears one label for a multi-part QR code instead of a new one for each part; the code keeps cycling its parts.

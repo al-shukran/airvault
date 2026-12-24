@@ -1,1 +1,0 @@
-Lensly now shows a caution when a typed-data request on a Hyperliquid or AsterDex master-account signature has a message type it does not know, as it already did on the other Hyperliquid and AsterDex signatures.
