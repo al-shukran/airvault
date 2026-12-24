@@ -1,1 +1,0 @@
-Cancelling the phone's screen lock prompt after typing the Application Password no longer shows "Lensly cannot open on this device" or closes the vault. The page stays open, says that the screen lock was not confirmed and that the try counts, and changes nothing.

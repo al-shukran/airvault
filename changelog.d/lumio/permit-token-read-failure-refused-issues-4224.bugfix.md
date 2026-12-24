@@ -1,1 +1,0 @@
-A permit whose token contract cannot be read is now refused on screen with "Lumio could not read the token of this approval.", instead of answering the site with an internal error and showing nothing.

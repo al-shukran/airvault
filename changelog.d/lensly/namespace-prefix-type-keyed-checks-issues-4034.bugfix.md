@@ -1,1 +1,0 @@
-A namespace prefix on a typed-data type name, such as Ns:Message on an AsterDex message or Ns:Agent on a Hyperliquid L1 action, no longer hides the type from the agent-approval DANGER, the Hyperliquid label and hashed-action note, or a primaryType denylist entry.

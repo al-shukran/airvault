@@ -1,1 +1,0 @@
-Sharing a receive code no longer writes its image to the phone's storage. Lumio hands the image to the receiving app from memory and drops it when Lumio locks, so with Auto-lock set to Immediately the receiving app may get no image. The next time Lumio starts, it deletes the images that earlier versions left in its cache.
