@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import app.lensly.R
@@ -97,6 +98,7 @@ import app.lensly.ui.navigation.HiddenRoute
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.navigation.rememberWalletListing
 import app.lensly.ui.profile.ProfileAvatar
 import app.lensly.ui.qr.AnimatedQr
@@ -203,6 +205,7 @@ internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, 
         },
         checkPassword = { password -> checkAppPassword(gate, password) },
         triesBeforeErase = { gate.triesBeforeErase() },
+        waitRemainingMs = { gate.waitRemainingMs() },
         onUnavailable = { navController.openHidden(HiddenRoute.UNAVAILABLE) },
         onErased = { leaveHidden(navController, gate) },
         onUnreadable = { navController.openHidden(HiddenRoute.UNREADABLE_WALLET) },
@@ -216,6 +219,13 @@ internal fun PairWalletRoute(navController: NavHostController, gate: VaultGate, 
         },
         onLeave = { navController.popBackStack() },
     )
+}
+
+/** The place of [PairWizard]: the wallet, the online wallet and the step. A view model of the screen's back stack entry, so a rotation keeps it. */
+internal class PairWizardPlace(walletId: String?, step: PairStep) : ViewModel() {
+    var walletId by mutableStateOf(walletId)
+    var format by mutableStateOf<PairFormat?>(null)
+    var step by mutableStateOf(step)
 }
 
 /**
@@ -243,6 +253,8 @@ internal fun PairWizard(
     checkPassword: suspend (CharArray) -> PasswordCheck = { PasswordCheck.Rejected },
     /** The tries left before the erase, read each time the App Password is asked, so the step warns in the gate's words (#3701). */
     triesBeforeErase: suspend () -> Int? = { null },
+    /** The Failure Delay still to run, read after a try made during one, so the step shows the remaining wait. */
+    waitRemainingMs: suspend () -> Long = { 0L },
     /** The check could not read the vault, so the wizard leaves for the unavailable notice. */
     onUnavailable: () -> Unit = {},
     /** The check was the last wrong try the Failure Limits allow and erased the vault, so the wizard leaves as after every erase. */
@@ -257,13 +269,19 @@ internal fun PairWizard(
     modifier: Modifier = Modifier,
 ) {
     val skipsWalletStep = preselected != null || wallets.size == 1
-    var wallet by remember { mutableStateOf(preselected ?: wallets.singleOrNull()) }
-    var format by remember { mutableStateOf<PairFormat?>(null) }
-    var step by remember { mutableStateOf(if (skipsWalletStep) PairStep.APP else PairStep.WALLET) }
+    // The place in the wizard is held by a view model too, so a rotation keeps the step, and what the last try left on it (#4339).
+    val place = viewModel {
+        PairWizardPlace(
+            walletId = (preselected ?: wallets.singleOrNull())?.id,
+            step = if (skipsWalletStep) PairStep.APP else PairStep.WALLET,
+        )
+    }
+    val format = place.format
+    val step = place.step
     // Every pairing code holds the wallet's account keys, so it is built only once the App Password is right. It is locked again when
     // the owner leaves the code, and when the app leaves the foreground.
     var codeUnlocked by remember { mutableStateOf(false) }
-    val chosen = wallet
+    val chosen = preselected?.takeIf { it.id == place.walletId } ?: wallets.firstOrNull { it.id == place.walletId }
     val inCode = step == PairStep.CODE
     // Both codes are derived from the wallet's seed, so only a Mnemonic wallet has one. A Single Key has none.
     val isMnemonic = chosen?.kind == WalletKind.MNEMONIC
@@ -303,16 +321,12 @@ internal fun PairWizard(
     // The check is held by a view model of the screen's back stack entry, so a rotation still routes its outcome (#3608).
     val work = viewModel { PasswordCheckWork() }
     val checking = work.checking
-    var refused by remember { mutableStateOf(false) }
-    var cancelled by remember { mutableStateOf(false) }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_STOP) {
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
-                refused = false
-                cancelled = false
                 work.stopped()
             }
         }
@@ -327,15 +341,14 @@ internal fun PairWizard(
         if (checking) return
         when (step) {
             PairStep.WALLET -> onLeave()
-            PairStep.APP -> if (skipsWalletStep) onLeave() else step = PairStep.WALLET
-            PairStep.INSTRUCTIONS -> step = PairStep.APP
+            PairStep.APP -> if (skipsWalletStep) onLeave() else place.step = PairStep.WALLET
+            PairStep.INSTRUCTIONS -> place.step = PairStep.APP
             PairStep.CODE -> {
                 password.clear()
                 passwordLength = 0
                 codeUnlocked = false
-                refused = false
-                cancelled = false
-                step = PairStep.INSTRUCTIONS
+                work.left = null
+                place.step = PairStep.INSTRUCTIONS
             }
         }
     }
@@ -345,11 +358,10 @@ internal fun PairWizard(
         when (result) {
             null -> return@LaunchedEffect
             // A check that ends after the app left the foreground does not unlock the code, as the lock on leaving has already run. Nor does
-            // one that ends once the password step is no longer shown, as on a wizard that a rotation started again.
+            // one that ends once the password step is no longer shown.
             PasswordCheck.Accepted ->
                 if (passwordAsked && work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) codeUnlocked = true
-            PasswordCheck.Rejected -> refused = passwordAsked
-            PasswordCheck.Cancelled -> cancelled = passwordAsked
+            PasswordCheck.Rejected, PasswordCheck.Delayed, PasswordCheck.Cancelled -> if (passwordAsked) work.left = result
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }
@@ -357,8 +369,6 @@ internal fun PairWizard(
     }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
-        refused = false
-        cancelled = false
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
@@ -391,8 +401,9 @@ internal fun PairWizard(
             stepCount = PairStep.entries.size,
             step = PairStep.CODE.ordinal + 1,
             warning = triesLeft?.let(::eraseWarning),
-            refused = refused,
-            cancelled = cancelled,
+            refused = work.left == PasswordCheck.Rejected,
+            cancelled = work.left == PasswordCheck.Cancelled,
+            waitMs = rememberDelayLeft(work.left == PasswordCheck.Delayed, waitRemainingMs),
         )
     } else {
         PairWizardScreen(
@@ -405,14 +416,14 @@ internal fun PairWizard(
             walletEntry = format?.walletName?.let { name -> walletEntries.firstOrNull { it.name == name } },
             code = code,
             onPickWallet = { picked ->
-                wallet = picked
-                step = PairStep.APP
+                place.walletId = picked.id
+                place.step = PairStep.APP
             },
             onPickFormat = { picked ->
-                format = picked
-                step = PairStep.INSTRUCTIONS
+                place.format = picked
+                place.step = PairStep.INSTRUCTIONS
             },
-            onShowCode = { step = PairStep.CODE },
+            onShowCode = { place.step = PairStep.CODE },
             onDone = onDone,
             onOpenApps = { chosen?.let { onOpenApps(it.id) } },
             onBack = { back() },

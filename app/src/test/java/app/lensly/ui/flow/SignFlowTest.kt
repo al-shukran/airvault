@@ -663,6 +663,26 @@ class SignFlowTest {
         assertEquals(1, ports.signCalls)
     }
 
+    /** A try during a Failure Delay is no refusal either, and the step says so with a flag of its own (#4339). */
+    @Test
+    fun aDelayedTrySignsNothingAndAsksAgain() {
+        val ports = FakePorts(passwordCheck = { PasswordCheck.Delayed })
+        val flow = SignFlow(ports, WALLET_ID)
+        reviewOf(flow)
+        flow.approve()
+
+        runBlocking { flow.confirm("pass".toCharArray()) }
+
+        val asked = assertIs<SignStep.AppConfirming>(flow.state.value)
+        assertTrue(asked.delayed)
+        assertFalse(asked.busy)
+        assertFalse(asked.refused)
+        assertFalse(asked.cancelled)
+        assertEquals(0, ports.keyRequests)
+        assertEquals(0, ports.signCalls)
+        assertTrue(ports.records.isEmpty(), "a delayed try is not a refusal of the request")
+    }
+
     @Test
     fun anUnavailableVaultRefusesWithoutLoadingAKey() {
         val ports = FakePorts(passwordCheck = { PasswordCheck.Unavailable })

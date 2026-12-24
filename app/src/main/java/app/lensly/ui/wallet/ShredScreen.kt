@@ -47,12 +47,14 @@ fun ShredScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     warning: String? = null,
+    waitMs: Long? = null,
 ) = LenslyClearTheme {
     when (step) {
         is ShredStep.Password -> PasswordStep(
             busy = step.busy,
             refused = step.refused,
             cancelled = step.cancelled,
+            waitMs = waitMs,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,

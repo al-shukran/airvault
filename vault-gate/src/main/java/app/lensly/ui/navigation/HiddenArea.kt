@@ -290,6 +290,9 @@ internal class GateWork : ViewModel() {
     var outcome by mutableStateOf<GateOutcome?>(null)
         private set
 
+    /** The owner declined the device check of the last try, which was counted. Kept here, so a rotation does not drop the notice (#4339). */
+    var declined by mutableStateOf(false)
+
     /** Runs [work], which zeroes any password it was given. */
     fun run(work: suspend () -> GateOutcome) {
         busy = true
@@ -381,7 +384,7 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
  * wait is over, and while none runs. The count uses the monotonic clock, so a moved wall clock does not change it.
  */
 @Composable
-private fun rememberWaitLeft(remainingMs: Long?): State<Long?> = produceState(remainingMs, remainingMs) {
+internal fun rememberWaitLeft(remainingMs: Long?): State<Long?> = produceState(remainingMs, remainingMs) {
     if (remainingMs == null) return@produceState
     val end = SystemClock.elapsedRealtime() + remainingMs
     while (true) {
@@ -414,7 +417,6 @@ private fun UnlockRoute(
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
     var refused by remember { mutableStateOf(false) }
-    var declined by remember { mutableStateOf(false) }
     var triesLeft by remember { mutableStateOf<Int?>(null) }
     var waitMs by remember { mutableStateOf<Long?>(null) }
     val waitLeft by rememberWaitLeft(waitMs)
@@ -446,7 +448,7 @@ private fun UnlockRoute(
             // A device authentication the owner declined leaves the try counted, for every password, so the page says so, and the warning
             // and the wait are read again. It is no refused password: no refusal is announced. The field was cleared on submit.
             GateOutcome.Declined, GateOutcome.Cancelled -> {
-                declined = outcome == GateOutcome.Declined
+                work.declined = outcome == GateOutcome.Declined
                 triesLeft = gate.triesBeforeErase()
                 waitMs = gate.vault.waitRemainingMs()
             }
@@ -463,7 +465,7 @@ private fun UnlockRoute(
     fun askBiometric() {
         if (biometric == null || asking || !biometric.isOn()) return
         asking = true
-        declined = false
+        work.declined = false
         scope.launch {
             try {
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
@@ -489,7 +491,7 @@ private fun UnlockRoute(
             length = length,
             busy = work.busy,
             refused = refused,
-            declined = declined,
+            declined = work.declined,
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
@@ -514,7 +516,7 @@ private fun UnlockRoute(
                 length = 0
                 biometricOff = false
                 refused = false
-                declined = false
+                work.declined = false
                 // The app's warm-up runs while the key is derived, so what Home shows is ready when it opens.
                 scope.launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 work.run { unlockWith(gate, password) }

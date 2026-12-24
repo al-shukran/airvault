@@ -2,6 +2,7 @@ package app.lensly.ui.navigation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -73,6 +74,7 @@ class UnlockDeclinedPromptTest {
     }
     private val gate: VaultGate by lazy { testVaultGate(vault) }
     private lateinit var nav: NavHostController
+    private val restoration = StateRestorationTester(compose)
 
     @Test
     fun aDeclinedPromptForAWrongPasswordSaysThatTheTryCounts() = assertTheDeclinedTrySaysSo(WRONG)
@@ -99,6 +101,22 @@ class UnlockDeclinedPromptTest {
 
         assertTrue(refusalAnnounced(), "the second try was checked and refused")
         assertFalse(showing(DEVICE_CHECK_NOTICE))
+    }
+
+    /** The rotation recreates the composition, with the view models of the same back stack entries (#4339). */
+    @Test
+    fun aRotationKeepsTheNotice() {
+        setUpVault()
+        open()
+        memory.hardwareAuthRequired = true
+        submit(APP)
+        awaitUntil { showing(DEVICE_CHECK_NOTICE) }
+
+        restoration.emulateSavedInstanceStateRestore()
+        awaitUntil { showing(DEVICE_CHECK_NOTICE) }
+
+        assertEquals(GateRoutes.UNLOCK, nav.currentBackStackEntry?.destination?.route)
+        assertTrue(showing(DEVICE_CHECK_NOTICE), "the recreated page still says that the try counts")
     }
 
     @Test
@@ -149,7 +167,7 @@ class UnlockDeclinedPromptTest {
 
     private fun open() {
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
-        compose.setContent {
+        restoration.setContent {
             val controller = rememberNavController()
             nav = controller
             NavHost(navController = controller, startDestination = CAMERA) {

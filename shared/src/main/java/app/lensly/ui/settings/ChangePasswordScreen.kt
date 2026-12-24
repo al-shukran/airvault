@@ -1,6 +1,7 @@
 package app.lensly.ui.settings
 
 import androidx.compose.ui.unit.Dp
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.ClearAirType
@@ -93,7 +94,7 @@ data class ChangeCopy(
  * the new-password steps, where the owner can be told why a password was refused. [busy] covers a key derivation,
  * which takes about a second. [changed] is set once the vault accepts the new password. [eraseWarning] is the gate's tries-left line, shown
  * under the field of the current-password step, whose check counts a wrong try toward the erase (#3701). [cancelled] shows on that step too: the
- * device check of the last try was cancelled or failed. [writeDeclined] shows on the Confirm step: the device check of the change itself was
+ * device check of the last try was cancelled or failed. [waitMs] too: the wait still to run after a try made during a Failure Delay. [writeDeclined] shows on the Confirm step: the device check of the change itself was
  * declined, so nothing changed.
  */
 data class ChangePasswordState(
@@ -104,6 +105,7 @@ data class ChangePasswordState(
     val changed: Boolean = false,
     val eraseWarning: String? = null,
     val cancelled: Boolean = false,
+    val waitMs: Long? = null,
     val writeDeclined: Boolean = false,
 )
 
@@ -234,13 +236,14 @@ private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy, minHeight: 
         modifier = Modifier.fillMaxWidth().heightIn(min = minHeight),
         contentAlignment = Alignment.Center,
     ) {
+        RefusalAnnouncement(refused = false, waitMs = state.waitMs)
         val error = state.error
         when {
             state.busy -> LoadingState(
                 label = if (state.step == ChangeStep.Confirm) copy.savingLabel else "Checking the Password",
             )
             error != null -> InlineBanner(message = error.sentence(), tone = BannerTone.Error)
-            state.step == ChangeStep.Current -> CheckNotices(cancelled = state.cancelled, warning = state.eraseWarning)
+            state.step == ChangeStep.Current -> CheckNotices(cancelled = state.cancelled, warning = state.eraseWarning, waitMs = state.waitMs)
             state.writeDeclined -> GateStatusLine(text = WRITE_DECLINED_NOTICE)
         }
     }

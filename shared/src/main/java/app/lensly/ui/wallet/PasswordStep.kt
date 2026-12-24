@@ -47,7 +47,8 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
  * Gesture and the settings changes. [title], [prompt] and [stepCount] say which action it belongs to. [warning] is the line shown near
  * the erase (see eraseWarning in the gate), and it is hidden while a check runs. [cancelled] says that the device check of the last try was
- * cancelled or failed, and shows the notice for it above [warning].
+ * cancelled or failed, and shows the notice for it above [warning]. [waitMs] is the wait still to run after a try made during a Failure Delay, and
+ * shows in the notice's place.
  *
  * Under LenslyClearTheme the step line sits above its bars, "Password" is the question of the screen in the title role (the smaller title
  * from 150% text), and the prompt is the small secondary text, as the approved 2026-12-11 frames draw them.
@@ -71,6 +72,7 @@ fun PasswordStep(
     warning: String? = null,
     refused: Boolean = false,
     cancelled: Boolean = false,
+    waitMs: Long? = null,
 ) {
     // The keyboard is up when the step opens. A tap outside the field or the system Back hides it, and a tap on the field brings it back.
     var focused by rememberSaveable { mutableStateOf(true) }
@@ -126,7 +128,7 @@ fun PasswordStep(
                 },
                 field = {
                     PasswordField(length = length, onClick = { focused = true }, compact = short)
-                    RefusalAnnouncement(refused)
+                    RefusalAnnouncement(refused, waitMs)
                     Spacer(Modifier.height(if (short) LenslySpacing.xxs else LenslySpacing.sm))
                     // Reserved height, so the field does not move while the progress row comes and goes, except at large text and in a
                     // short window, where the words above need the room. A wrong password shows nothing, as at the gate, except the
@@ -146,7 +148,7 @@ fun PasswordStep(
                                 )
                             }
                         } else {
-                            CheckNotices(cancelled = cancelled, warning = warning)
+                            CheckNotices(cancelled = cancelled, warning = warning, waitMs = waitMs)
                         }
                     }
                 },

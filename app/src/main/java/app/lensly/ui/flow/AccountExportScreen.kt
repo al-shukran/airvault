@@ -56,6 +56,7 @@ import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.eraseWarning
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.qr.AnimatedQr
 import app.lensly.ui.theme.ClearAirCapsule
 import app.lensly.ui.theme.ClearAirSpacing
@@ -145,7 +146,7 @@ internal fun AccountExportScreen(
  * [checkPassword] accepts the password: [load] runs then. The export locks again when the owner leaves it or the app leaves the
  * foreground. An unavailable vault leaves through [onUnavailable], and a check that erased the vault through [onErased]. The check is held by
  * [PasswordCheckWork], so a rotation still routes its outcome (#3608). [triesBeforeErase] is read each time the password is asked, and the step
- * warns of the tries left before the erase in the gate's words (#3701).
+ * warns of the tries left before the erase in the gate's words (#3701). [waitRemainingMs] is the wait shown after a try made during a Failure Delay.
  */
 @Composable
 internal fun AccountExportGate(
@@ -158,6 +159,7 @@ internal fun AccountExportGate(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     triesBeforeErase: suspend () -> Int? = { null },
+    waitRemainingMs: suspend () -> Long = { 0L },
 ) {
     var unlocked by remember { mutableStateOf(false) }
     val accounts by produceState<List<AccountExportView>?>(initialValue = null, unlocked) {
@@ -184,8 +186,6 @@ internal fun AccountExportGate(
         }
     }
     // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
-    var refused by remember { mutableStateOf(false) }
-    var cancelled by remember { mutableStateOf(false) }
     val result = work.result
     LaunchedEffect(result) {
         when (result) {
@@ -193,8 +193,7 @@ internal fun AccountExportGate(
             // A check that ends after the app left the foreground does not unlock the export, as the lock on leaving has already run.
             PasswordCheck.Accepted ->
                 if (work.noStopSinceCheck && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) unlocked = true
-            PasswordCheck.Rejected -> refused = true
-            PasswordCheck.Cancelled -> cancelled = true
+            PasswordCheck.Rejected, PasswordCheck.Delayed, PasswordCheck.Cancelled -> work.left = result
             PasswordCheck.Erased -> onErased()
             PasswordCheck.Unavailable -> onUnavailable()
         }
@@ -202,8 +201,6 @@ internal fun AccountExportGate(
     }
     fun submitPassword() {
         if (checking || password.isEmpty()) return
-        refused = false
-        cancelled = false
         val entered = password.toCharArray()
         password.clear()
         passwordLength = 0
@@ -233,8 +230,9 @@ internal fun AccountExportGate(
             stepCount = 2,
             step = 1,
             warning = triesLeft?.let(::eraseWarning),
-            refused = refused,
-            cancelled = cancelled,
+            refused = work.left == PasswordCheck.Rejected,
+            cancelled = work.left == PasswordCheck.Cancelled,
+            waitMs = rememberDelayLeft(work.left == PasswordCheck.Delayed, waitRemainingMs),
         )
     }
 }

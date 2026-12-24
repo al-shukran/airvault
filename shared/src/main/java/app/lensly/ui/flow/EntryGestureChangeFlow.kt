@@ -25,9 +25,14 @@ enum class EntryGestureOutcome {
 sealed interface EntryGestureStep {
     /**
      * The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown, and a cancelled device check
-     * with [cancelled] set.
+     * with [cancelled] set. A try made during a Failure Delay returns with [delayed] set, whatever password it was.
      */
-    data class Password(val busy: Boolean, val refused: Boolean = false, val cancelled: Boolean = false) : EntryGestureStep
+    data class Password(
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+        val delayed: Boolean = false,
+    ) : EntryGestureStep
 
     /**
      * The password was right. The owner performs the new gesture on the practice surface. [busy] while it is saved.
@@ -49,8 +54,8 @@ interface EntryGesturePorts {
 }
 
 /**
- * Changes the Hidden Entry Gesture to [target]. The owner re-enters the App Password. A wrong password, or one refused during
- * a Failure Delay, changes nothing and shows nothing. Then the owner performs [target] once on the practice surface, and only
+ * Changes the Hidden Entry Gesture to [target]. The owner re-enters the App Password. A wrong password changes nothing and
+ * shows nothing, and one given during a Failure Delay shows the remaining wait. Then the owner performs [target] once on the practice surface, and only
  * that success saves it, so the owner cannot lock themselves out with a gesture they never tried. It has no Android types.
  */
 class EntryGestureChangeFlow(
@@ -72,6 +77,7 @@ class EntryGestureChangeFlow(
                 current.value = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> EntryGestureStep.Practice(busy = false)
                     PasswordCheck.Rejected -> EntryGestureStep.Password(busy = false, refused = true)
+                    PasswordCheck.Delayed -> EntryGestureStep.Password(busy = false, delayed = true)
                     PasswordCheck.Cancelled -> EntryGestureStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> EntryGestureStep.Ended(EntryGestureOutcome.ERASED)
                     PasswordCheck.Unavailable -> EntryGestureStep.Ended(EntryGestureOutcome.UNAVAILABLE)

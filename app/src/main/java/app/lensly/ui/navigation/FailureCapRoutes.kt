@@ -31,8 +31,8 @@ import kotlinx.coroutines.withContext
 /**
  * The wrong password lockout, in the hidden graph, from Settings: the longest wait and the erase count. The owner picks both and
  * continues. The App Password is then checked through the vault's own check, so a running delay refuses the change and a wrong
- * password counts as a failure. Both are saved only when the password is right, and the owner returns to Settings. A wrong password,
- * or one refused during a Failure Delay, clears the field and shows nothing, as at the gate. The try that erases the vault leaves
+ * password counts as a failure. Both are saved only when the password is right, and the owner returns to Settings. A wrong password
+ * clears the field and shows nothing, as at the gate, and a try made during a Failure Delay shows the remaining wait. The try that erases the vault leaves
  * the hidden area, as after any wipe. The step and the running check are held by [FailureCapWork], so a rotation keeps them and still
  * routes the outcome (#3608).
  */
@@ -48,7 +48,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
             FailureCapOutcome.Saved -> navController.popBackStack()
             FailureCapOutcome.Erased -> leaveHidden(navController, gate)
             FailureCapOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
-            FailureCapOutcome.Rejected, FailureCapOutcome.Cancelled, null -> Unit
+            FailureCapOutcome.Rejected, FailureCapOutcome.Delayed, FailureCapOutcome.Cancelled, null -> Unit
         }
     }
     if (exit == null) rememberOpenSession(navController, gate) ?: return
@@ -129,6 +129,7 @@ internal fun FailureCapRoute(navController: NavHostController, gate: VaultGate) 
             }
         },
         warning = triesLeft?.let(::eraseWarning),
+        waitMs = rememberDelayLeft((step as? FailureCapStep.Password)?.delayed == true) { gate.waitRemainingMs() },
     )
 }
 
@@ -145,11 +146,13 @@ internal class FailureCapWork : ViewModel() {
 
     /** Saves [password]'s [step] choice. The vault zeroes [password]. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: FailureCapStep.Password) {
-        this.step = step.copy(busy = true, refused = false, cancelled = false)
+        val asked = step.copy(busy = false, refused = false, cancelled = false, delayed = false)
+        this.step = asked.copy(busy = true)
         viewModelScope.launch {
             when (val outcome = saveFailureLimits(gate, password, step.choice.capMs, step.eraseAfter)) {
-                FailureCapOutcome.Rejected -> this@FailureCapWork.step = step.copy(busy = false, refused = true, cancelled = false)
-                FailureCapOutcome.Cancelled -> this@FailureCapWork.step = step.copy(busy = false, refused = false, cancelled = true)
+                FailureCapOutcome.Rejected -> this@FailureCapWork.step = asked.copy(refused = true)
+                FailureCapOutcome.Delayed -> this@FailureCapWork.step = asked.copy(delayed = true)
+                FailureCapOutcome.Cancelled -> this@FailureCapWork.step = asked.copy(cancelled = true)
                 else -> exit = outcome
             }
         }
@@ -161,8 +164,11 @@ internal enum class FailureCapOutcome {
     /** The App Password was right, and the limits are saved. */
     Saved,
 
-    /** The App Password was wrong, or a Failure Delay is running. Nothing was saved. */
+    /** The App Password was wrong. Nothing was saved. */
     Rejected,
+
+    /** A Failure Delay is running, so the password was not judged and no try was counted. Nothing was saved. */
+    Delayed,
 
     /** The device check was cancelled or failed. Nothing was saved, the vault stays open, and the try stays counted. */
     Cancelled,
@@ -180,10 +186,12 @@ internal enum class FailureCapOutcome {
  */
 internal suspend fun saveFailureLimits(gate: VaultGate, password: CharArray, capMs: Long?, eraseAfter: Int): FailureCapOutcome =
     withContext(NonCancellable) {
+        // Read before the check, as checkAppPassword reads it: a wrong password starts a new delay.
+        val delayed = gate.waitRemainingMs() > 0
         try {
             when (gate.saveFailureLimits(password, capMs, eraseAfter)) {
                 FailureCapResult.Saved -> FailureCapOutcome.Saved
-                FailureCapResult.Rejected -> FailureCapOutcome.Rejected
+                FailureCapResult.Rejected -> if (delayed) FailureCapOutcome.Delayed else FailureCapOutcome.Rejected
                 FailureCapResult.Erased -> FailureCapOutcome.Erased
             }
         } catch (e: VaultAuthRequiredException) {

@@ -52,6 +52,7 @@ sealed interface SignStep {
         val busy: Boolean,
         val refused: Boolean = false,
         val cancelled: Boolean = false,
+        val delayed: Boolean = false,
     ) : SignStep
 
     /** The signature, as the frames to show the online wallet. */
@@ -296,10 +297,11 @@ class SignFlow(
     private suspend fun confirmApp(waiting: SignStep.AppConfirming, password: CharArray) {
         if (waiting.busy) return
         val started = epoch
-        current.value = waiting.copy(busy = true, refused = false, cancelled = false)
+        current.value = waiting.copy(busy = true, refused = false, cancelled = false, delayed = false)
         val next = when (ports.checkPassword(password)) {
             PasswordCheck.Accepted -> signApp(waiting, started)
             PasswordCheck.Rejected -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false, refused = true)
+            PasswordCheck.Delayed -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false, delayed = true)
             PasswordCheck.Cancelled -> SignStep.AppConfirming(waiting.ready, waiting.approval, busy = false, cancelled = true)
             PasswordCheck.Erased -> SignStep.Erased
             PasswordCheck.Unavailable ->

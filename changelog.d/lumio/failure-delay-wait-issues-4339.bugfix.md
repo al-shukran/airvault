@@ -1,0 +1,1 @@
+A password typed too soon after a wrong or cancelled try in Settings now shows how long to wait, such as "Next try in 38 s". Before, the page said "That isn't your current password", even for the right one.

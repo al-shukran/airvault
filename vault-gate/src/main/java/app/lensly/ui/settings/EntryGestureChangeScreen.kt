@@ -24,6 +24,7 @@ import app.lensly.ui.flow.EntryGestureChangePorts
 import app.lensly.ui.flow.EntryGestureOutcome
 import app.lensly.ui.flow.EntryGestureStep
 import app.lensly.ui.gate.PasswordBuffer
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.wallet.PasswordStep
 import kotlinx.coroutines.launch
 
@@ -91,6 +92,7 @@ fun EntryGestureChangeScreen(
                 busy = current.busy,
                 refused = current.refused,
                 cancelled = current.cancelled,
+                waitMs = rememberDelayLeft(current.delayed) { gate.waitRemainingMs() },
                 length = length,
                 onKey = { c ->
                     if (awaitingPassword && password.append(c)) length = password.length
