@@ -546,14 +546,15 @@ private fun UnlockRoute(
 
 /**
  * Creates the vault with [password], then opens it with the same password. [app.lensly.core.vault.Vault.create]
- * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path. The caller routes any outcome but
- * [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
+ * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path. A lock during the creation keeps the new
+ * vault locked. The caller routes any outcome but [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
  */
 suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try {
+    val epoch = gate.unlockEpoch()
     if (gate.vault.create(password.copyOf()) != CreateResult.Created) {
         GateOutcome.Unavailable
     } else {
-        when (val outcome = unlockWith(gate, password)) {
+        when (val outcome = unlockWith(gate, password, epoch)) {
             GateOutcome.Rejected -> GateOutcome.Unavailable
             else -> outcome
         }
@@ -569,13 +570,12 @@ suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try
 }
 
 /**
- * Unlocks with [password], which the vault zeroes, and keeps the session if the vault was not locked meanwhile, else the result is
+ * Unlocks with [password], which the vault zeroes, and keeps the session if the vault was not locked since [epoch], else the result is
  * [GateOutcome.Cancelled]. A declined device check gives [GateOutcome.Declined].
  * A deleted vault key erases the vault inside the unlock, so it gives [GateOutcome.Erased]. Any other vault error, such as a damaged
  * vault or a Keystore refusal, gives [GateOutcome.Unavailable].
  */
-internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutcome {
-    val epoch = gate.unlockEpoch()
+internal suspend fun unlockWith(gate: VaultGate, password: CharArray, epoch: Long = gate.unlockEpoch()): GateOutcome {
     return try {
         when (val result = gate.vault.unlock(password)) {
             is UnlockResult.Unlocked -> {
