@@ -59,7 +59,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         val gate = purgingGate(vault, database)
         val photos = galleryStoreFor(vault, VaultLayout(File(tmp.root, "lumio-vault")), DURESS.toCharArray(), release = gate::release)
         assertNotNull(photos, "The Duress Password opens the gallery of the promoted vault.").close()
-        assertCleared(vault, gate, database)
+        assertCleared(gate, database)
         database.close()
     }
 
@@ -72,7 +72,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         assertEquals(1, promoted.side)
         gate.lock()
         assertFalse(gate.adopt(promoted, epoch), "The vault was locked during the unlock, so its session is not kept.")
-        assertCleared(vault, gate, database)
+        assertCleared(gate, database)
         assertEquals(listOf(promoted), purged, "The refused session is the one purged.")
         database.close()
     }
@@ -129,11 +129,10 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         })
     }
 
-    private suspend fun assertCleared(vault: Vault, gate: VaultGate, database: LumioDatabase) {
-        // The vault closes the session only when its promotion cleanup has ended, which takes long on a slow disk. Only a hang runs this out.
-        withTimeout(CLEANUP_HANG_MS) { vault.awaitCleanup() }
-        // The purge runs in the background, and the vault closes the session last.
-        withTimeout(SETTLE_MS) { while (closed.isEmpty()) delay(20) }
+    private suspend fun assertCleared(gate: VaultGate, database: LumioDatabase) {
+        // The purge runs in the background, and the vault closes the session last, once its promotion cleanup has ended. Both take long on a
+        // loaded disk, so only a hang runs this out.
+        withTimeout(RELEASE_HANG_MS) { while (closed.isEmpty()) delay(20) }
         assertEquals(purged.toList(), closed.toList(), "The vault that ran the promotion closes the purged session, once.")
         assertFalse(File(app.dataDir, "app_webview").exists(), "The website data of the real vault goes.")
         assertEquals(1, rowsIn(database, "tx"), "One transaction row is left.")
@@ -157,8 +156,7 @@ class DuressUnkeptUnlockClearsRealRowsTest {
         const val REAL = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DURESS = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
-        const val SETTLE_MS = 10_000L
-        const val CLEANUP_HANG_MS = 5 * 60_000L
+        const val RELEASE_HANG_MS = 2 * 60_000L
         val REAL_TX = txOf(1, "0x" + "ab".repeat(20))
         val DECOY_TX = txOf(2, "0x" + "cd".repeat(20))
 

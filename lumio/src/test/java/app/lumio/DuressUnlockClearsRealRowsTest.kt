@@ -32,6 +32,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -94,10 +95,10 @@ class DuressUnlockClearsRealRowsTest {
         assertEquals(1, promoted.side)
         val appHolder = app.vaultGate
         appHolder.adopt(promoted, appHolder.unlockEpoch())
-        // The purge runs on the app's own scope, so it shows only after the scope has had time to run it.
-        delay(SETTLE_MS)
-
         val reopened = LumioVault(realSession, database)
+        // The purge runs on the app's own scope and takes long on a loaded disk. The transaction rows, comments and search terms go after the
+        // cache, scan and job rows, so wait for those three to reach their purged counts. Only a hang or a purge that keeps a row runs this out.
+        withTimeout(PURGE_HANG_MS) { while (listOf("tx", "tx_comment", ORPHAN_TERMS).map { rowsIn(database, it) } != listOf(1, 1, 0)) delay(20) }
         assertNull(reopened.cache.get(CachePolicy.LastKnown, "native-price:ETH"), "The real cache entry goes.")
         assertNull(reopened.store.snapshot(SNAPSHOT.key), "The real scan goes.")
         assertEquals(emptyList(), ScanQueue { reopened.scanRows }.pending().map { it.job }, "The real queued job goes.")
@@ -105,11 +106,7 @@ class DuressUnlockClearsRealRowsTest {
         assertNull(reopened.txs.comment(REAL_TX.id), "The real comment goes.")
         assertEquals(1, rowsIn(database, "tx"), "Only the promoted vault's transaction row is left, with none of the real vault's plain columns.")
         assertEquals(1, rowsIn(database, "tx_comment"), "Only the promoted vault's comment is left.")
-        assertEquals(
-            0,
-            rowsIn(database, "tx_term WHERE txId NOT IN (SELECT txId FROM tx UNION SELECT txId FROM tx_comment)"),
-            "No search term of the real vault is left.",
-        )
+        assertEquals(0, rowsIn(database, ORPHAN_TERMS), "No search term of the real vault is left.")
 
         // What the promoted vault wrote for itself is still there.
         val kept = app.lumioVault()!!
@@ -146,7 +143,8 @@ class DuressUnlockClearsRealRowsTest {
         const val REAL = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val DURESS = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
-        const val SETTLE_MS = 1_500L
+        const val PURGE_HANG_MS = 2 * 60_000L
+        const val ORPHAN_TERMS = "tx_term WHERE txId NOT IN (SELECT txId FROM tx UNION SELECT txId FROM tx_comment)"
         val ETH_NET = NetworkId(Networks.evm(1), testnet = false)
         val REAL_TX = txOf(1, "0x" + "ab".repeat(20))
         val DECOY_TX = txOf(2, "0x" + "cd".repeat(20))
