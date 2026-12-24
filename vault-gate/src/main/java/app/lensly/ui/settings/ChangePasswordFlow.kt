@@ -20,6 +20,7 @@ import app.lensly.core.vault.PasswordPolicy
 import app.lensly.core.vault.PolicyReason
 import app.lensly.core.vault.PolicyResult
 import app.lensly.core.vault.VaultAuthRequiredException
+import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultException
 import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.flow.PasswordCheck
@@ -88,6 +89,9 @@ suspend fun changeAppPassword(gate: VaultGate, password: CharArray): ChangeOutco
             }
         } catch (e: VaultAuthRequiredException) {
             ChangeOutcome.WriteDeclined
+        } catch (e: VaultDeviceLockedException) {
+            // The phone locked while the new password was written. Nothing changed, so the screen leaves as for a lock (#4350).
+            ChangeOutcome.Locked
         } catch (e: VaultException) {
             ChangeOutcome.Unavailable
         } catch (e: IllegalStateException) {
