@@ -33,6 +33,7 @@ import app.lensly.ui.components.LenslyScreen
 import app.lensly.ui.components.PinnedFieldLayout
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.components.isShortWindow
 import app.lensly.ui.gate.CheckNotices
 import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.gate.PasswordField
@@ -50,6 +51,9 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
  *
  * Under LenslyClearTheme the step line sits above its bars, "Password" is the question of the screen in the title role (the smaller title
  * from 150% text), and the prompt is the small secondary text, as the approved 2026-12-11 frames draw them.
+ *
+ * In a short window (see isShortWindow) the field block closes up, so the notice and the warning still show whole at the largest text: the field
+ * is 48 dp, its status line sits 4 dp under it and takes no room while empty, and the keyboard starts right under the content.
  */
 @Composable
 fun PasswordStep(
@@ -70,12 +74,14 @@ fun PasswordStep(
 ) {
     // The keyboard is up when the step opens. A tap outside the field or the system Back hides it, and a tap on the field brings it back.
     var focused by rememberSaveable { mutableStateOf(true) }
+    val short = isShortWindow()
     KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
         LenslyScreen(
             title = title,
             onBack = onBack,
             modifier = modifier,
             scrollable = false,
+            flushFooter = short,
             bottomAction = {
                 BottomSlot(visible = focused) {
                     SecureKeyboard(
@@ -119,13 +125,14 @@ fun PasswordStep(
                     )
                 },
                 field = {
-                    PasswordField(length = length, onClick = { focused = true })
+                    PasswordField(length = length, onClick = { focused = true }, compact = short)
                     RefusalAnnouncement(refused)
-                    Spacer(Modifier.height(LenslySpacing.sm))
-                    // Reserved height, so the keyboard does not move while the progress row comes and goes. A wrong password shows
-                    // nothing, as at the gate, except the warning near the erase.
+                    Spacer(Modifier.height(if (short) LenslySpacing.xxs else LenslySpacing.sm))
+                    // Reserved height, so the field does not move while the progress row comes and goes, except at large text and in a
+                    // short window, where the words above need the room. A wrong password shows nothing, as at the gate, except the
+                    // warning near the erase.
                     Box(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = if (large) 0.dp else PROGRESS_SLOT_HEIGHT),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = if (large || short) 0.dp else PROGRESS_SLOT_HEIGHT),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (busy) {

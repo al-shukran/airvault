@@ -61,22 +61,15 @@ class PasswordStepLayoutTest {
     @Config(qualifiers = "w360dp-h592dp-port-420dpi")
     fun lenslyAt592DpAndFont145() = assertBothLinesWhole(lensly, fontScale = 1.45f)
 
-    /**
-     * The smallest room: here the words above the field have to give up all of it. The sentence that the last try's warning adds does not
-     * fit whole here (#4340), so only the tries left before it must show.
-     */
+    /** The smallest room: here the words above the field have to give up all of it. */
     @Test
     @Config(qualifiers = "w360dp-h592dp-port-420dpi")
-    fun lenslyAt592DpAndFont200() = assertBothLinesWhole(lensly, fontScale = 2f, warningShown = "1 try left before this vault is erased.")
+    fun lenslyAt592DpAndFont200() = assertBothLinesWhole(lensly, fontScale = 2f)
 
     private val lumio: @Composable (@Composable () -> Unit) -> Unit = { content -> LumenTheme { ClearAirTheme(content) } }
     private val lensly: @Composable (@Composable () -> Unit) -> Unit = { content -> CoverTheme { LenslyClearTheme(content = content) } }
 
-    private fun assertBothLinesWhole(
-        theme: @Composable (@Composable () -> Unit) -> Unit,
-        fontScale: Float,
-        warningShown: String = eraseWarning(1),
-    ) {
+    private fun assertBothLinesWhole(theme: @Composable (@Composable () -> Unit) -> Unit, fontScale: Float) {
         compose.setContent {
             theme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -97,17 +90,16 @@ class PasswordStepLayoutTest {
                 }
             }
         }
-        assertShown(DEVICE_CHECK_NOTICE)
-        assertShown(eraseWarning(1), warningShown)
+        assertWhole(DEVICE_CHECK_NOTICE)
+        assertWhole(eraseWarning(1))
     }
 
-    /** The visible height of [text] holds every line down to the end of [start], by default all of it: none is squeezed or clipped away. */
-    private fun assertShown(text: String, start: String = text) {
+    /** The visible height of [text] is the height of all its lines: nothing is squeezed or clipped away. */
+    private fun assertWhole(text: String) {
         val node = compose.onNodeWithText(text, ignoreCase = true, useUnmergedTree = true).fetchSemanticsNode()
         val layouts = mutableListOf<TextLayoutResult>()
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
-        val layout = layouts.single()
-        val needed = if (start == text) layout.multiParagraph.height else layout.getLineBottom(layout.getLineForOffset(start.length - 1))
-        assertTrue(node.boundsInRoot.height >= needed, "\"$start\" shows ${node.boundsInRoot.height} px of $needed px")
+        val full = layouts.single().multiParagraph.height
+        assertTrue(node.boundsInRoot.height >= full, "\"$text\" shows ${node.boundsInRoot.height} px of $full px")
     }
 }

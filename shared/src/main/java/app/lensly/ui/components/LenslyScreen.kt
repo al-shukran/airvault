@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -24,7 +25,8 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
  * is taller than the space left, unless [scrollable] is false. [bottomAction] is pinned under the content. Safe insets apply on every edge.
  * Under LenslyClearTheme the page gutter is 20 dp (or [gutter]) and the pinned action has 8 dp above it and 16 dp below. With [keyboardFooter] set,
  * [bottomAction] holds the in-app keyboard: it is 16 dp in from the sides and 16 dp above the bottom edge, and what else the footer holds sits 4 dp
- * further in to line up with the page gutter.
+ * further in to line up with the page gutter. With [flushFooter] set, nothing is left above [bottomAction]: it starts right under the content, for
+ * a short window.
  */
 @Composable
 fun LenslyScreen(
@@ -33,6 +35,7 @@ fun LenslyScreen(
     onBack: (() -> Unit)? = null,
     scrollable: Boolean = true,
     keyboardFooter: Boolean = false,
+    flushFooter: Boolean = false,
     bottomAction: (@Composable ColumnScope.() -> Unit)? = null,
     gutter: Dp = if (LocalLenslyClearPalette.current != null) ClearAirSpacing.gutter else LenslySpacing.md,
     content: @Composable ColumnScope.() -> Unit,
@@ -59,8 +62,8 @@ fun LenslyScreen(
                     .fillMaxWidth()
                     .then(
                         if (clear && keyboardFooter) Modifier.padding(start = ClearAirSpacing.md, end = ClearAirSpacing.md, bottom = ClearAirSpacing.md)
-                        else if (clear) Modifier.padding(start = gutter, end = gutter, top = ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
-                        else Modifier.padding(horizontal = gutter, vertical = LenslySpacing.md),
+                        else if (clear) Modifier.padding(start = gutter, end = gutter, top = if (flushFooter) 0.dp else ClearAirSpacing.xs, bottom = ClearAirSpacing.md)
+                        else Modifier.padding(start = gutter, end = gutter, top = if (flushFooter) 0.dp else LenslySpacing.md, bottom = LenslySpacing.md),
                     ),
                 content = bottomAction,
             )

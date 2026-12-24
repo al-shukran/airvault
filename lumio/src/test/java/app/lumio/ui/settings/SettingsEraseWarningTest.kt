@@ -138,12 +138,12 @@ class SettingsEraseWarningTest {
         else -> "$left tries left before Lumio is erased"
     }
 
-    /** The tries-left line the page shows, or null. */
+    /** The tries-left line the page shows, whole, or null. The last try's line goes on to what a cancel does. */
     private fun warningShown(): String? =
         compose.onAllNodesWithText("before Lumio is erased", substring = true).fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
             .map { it.text }
-            .firstOrNull { it.endsWith("before Lumio is erased") }
+            .firstOrNull { "before Lumio is erased" in it }
 
     private fun openVault() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
