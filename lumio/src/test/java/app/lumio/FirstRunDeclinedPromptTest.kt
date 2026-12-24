@@ -1,6 +1,7 @@
 package app.lumio
 
 import android.app.KeyguardManager
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasClickAction
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -27,18 +29,25 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.LenslyRoute
+import app.lensly.ui.navigation.ReturnToCameraWhenBackgrounded
+import app.lensly.ui.navigation.UndoStaleHiddenMoves
 import app.lensly.ui.navigation.hiddenArea
 import app.lensly.ui.theme.ClearAirTheme
+import app.lumio.data.config.AutoLock
+import app.lumio.data.config.LockSettings
 import app.lumio.ui.firstrun.FirstRunPasswordCopy
 import app.lumio.ui.firstrun.FirstRunStep
 import app.lumio.ui.gate.ClearAirGateLook
 import app.lumio.ui.kit.typeInField
 import java.io.File
 import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -80,7 +89,10 @@ class FirstRunDeclinedPromptTest {
         }
     }
     private val vault: Vault by lazy { Vault(VaultLayout(File(tmp.root, "vault")), keys, clock, KDF, authorize = { false }) }
-    private val gate: VaultGate by lazy { testVaultGate(vault) }
+    /** The gate closed a session that it did not keep. */
+    @Volatile
+    private var released = false
+    private val gate: VaultGate by lazy { testVaultGate(vault, purge = { released = true }) }
     private lateinit var nav: NavHostController
 
     @Test
@@ -117,6 +129,41 @@ class FirstRunDeclinedPromptTest {
 
         assertEquals(GateRoutes.UNLOCK, route())
         assertFalse(showing(DEVICE_CHECK_NOTICE), "nothing was counted")
+        assertEquals(1, creations)
+    }
+
+    @Test
+    fun aStopDuringCreationKeepsTheNewVaultLocked() {
+        val creating = CountDownLatch(1)
+        val hold = CountDownLatch(1)
+        onKeyBeforeTheVault = {
+            creating.countDown()
+            hold.await(60, TimeUnit.SECONDS)
+        }
+
+        createFromTheFirstPage()
+        awaitUntil { creating.count == 0L }
+        assertEquals(0L, creating.count, "the vault is being created")
+        // A stopped app draws no frames, so the screen that was left stays until the app is resumed.
+        compose.mainClock.autoAdvance = false
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertEquals(LenslyRoute.CAMERA, route())
+        hold.countDown()
+        val deadline = System.currentTimeMillis() + 30_000
+        while (!released && gate.openSession() == null && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertTrue(vault.exists(), "the vault was created")
+        assertNull(gate.openSession(), "the new vault stays locked")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.autoAdvance = true
+        awaitUntil { route() == LenslyRoute.CAMERA }
+        compose.runOnIdle { nav.navigate(LenslyRoute.HIDDEN) }
+        awaitUntil { route() != LenslyRoute.CAMERA && route() != GateRoutes.GATE }
+
+        assertEquals(GateRoutes.UNLOCK, route(), "the App Password is asked for")
         assertEquals(1, creations)
     }
 
@@ -162,6 +209,8 @@ class FirstRunDeclinedPromptTest {
             ClearAirTheme {
                 val controller = rememberNavController()
                 nav = controller
+                ReturnToCameraWhenBackgrounded(controller, gate, LockSettings(AutoLock.IMMEDIATELY).policy)
+                UndoStaleHiddenMoves(controller, gate)
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
                     hiddenArea(
