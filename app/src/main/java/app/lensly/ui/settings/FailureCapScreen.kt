@@ -76,7 +76,7 @@ sealed interface FailureCapStep {
 
     /**
      * The owner continued with [choice] and [eraseAfter]. The App Password is asked, and [busy] while it is checked. [cancelled] when the device
-     * check of the last try was cancelled or failed.
+     * check of the last try was cancelled or failed. [delayed] when that try was made during a Failure Delay.
      */
     data class Password(
         val choice: FailureCapChoice,
@@ -84,6 +84,7 @@ sealed interface FailureCapStep {
         val busy: Boolean,
         val refused: Boolean = false,
         val cancelled: Boolean = false,
+        val delayed: Boolean = false,
     ) : FailureCapStep
 }
 
@@ -111,6 +112,7 @@ fun FailureCapScreen(
     onBack: () -> Unit,
     /** The line near the erase on the App Password step, such as "2 tries left before this vault is erased". */
     warning: String? = null,
+    waitMs: Long? = null,
     modifier: Modifier = Modifier,
 ) {
     when (step) {
@@ -129,6 +131,7 @@ fun FailureCapScreen(
             busy = step.busy,
             refused = step.refused,
             cancelled = step.cancelled,
+            waitMs = waitMs,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,

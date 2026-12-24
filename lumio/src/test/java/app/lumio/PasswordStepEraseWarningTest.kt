@@ -4,9 +4,13 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.navigation.NavHostController
@@ -26,11 +30,16 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.components.typeOnKeyboard
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.data.config.AutoLock
+import app.lumio.ui.kit.KEYBOARD_FIELD_TAG
 import app.lumio.ui.kit.lumioComposable
+import app.lumio.ui.kit.typeInField
+import app.lumio.ui.settings.PasswordFormCopy
+import app.lumio.ui.settings.WRONG_CURRENT_PASSWORD
 import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -48,7 +57,8 @@ import org.robolectric.RobolectricTestRunner
  * Every Settings check of the App Password counts a wrong try toward the erase, so each one warns of the tries left in the gate's words (#3657).
  * Each page is opened through Lumio's real routes, so a route that stops reading the vault's count fails here: Change Password, Set Duress
  * Password, the Auto-Lock dialog of the Security page, Device Protection and the Hidden Entry Gesture change. The two password steps also read the
- * count again after a wrong try made through them.
+ * count again after a wrong try made through them. A try made during the Failure Delay shows the remaining wait on each page, the same for a wrong,
+ * an App and a Duress Password, and no page calls it wrong (#4339).
  */
 @RunWith(RobolectricTestRunner::class)
 class PasswordStepEraseWarningTest {
@@ -133,6 +143,98 @@ class PasswordStepEraseWarningTest {
         assertStaysAfterACancelledDeviceCheck()
     }
 
+    @Test
+    fun deviceProtectionShowsTheWaitForEveryPassword() {
+        noWrongTryYet()
+        show(LumioRoute.DEVICE_PROTECTION_ENABLE)
+        assertTheWaitShowsForEveryPassword(tryOnce = ::submitStep)
+    }
+
+    @Test
+    fun theEntryGestureChangeShowsTheWaitForEveryPassword() {
+        noWrongTryYet()
+        show(LumioRoute.entryGestureChange(EntryGesture.PINCH_TRIPLE_TAP))
+        assertTheWaitShowsForEveryPassword(tryOnce = ::submitStep)
+    }
+
+    @Test
+    fun changePasswordShowsTheWaitForEveryPassword() {
+        noWrongTryYet()
+        show(LumioRoute.CHANGE_PASSWORD)
+        typeTheNewPassword()
+        assertTheWaitShowsForEveryPassword(WRONG_CURRENT_PASSWORD) { submitPage(PasswordFormCopy.Change.button, it) }
+    }
+
+    @Test
+    fun setDuressPasswordShowsTheWaitForEveryPassword() {
+        noWrongTryYet()
+        show(LumioRoute.DURESS_PASSWORD)
+        typeTheNewPassword()
+        assertTheWaitShowsForEveryPassword(WRONG_CURRENT_PASSWORD) { submitPage(PasswordFormCopy.Duress.button, it) }
+    }
+
+    @Test
+    fun theAutoLockDialogShowsTheWaitForEveryPassword() {
+        noWrongTryYet()
+        show(LumioRoute.SETTINGS_SECURITY)
+        compose.onAllNodesWithText("Auto-Lock")[0].performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText(AutoLock.AFTER_ONE_HOUR.label)[0].performClick()
+        compose.waitForIdle()
+        assertTheWaitShowsForEveryPassword(WRONG_CURRENT_PASSWORD) {
+            compose.typeOnKeyboard(it)
+            compose.onNodeWithText("Change").performClick()
+        }
+    }
+
+    /** The first wrong password is judged: the page shows [wrong], when it has words for that. Each password tried during the delay shows the wait. */
+    private fun assertTheWaitShowsForEveryPassword(wrong: String? = null, tryOnce: (String) -> Unit) {
+        runBlocking { assertEquals(PasswordChange.Changed, setLumioDuressPassword(gate, null, DURESS.toCharArray(), DURESS.toCharArray())) }
+        val route = nav.currentDestination?.route
+        tryOnce(WRONG)
+        awaitUntil { showing(TWO_TRIES) && (wrong == null || showing(wrong)) }
+        assertTrue(showing(TWO_TRIES), "the first wrong password is judged and counted")
+        if (wrong != null) assertTrue(showing(wrong), "a password that was judged wrong is called wrong")
+        assertFalse(showing("Next try in"), "the wait shows only after a try made during it")
+
+        // The first delay is 10 s. A second passes before each try, so each one shows a wait of its own.
+        listOf(WRONG, APP, DURESS).forEachIndexed { made, password ->
+            clock.advance(1_000)
+            val wait = "Next try in ${9 - made} s"
+            tryOnce(password)
+            awaitUntil { showing(wait) && spoken(wait) }
+            assertTrue(showing(wait), "the page shows the wait still to run")
+            assertTrue(spoken(wait), "a screen reader hears the wait")
+            assertFalse(spoken(REFUSED_ANNOUNCEMENT), "no refusal is announced for a password that was not checked")
+            assertFalse(showing(WRONG_CURRENT_PASSWORD), "a password that was not checked is not called wrong")
+            assertTrue(showing(TWO_TRIES), "the wait does not hide the tries left, and no try is counted")
+            assertEquals(route, nav.currentDestination?.route, "the page does not leave")
+            assertNotNull(gate.openSession(), "the vault stays open")
+        }
+    }
+
+    private fun submitStep(password: String) {
+        awaitUntil { compose.onAllNodes(hasContentDescription("Done")).fetchSemanticsNodes().isNotEmpty() }
+        compose.typeOnKeyboard(password)
+        compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
+    }
+
+    private fun typeTheNewPassword() {
+        compose.typeInField(1, NEW)
+        compose.typeInField(2, NEW)
+    }
+
+    /** Types [password] over what the current-password field holds, since the page keeps it after a wrong and a delayed try. */
+    private fun submitPage(button: String, password: String) {
+        compose.onAllNodesWithTag(KEYBOARD_FIELD_TAG)[0].performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        repeat(DURESS.length + APP.length) {
+            compose.onAllNodes(hasContentDescription("Backspace"))[0].performSemanticsAction(SemanticsActions.OnClick)
+        }
+        compose.typeInField(0, password)
+        compose.onNode(hasText(button) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+    }
+
     /**
      * The right password with the phone's own check cancelled (the vault's authorize answers false): the step stays, says so beside the tries left,
      * and the vault stays open (#4324).
@@ -208,6 +310,8 @@ class PasswordStepEraseWarningTest {
         compose.waitForIdle()
     }
 
+    private fun spoken(text: String): Boolean = compose.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
+
     private fun showing(text: String): Boolean = compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
 
     /** Idles the UI until [done] holds; gives up quietly after 10 s, so the assertion after it names the failure. */
@@ -225,6 +329,8 @@ class PasswordStepEraseWarningTest {
         const val HOME = "home"
         const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val WRONG = "wrong"
+        const val DURESS = "m4rd8ykq2nv6hx"
+        const val NEW = "Hj3kP9wQz!Lm6Tn2Ysd"
         const val LAST_TRY = "1 try left before Lumio is erased"
         const val TWO_TRIES = "2 tries left before Lumio is erased"
         const val ERASED = "before Lumio is erased"

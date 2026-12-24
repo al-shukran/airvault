@@ -27,6 +27,7 @@ import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.checkAppPassword
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.PolicyError
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.navigation.toPolicyError
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -37,8 +38,11 @@ sealed interface ChangeOutcome {
     /** The current password opened the vault. The session that proved it has been closed again. */
     data object Verified : ChangeOutcome
 
-    /** The current password was wrong, or a Failure Delay is running. */
+    /** The current password was wrong. */
     data object Rejected : ChangeOutcome
+
+    /** A Failure Delay is running, so the current password was not judged and no try was counted. */
+    data object Delayed : ChangeOutcome
 
     /** The device check of the current password was cancelled or failed. The vault stays open, and the try stays counted. */
     data object Cancelled : ChangeOutcome
@@ -162,6 +166,7 @@ fun ChangePasswordFlow(
                 changed = work.changed,
                 eraseWarning = triesLeft?.let { eraseWarning?.invoke(it) },
                 cancelled = work.cancelled,
+                waitMs = rememberDelayLeft(work.delayed) { gate.waitRemainingMs() },
                 writeDeclined = work.writeDeclined,
             ),
             onKey = { c ->
@@ -242,6 +247,10 @@ internal class ChangePasswordWork : ViewModel() {
     var cancelled by mutableStateOf(false)
         private set
 
+    /** The last try of the current password was made during a Failure Delay. False again once the next try starts. */
+    var delayed by mutableStateOf(false)
+        private set
+
     /** The device check of the last change was declined. False again once the Confirm step is sent again. */
     var writeDeclined by mutableStateOf(false)
 
@@ -262,14 +271,19 @@ internal class ChangePasswordWork : ViewModel() {
     fun verify(gate: VaultGate, current: CharArray) {
         busy = true
         cancelled = false
+        delayed = false
         viewModelScope.launch {
             when (val outcome = verifyCurrent(gate, current)) {
                 ChangeOutcome.Verified -> {
                     step = ChangeStep.New
                     busy = false
                 }
-                // A wrong password, or a running delay, is silent, as it is at the gate.
+                // A wrong password is silent, as it is at the gate.
                 ChangeOutcome.Rejected -> busy = false
+                ChangeOutcome.Delayed -> {
+                    delayed = true
+                    busy = false
+                }
                 ChangeOutcome.Cancelled -> {
                     cancelled = true
                     busy = false
@@ -325,6 +339,7 @@ private suspend fun verifyCurrent(gate: VaultGate, password: CharArray): ChangeO
     when (checkAppPassword(gate, password)) {
         PasswordCheck.Accepted -> ChangeOutcome.Verified
         PasswordCheck.Rejected -> ChangeOutcome.Rejected
+        PasswordCheck.Delayed -> ChangeOutcome.Delayed
         PasswordCheck.Cancelled -> ChangeOutcome.Cancelled
         PasswordCheck.Unavailable -> ChangeOutcome.Unavailable
         PasswordCheck.Erased -> ChangeOutcome.Erased

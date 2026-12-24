@@ -25,6 +25,7 @@ import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.wallet.PasswordStep
 import app.lumio.ui.gate.lumioEraseWarning
 import app.lumio.ui.kit.lumioComposable
@@ -96,6 +97,7 @@ private fun DeviceProtectionEnableScreen(
             busy = current.busy,
             refused = current.refused,
             cancelled = current.cancelled,
+            waitMs = rememberDelayLeft(current.delayed) { gate.waitRemainingMs() },
             length = length,
             onKey = { c ->
                 if (awaitingPassword && password.append(c)) length = password.length

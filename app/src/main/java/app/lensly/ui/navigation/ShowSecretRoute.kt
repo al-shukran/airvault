@@ -137,6 +137,7 @@ internal fun ShowSecretRoute(navController: NavHostController, gate: VaultGate, 
             work.finish { if (backedUp) markBackedUp(gate, walletId) }
         },
         warning = triesLeft?.let(::eraseWarning),
+        waitMs = rememberDelayLeft((step as? RevealStep.Password)?.delayed == true) { gate.waitRemainingMs() },
     )
 }
 

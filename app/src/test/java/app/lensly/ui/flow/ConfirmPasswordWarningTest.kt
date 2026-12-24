@@ -72,6 +72,21 @@ class ConfirmPasswordWarningTest {
         ).assertIsDisplayed()
     }
 
+    /** After a try during a Failure Delay the wait takes the notice's place, is spoken, and never hides how many tries are left (#4339). */
+    @Test
+    fun aDelayedTryShowsTheWaitWithTheTriesLeft() {
+        compose.setContent {
+            CoverTheme {
+                ConfirmPasswordScreen(length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, warning = eraseWarning(2), waitMs = 38_000L)
+            }
+        }
+
+        compose.onNodeWithText("Next try in 38 s", useUnmergedTree = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next try in 38 s").assertExists()
+        compose.onNodeWithContentDescription(REFUSED_ANNOUNCEMENT).assertDoesNotExist()
+        compose.onNodeWithText("2 tries left before this vault is erased", useUnmergedTree = true).assertIsDisplayed()
+    }
+
     /** On a short 360 dp phone at the largest text the last try's warning ends above the keyboard, not under it (#4338). */
     @Test
     @Config(qualifiers = "w360dp-h592dp-port-420dpi")

@@ -2,6 +2,9 @@ package app.lensly.ui.wallet
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -11,6 +14,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.gate.eraseWarning
+import app.lensly.ui.gate.waitNotice
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.CoverTheme
 import app.lensly.ui.theme.LenslyClearTheme
@@ -25,7 +29,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * After a cancelled device check the App Password step shows the notice and, near the erase, the tries left. On a 360 dp phone at large text
- * both show whole, in Lumio's look and in Lensly's: the words above the field give way (#4324).
+ * both show whole, in Lumio's look and in Lensly's: the words above the field give way (#4324). So does the wait that takes the notice's place after
+ * a try made during a Failure Delay, at its longest (#4339).
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -70,6 +75,7 @@ class PasswordStepLayoutTest {
     private val lensly: @Composable (@Composable () -> Unit) -> Unit = { content -> CoverTheme { LenslyClearTheme(content = content) } }
 
     private fun assertBothLinesWhole(theme: @Composable (@Composable () -> Unit) -> Unit, fontScale: Float) {
+        var waitMs by mutableStateOf<Long?>(null)
         compose.setContent {
             theme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -85,12 +91,18 @@ class PasswordStepLayoutTest {
                         prompt = "Enter your Application Password to turn on Biometric Unlock.",
                         stepCount = 2,
                         warning = eraseWarning(1),
-                        cancelled = true,
+                        cancelled = waitMs == null,
+                        waitMs = waitMs,
                     )
                 }
             }
         }
         assertWhole(DEVICE_CHECK_NOTICE)
+        assertWhole(eraseWarning(1))
+
+        waitMs = LONGEST_WAIT_MS
+        compose.waitForIdle()
+        assertWhole(waitNotice(LONGEST_WAIT_MS))
         assertWhole(eraseWarning(1))
     }
 
@@ -101,5 +113,10 @@ class PasswordStepLayoutTest {
         node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
         val full = layouts.single().multiParagraph.height
         assertTrue(node.boundsInRoot.height >= full, "\"$text\" shows ${node.boundsInRoot.height} px of $full px")
+    }
+
+    private companion object {
+        /** 59 min 59 s, just under the longest Failure Delay. */
+        const val LONGEST_WAIT_MS = 3_599_000L
     }
 }

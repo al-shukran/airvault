@@ -21,6 +21,12 @@ internal class PasswordCheckWork : ViewModel() {
     var result by mutableStateOf<PasswordCheck?>(null)
         private set
 
+    /**
+     * What the last try left on the password step: [PasswordCheck.Rejected], [PasswordCheck.Delayed] or [PasswordCheck.Cancelled], or null. It is
+     * held here, so a rotation keeps it (#4339), and it is cleared when the next check starts.
+     */
+    var left by mutableStateOf<PasswordCheck?>(null)
+
     // Counts the stops. A check that began before a stop must not unlock, even when the app is started again before it ends.
     private var stops = 0
     private var stopsAtCheck = 0
@@ -36,6 +42,7 @@ internal class PasswordCheckWork : ViewModel() {
     /** Checks [password] with [checkPassword]. [password] is zeroed when the check ends. */
     fun check(checkPassword: suspend (CharArray) -> PasswordCheck, password: CharArray) {
         checking = true
+        left = null
         stopsAtCheck = stops
         viewModelScope.launch {
             result = try {

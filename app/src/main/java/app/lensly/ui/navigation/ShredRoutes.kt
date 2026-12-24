@@ -166,6 +166,7 @@ internal fun ShredRoute(
             onConfirm = work::confirm,
             onBack = back,
             warning = triesLeft?.let(::eraseWarning),
+            waitMs = rememberDelayLeft((step as? ShredStep.Password)?.delayed == true) { gate.waitRemainingMs() },
         )
     }
 }

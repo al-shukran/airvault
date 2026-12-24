@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,13 +147,14 @@ private fun ClearPasswordField(length: Int, description: String, modifier: Modif
  * The line under a password field. Its height is the same whatever it shows, so the keyboard below never moves.
  *
  * With [working] set, a progress row shows, and [text] sits beside it. Otherwise [text] is shown in [tone], or the line
- * is empty when [text] is null. Its text is announced as it changes.
+ * is empty when [text] is null. Its text is announced as it changes, unless [announced] is false.
  */
 @Composable
 fun GateStatusLine(
     text: String?,
     modifier: Modifier = Modifier,
     working: Boolean = false,
+    announced: Boolean = true,
     tone: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
@@ -173,7 +175,7 @@ fun GateStatusLine(
         if (text != null) {
             Text(
                 text = labelCase(text),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
                 style = MaterialTheme.typography.labelMedium,
                 color = tone,
             )
@@ -183,12 +185,15 @@ fun GateStatusLine(
 
 /**
  * The lines under the password field of an App Password check that is not running: [DEVICE_CHECK_NOTICE] when the last device check was
- * [cancelled], and [warning], the tries left before the erase. Both show together: the notice never takes the warning's place.
+ * [cancelled], and [warning], the tries left before the erase. Both show together: the notice never takes the warning's place. After a try made
+ * during a Failure Delay, [waitMs] is the wait still to run, shown in the notice's place. It changes each second, so it is not a live region:
+ * [RefusalAnnouncement] speaks it once (#4339).
  */
 @Composable
-fun CheckNotices(cancelled: Boolean, warning: String?) {
+fun CheckNotices(cancelled: Boolean, warning: String?, waitMs: Long? = null) {
     Column {
         if (cancelled) GateStatusLine(text = DEVICE_CHECK_NOTICE)
+        if (waitMs != null) GateStatusLine(text = waitNotice(waitMs), announced = false)
         if (warning != null) GateStatusLine(text = warning)
     }
 }
@@ -200,16 +205,20 @@ const val REFUSED_ANNOUNCEMENT = "That password did not work. Try again."
  * Announces a refused try to a screen reader and draws nothing, so the screen looks as it did. The node stays composed, and its
  * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce. It takes no
  * room in the layout but is one pixel large, over the content above it: a node with empty bounds is left out of the accessibility tree.
+ *
+ * A try made during a Failure Delay was not judged, so it is no refusal: the wait is announced instead, as [waitMs] first gives it, and not again
+ * as it counts down (#4339).
  */
 @Composable
-fun RefusalAnnouncement(refused: Boolean) {
+fun RefusalAnnouncement(refused: Boolean, waitMs: Long? = null) {
+    val wait = remember(waitMs == null) { waitMs?.let(::waitNotice) }
     Spacer(
         Modifier.layout { measurable, _ ->
             val pixel = measurable.measure(Constraints.fixed(1, 1))
             layout(0, 0) { pixel.place(0, -1) }
         }.semantics {
             liveRegion = LiveRegionMode.Polite
-            if (refused) contentDescription = REFUSED_ANNOUNCEMENT
+            (if (refused) REFUSED_ANNOUNCEMENT else wait)?.let { contentDescription = it }
         },
     )
 }

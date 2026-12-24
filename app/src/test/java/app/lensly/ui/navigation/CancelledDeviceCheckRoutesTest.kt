@@ -32,6 +32,7 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.components.typeOnKeyboard
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.settings.ChangeOutcome
 import app.lensly.ui.theme.CoverTheme
@@ -55,7 +56,8 @@ import org.robolectric.annotation.GraphicsMode
  * Every Lensly step that checks the App Password runs the phone's own check. When the owner cancels it, the step stays, says that the screen lock
  * was not confirmed and that the try counts, and keeps the warning of the tries left. It never leaves for the unavailable notice, and the vault
  * stays open (#4324). Each step is opened through Lensly's real hidden graph, and the password typed is the right one, so a step that took a
- * cancelled check as accepted would move on and fail here. A prompt declined at the write of a new password keeps the step too, and counts no try (#4341). The check before a signature is in SignFlowTest and ConfirmPasswordWarningTest.
+ * cancelled check as accepted would move on and fail here. A try made during the Failure Delay that follows shows the remaining wait, the same for a
+ * wrong, an App and a Duress Password, and is not announced as refused (#4339). A prompt declined at the write of a new password keeps the step too, and counts no try (#4341). The check before a signature is in SignFlowTest and ConfirmPasswordWarningTest.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w360dp-h800dp-port-420dpi")
@@ -191,24 +193,40 @@ class CancelledDeviceCheckRoutesTest {
         return runBlocking { vault.unlock(password.toCharArray()) }
     }
 
-    /** [open] opens the step. A cancelled check of the right password stays on it with its notice, and a wrong password after it clears the notice. */
+    /**
+     * [open] opens the step. A cancelled check of the right password stays on it with its notice. Each password tried during the delay then shows the
+     * wait. After it a cancelled check of the Duress Password looks as the first one did, and a wrong password clears the notice.
+     */
     private fun assertAsksAgain(open: () -> Unit) {
         openVault()
+        assertEquals(ChangeOutcome.Changed, runBlocking { setDuressWith(gate, EARLIER.toCharArray()) })
         open()
         awaitUntil { keyboardUp() }
         val route = nav.currentDestination?.route
         keys.hardwareAuthRequired = true
 
-        submit(APP)
-        awaitUntil { showing(DEVICE_CHECK_NOTICE) && showing(TWO_TRIES) }
+        assertCancelledCheckStays(APP, count = 1, THREE_TRIES, route)
 
-        assertTrue(showing(DEVICE_CHECK_NOTICE), "the step says that the device check did not pass and that the try counts")
-        assertTrue(showing(TWO_TRIES), "the notice does not hide the tries left before the erase")
-        assertTrue(keyboardUp(), "the step still asks for the password")
-        assertEquals(route, nav.currentDestination?.route, "the step does not leave")
-        assertNotNull(gate.openSession(), "the vault stays open")
-        assertEquals(1, vault.failureCountForTesting(), "the try is counted")
-        assertEquals(1, linesOf(DEVICE_CHECK_NOTICE), "the notice fits one line of a 360 dp phone")
+        // The first delay is 10 s. A second passes before each try, so each one shows a wait of its own.
+        listOf(WRONG, APP, EARLIER).forEachIndexed { made, password ->
+            clock.advance(1_000)
+            val wait = "Next try in ${9 - made} s"
+            submit(password)
+            awaitUntil { showing(wait) && spoken(wait) }
+
+            assertTrue(showing(wait), "the step shows the wait still to run")
+            assertTrue(spoken(wait), "a screen reader hears the wait")
+            assertFalse(spoken(REFUSED_ANNOUNCEMENT), "no refusal is announced for a password that was not checked")
+            assertFalse(showing(DEVICE_CHECK_NOTICE), "the wait takes the notice's place")
+            assertTrue(showing(THREE_TRIES), "the wait does not hide the tries left before the erase")
+            assertEquals(1, linesOf(wait), "the wait fits one line of a 360 dp phone")
+            assertTrue(keyboardUp(), "the step still asks for the password")
+            assertEquals(route, nav.currentDestination?.route, "the step does not leave")
+            assertEquals(1, vault.failureCountForTesting(), "no try is counted")
+        }
+
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertCancelledCheckStays(EARLIER, count = 2, TWO_TRIES, route)
 
         keys.hardwareAuthRequired = false
         clock.advance(FailureDelay.MAX_CAP_MS + 1)
@@ -219,7 +237,22 @@ class CancelledDeviceCheckRoutesTest {
         assertFalse(showing(DEVICE_CHECK_NOTICE), "the next try clears the notice")
     }
 
-    /** Opens the vault with one wallet, and sets the fewest wrong tries before the erase, so one counted try already warns. */
+    /** The owner cancels the device check of [password]: the step stays with its notice, and the try is counted, the [count]th. */
+    private fun assertCancelledCheckStays(password: String, count: Int, triesLeft: String, route: String?) {
+        submit(password)
+        awaitUntil { showing(DEVICE_CHECK_NOTICE) && showing(triesLeft) }
+
+        assertTrue(showing(DEVICE_CHECK_NOTICE), "the step says that the device check did not pass and that the try counts")
+        assertTrue(showing(triesLeft), "the notice does not hide the tries left before the erase")
+        assertFalse(showing("Next try in"), "the notice takes the wait's place")
+        assertTrue(keyboardUp(), "the step still asks for the password")
+        assertEquals(route, nav.currentDestination?.route, "the step does not leave")
+        assertNotNull(gate.openSession(), "the vault stays open")
+        assertEquals(count, vault.failureCountForTesting(), "the try is counted")
+        assertEquals(1, linesOf(DEVICE_CHECK_NOTICE), "the notice fits one line of a 360 dp phone")
+    }
+
+    /** Opens the vault with one wallet, and sets four wrong tries before the erase, so one counted try already warns. */
     private fun openVault() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
         val session = (vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session
@@ -227,7 +260,7 @@ class CancelledDeviceCheckRoutesTest {
         val store = WalletStore(session)
         walletId = store.create(name = "Seed wallet", deviceGenerated = false, words = List(23) { "abandon" } + "art", passphrase = null, nowMs = 1L)
         store.installAll(walletId)
-        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER))
+        assertEquals(FailureCapResult.Saved, gate.saveFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER + 1))
     }
 
     /** Opens [route] in Lensly's real hidden graph. */
@@ -267,6 +300,8 @@ class CancelledDeviceCheckRoutesTest {
     private fun showing(text: String): Boolean =
         compose.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty()
 
+    private fun spoken(text: String): Boolean = compose.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
+
     private fun linesOf(text: String): Int {
         val layouts = mutableListOf<TextLayoutResult>()
         compose.onAllNodesWithText(text, ignoreCase = true)[0].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -289,6 +324,7 @@ class CancelledDeviceCheckRoutesTest {
         const val NEW = "Hj3!kP9wQz#Lm6Tn2Ysd"
         const val EARLIER = "Rk5!Wm8#Xc2@Lp7Vb4Q"
         const val WRONG = "wrong"
+        const val THREE_TRIES = "3 tries left before this vault is erased"
         const val TWO_TRIES = "2 tries left before this vault is erased"
         const val LAST_TRY = "1 try left before this vault is erased"
     }

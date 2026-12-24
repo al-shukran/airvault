@@ -34,6 +34,7 @@ import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openAddressBookFor
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.navigation.rememberAddressBook
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.navigation.rememberInternalAccounts
 import app.lensly.ui.qr.ScanScreen
 import app.lensly.ui.qr.ShowQrScreen
@@ -207,6 +208,7 @@ private fun ConfirmPasswordRoute(step: SignStep.AppConfirming, gate: VaultGate, 
         warning = triesLeft?.let(::eraseWarning),
         refused = step.refused,
         cancelled = step.cancelled,
+        waitMs = rememberDelayLeft(step.delayed) { gate.waitRemainingMs() },
         onKey = { c ->
             if (!busy && buffer.append(c)) length = buffer.length
         },

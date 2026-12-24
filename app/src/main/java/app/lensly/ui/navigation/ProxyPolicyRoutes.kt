@@ -32,7 +32,7 @@ import kotlinx.coroutines.withContext
  * The proxy policy, in the hidden graph, from Settings. The owner picks how a whitelisted proxy is handled and continues. The App
  * Password is then checked through the vault's own check, so a running Failure Delay refuses the change and a wrong password counts
  * as a failure. The policy is saved only when the password is right, and the owner returns to Settings. A wrong password clears the
- * field and shows nothing, as at the gate. The step and the running check are held by [ProxyPolicyWork], so a rotation keeps them and
+ * field and shows nothing, as at the gate, and a try made during a Failure Delay shows the remaining wait. The step and the running check are held by [ProxyPolicyWork], so a rotation keeps them and
  * still routes the outcome (#3608).
  */
 @Composable
@@ -47,7 +47,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
             PolicyOutcome.Saved -> navController.popBackStack()
             PolicyOutcome.Unavailable -> navController.openHidden(HiddenRoute.UNAVAILABLE)
             PolicyOutcome.Erased -> leaveHidden(navController, gate)
-            PolicyOutcome.Rejected, PolicyOutcome.Cancelled, null -> Unit
+            PolicyOutcome.Rejected, PolicyOutcome.Delayed, PolicyOutcome.Cancelled, null -> Unit
         }
     }
     if (exit == null) rememberOpenSession(navController, gate) ?: return
@@ -120,6 +120,7 @@ internal fun ProxyPolicyRoute(navController: NavHostController, gate: VaultGate)
             }
         },
         warning = triesLeft?.let(::eraseWarning),
+        waitMs = rememberDelayLeft((step as? ProxyPolicyStep.Password)?.delayed == true) { gate.waitRemainingMs() },
     )
 }
 
@@ -136,11 +137,13 @@ internal class ProxyPolicyWork : ViewModel() {
 
     /** Saves [step]'s policy behind [password], which the vault zeroes. A wrong password returns to the step, as at the gate. */
     fun save(gate: VaultGate, password: CharArray, step: ProxyPolicyStep.Password) {
-        this.step = step.copy(busy = true, refused = false, cancelled = false)
+        val asked = step.copy(busy = false, refused = false, cancelled = false, delayed = false)
+        this.step = asked.copy(busy = true)
         viewModelScope.launch {
             when (val outcome = savePolicy(gate, password, step.policy)) {
-                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = true, cancelled = false)
-                PolicyOutcome.Cancelled -> this@ProxyPolicyWork.step = step.copy(busy = false, refused = false, cancelled = true)
+                PolicyOutcome.Rejected -> this@ProxyPolicyWork.step = asked.copy(refused = true)
+                PolicyOutcome.Delayed -> this@ProxyPolicyWork.step = asked.copy(delayed = true)
+                PolicyOutcome.Cancelled -> this@ProxyPolicyWork.step = asked.copy(cancelled = true)
                 else -> exit = outcome
             }
         }
@@ -152,8 +155,11 @@ internal enum class PolicyOutcome {
     /** The App Password was right, and the policy is saved. */
     Saved,
 
-    /** The App Password was wrong, or a Failure Delay is running. Nothing was saved. */
+    /** The App Password was wrong. Nothing was saved. */
     Rejected,
+
+    /** A Failure Delay is running, so the password was not judged and no try was counted. Nothing was saved. */
+    Delayed,
 
     /** The device check was cancelled or failed. Nothing was saved, the vault stays open, and the try stays counted. */
     Cancelled,
@@ -173,6 +179,7 @@ internal suspend fun savePolicy(gate: VaultGate, password: CharArray, policy: Pr
     withContext(NonCancellable) {
         when (checkAppPassword(gate, password)) {
             PasswordCheck.Rejected -> PolicyOutcome.Rejected
+            PasswordCheck.Delayed -> PolicyOutcome.Delayed
             PasswordCheck.Cancelled -> PolicyOutcome.Cancelled
             PasswordCheck.Erased -> PolicyOutcome.Erased
             PasswordCheck.Unavailable -> PolicyOutcome.Unavailable

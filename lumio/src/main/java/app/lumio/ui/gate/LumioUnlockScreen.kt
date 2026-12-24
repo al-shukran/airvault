@@ -36,7 +36,10 @@ import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
 import app.lensly.ui.gate.CANCEL_ERASES_NOTICE
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.NEXT_TRY_IN
 import app.lensly.ui.gate.RefusalAnnouncement
+import app.lensly.ui.gate.waitCountdown
+import app.lensly.ui.gate.waitNotice
 import app.lensly.ui.navigation.UnlockUi
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -151,7 +154,7 @@ private fun GateStatus(state: UnlockUi) {
                         ClearAirIcon(glyph = ClearAirGlyph.INFO, color = palette.ink2, size = ICON_SIZE)
                         Spacer(Modifier.width(ClearAirSpacing.xs))
                         Text(
-                            text = "Next try in ",
+                            text = NEXT_TRY_IN,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = ClearAirType.label,
                             color = palette.ink2,
@@ -193,27 +196,26 @@ internal fun EraseWarning(triesLeft: Int, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The remaining wait after a try made during a Failure Delay, under the current-password field of a Settings check, where a wrong password's error
+ * shows. Nothing shows while [waitMs] is null. A screen reader hears the wait once, not at each second (#4339).
+ */
+@Composable
+internal fun WaitLine(waitMs: Long?) {
+    RefusalAnnouncement(refused = false, waitMs = waitMs)
+    if (waitMs == null) return
+    val palette = LocalClearAirPalette.current
+    Row(modifier = Modifier.padding(top = ClearAirSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        ClearAirIcon(glyph = ClearAirGlyph.INFO, color = palette.ink2, size = ICON_SIZE)
+        Spacer(Modifier.width(ClearAirSpacing.xs))
+        Text(text = waitNotice(waitMs), style = ClearAirType.label, color = palette.ink2)
+    }
+}
+
 /** The warning as the last tries come, in Lumio's words: "2 tries left before Lumio is erased". The last one adds [CANCEL_ERASES_NOTICE]. */
 internal fun lumioEraseWarning(triesLeft: Int): String =
     if (triesLeft == 1) "1 try left before Lumio is erased. $CANCEL_ERASES_NOTICE" else "$triesLeft tries left before Lumio is erased"
 
-/**
- * The wait as the owner reads it: "38 s", "4 min 10 s", or "4 min" on a whole minute. The seconds round up, so the count reads 1 s until the wait
- * is over.
- */
-internal fun waitCountdown(ms: Long): String {
-    val seconds = (ms + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND
-    val minutes = seconds / SECONDS_PER_MINUTE
-    val rest = seconds % SECONDS_PER_MINUTE
-    return when {
-        minutes == 0L -> "$seconds s"
-        rest == 0L -> "$minutes min"
-        else -> "$minutes min $rest s"
-    }
-}
-
-private const val MILLIS_PER_SECOND = 1_000L
-private const val SECONDS_PER_MINUTE = 60L
 private const val NOTICE_FADE_MS = 100
 private const val DIMMED_ALPHA = 0.4f
 private val BAR_HEIGHT = 52.dp

@@ -1,5 +1,6 @@
 package app.lumio.ui.gate
 
+import app.lensly.ui.gate.waitCountdown
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
