@@ -143,9 +143,19 @@ class Vault constructor(
      * this vault then reads. A vault of that format keeps it: every file this vault writes for it is of that format.
      */
     private val readsLumio110: Boolean = false,
+    /**
+     * Runs in every [unlock] whose password opens the vault, whichever password it is, before the unlock changes anything. An app notes with
+     * it that its own data is not yet checked against the vault that opens. An exception it throws is dropped, so it never stops an unlock.
+     */
+    private val beforeOpen: () -> Unit = {},
 ) {
-    constructor(context: Context, clock: Clock = RealClock, onErased: () -> Unit = {}, readsLumio110: Boolean = false) :
-        this(context, clock, null, hardwareKeyUserAuth = true, onErased = onErased, readsLumio110 = readsLumio110)
+    constructor(
+        context: Context,
+        clock: Clock = RealClock,
+        onErased: () -> Unit = {},
+        readsLumio110: Boolean = false,
+        beforeOpen: () -> Unit = {},
+    ) : this(context, clock, null, hardwareKeyUserAuth = true, onErased = onErased, readsLumio110 = readsLumio110, beforeOpen = beforeOpen)
 
     constructor(context: Context, clock: Clock, kdfOverride: KdfParams?, onErased: () -> Unit = {}) :
         this(context, clock, kdfOverride, hardwareKeyUserAuth = true, onErased = onErased)
@@ -161,6 +171,7 @@ class Vault constructor(
         hardwareKeyUserAuth: Boolean,
         onErased: () -> Unit = {},
         readsLumio110: Boolean = false,
+        beforeOpen: () -> Unit = {},
     ) : this(
         layout = VaultLayout.of(context),
         keys = AndroidKeystoreBackend(context.applicationContext, hardwareKeyUserAuth),
@@ -171,6 +182,7 @@ class Vault constructor(
         authorize = { confirmDeviceCredential(context.applicationContext) },
         onErased = onErased,
         readsLumio110 = readsLumio110,
+        beforeOpen = beforeOpen,
     )
 
     private val mutex = Mutex()
@@ -178,8 +190,12 @@ class Vault constructor(
     /** Runs the cleanup that follows a promotion (see [startPromotionCleanup]). */
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** A cleanup that follows a promotion: its [job], and the [session] it runs for. */
+    private class Cleanup(val session: VaultSession, val job: Job)
+
+    /** The cleanup that the last unlock started. An earlier one that still runs ends at its next step. Changed under the vault's lock. */
     @Volatile
-    private var cleanup: Job? = null
+    private var cleanup: Cleanup? = null
 
     /** When true, an unlock starts no cleanup after a promotion, as if the process died right after the commit. For tests only. */
     @Volatile
@@ -203,12 +219,12 @@ class Vault constructor(
      * needs that session (see [startPromotionCleanup]).
      */
     suspend fun awaitCleanup() {
-        cleanup?.join()
+        cleanup?.job?.join()
     }
 
     /**
-     * Closes [session] once the cleanup that the last unlock started has ended, or at once when no cleanup was started or it has ended. A
-     * caller that opens a session only to read from it calls this instead of waiting in [awaitCleanup], so it returns as soon as the unlock
+     * Closes [session] once the cleanup that its unlock started has ended, or at once when none was started or it has ended. A later unlock
+     * takes the cleanup over, and then the cleanup of [session] has ended too. A caller that opens a session only to read from it calls this instead of waiting in [awaitCleanup], so it returns as soon as the unlock
      * has, for every password, while the cleanup still has the session it needs (see [startPromotionCleanup]). A cleanup that fails still
      * closes the session.
      */
@@ -217,8 +233,8 @@ class Vault constructor(
             session.close()
             sessionClosedForTesting?.invoke(session)
         }
-        val job = cleanup
-        if (job == null) close() else job.invokeOnCompletion { close() }
+        val own = cleanup?.takeIf { it.session === session }
+        if (own == null) close() else own.job.invokeOnCompletion { close() }
     }
 
     /** Runs at the start of a promotion cleanup, under the vault's lock. Tests hold the cleanup open with it, or make it fail. For tests only. */
@@ -441,12 +457,13 @@ class Vault constructor(
      * True when a promotion marker is present once this vault's own recovery of a promotion that a stop cut short has run (see
      * [recoverPromotionLocked]): the marker is pending or claimed for the `unlock.bin` in place or for a temp file beside it, or it cannot be
      * read. The sealed Vault Key of biometric unlock may then still be the one sealed before the promotion, so [BiometricUnlock.unlock] deletes
-     * it unopened. A promotion that never committed is undone by the recovery, so it answers false and biometric unlock stays on.
+     * it unopened. A promotion that never committed is undone by the recovery, so it answers false and biometric unlock stays on. So does one
+     * whose cleanup runs now: the unlock that started the cleanup sealed the key again, or dropped it, before that.
      */
     internal suspend fun promotionMarkerPresent(): Boolean =
         withContext(Dispatchers.IO) {
             mutex.withLock {
-                if (!layout.exists()) return@withLock false
+                if (!layout.exists() || cleanup?.job?.isActive == true) return@withLock false
                 try {
                     val state = try {
                         failureStore().load(clock)
@@ -550,7 +567,11 @@ class Vault constructor(
      * The new password may not open the decoy slot. It is refused with the reason of a weak password.
      */
     suspend fun rekey(session: VaultSession, newPassword: CharArray): CreateResult =
-        withContext(Dispatchers.IO) { mutex.withLock { rekeyLocked(session, newPassword) } }
+        withContext(Dispatchers.IO) {
+            // A cleanup that still runs ends first, in its own steps, so an unlock that comes meanwhile does not wait for all of it.
+            awaitCleanup()
+            mutex.withLock { rekeyLocked(session, newPassword) }
+        }
 
     /**
      * Sets the Duress Password of the real vault, and creates the Decoy Vault it opens. A Duress Password that is already set
@@ -586,6 +607,8 @@ class Vault constructor(
         fillRecords: (VaultSession) -> Unit,
     ): DuressResult =
         withContext(Dispatchers.IO) {
+            // As in [rekey].
+            awaitCleanup()
             mutex.withLock { setDuressLocked(session, duressPassword, populate, fillRecords) }
         }
 
@@ -604,7 +627,11 @@ class Vault constructor(
      * @throws VaultException if the new vault key file cannot be written, in which case nothing changed.
      */
     suspend fun removeDuress(session: VaultSession): Unit =
-        withContext(Dispatchers.IO) { mutex.withLock { removeDuressLocked(session) } }
+        withContext(Dispatchers.IO) {
+            // As in [rekey].
+            awaitCleanup()
+            mutex.withLock { removeDuressLocked(session) }
+        }
 
     /**
      * Deletes the vault: its Keystore keys first, then every file, the real vault and the decoy vault alike. Call this on an
@@ -615,6 +642,8 @@ class Vault constructor(
     fun wipe() {
         // First: a wipe that throws after the files are gone must not leave the notice for the next vault (#3820).
         duressUnfinished = false
+        // A cleanup of a session that nobody has closed could write a file or make a key again after the erase, so it ends first.
+        cleanup?.session?.stopCleanup()
         wipeVault(layout) { keys.deleteAll() }
         // Nothing is left on disk, so no erase is owed.
         eraseOwed = false
@@ -811,6 +840,13 @@ class Vault constructor(
                 Checked.Erased -> return UnlockResult.Erased
             }
             try {
+                if (promote) {
+                    try {
+                        beforeOpen()
+                    } catch (e: Exception) {
+                        // The unlock goes on, see [beforeOpen].
+                    }
+                }
                 // Only [promote] lets a decoy slot through the check. Its vault becomes the vault, on the side it already has.
                 if (VaultRole.isDecoy(opened.role)) {
                     // A promotion that commits nothing leaves [duressUnfinished] as it was (#3820).
@@ -1150,25 +1186,30 @@ class Vault constructor(
     }
 
     /**
-     * Starts the cleanup of a promotion that left its marker, in the background. The job waits for the vault's lock, which the unlock that
-     * starts it still holds, and then takes the session's lock one step at a time (see [finishPromotionLocked]), so the promoted vault is
-     * never blocked for longer than one wallet folder or one file takes. A job that fails, or that finds the session closed, leaves the
-     * marker for the next unlock. [finishPromotionLocked] is idempotent.
+     * Starts the cleanup of a promotion that left its marker, in the background. The job takes the vault's lock for one step at a time, and the
+     * lock serves its callers in order, so an unlock or a password check that comes meanwhile waits for the step under way and no more. It
+     * holds the session's lock only to read (see [VaultSession.cleanupStep]), so no call on the promoted vault waits for a file to be
+     * overwritten. Only one job runs steps: the one for the session that was opened last, since an earlier session may be closed at any
+     * time. A job that fails, or that finds the session closed, leaves the marker for the next unlock.
      */
     private fun startPromotionCleanup(session: VaultSession) {
         if (skipCleanupForTesting) return
-        cleanup = cleanupScope.launch {
-            mutex.withLock {
-                try {
-                    cleanupStartForTesting?.invoke()
-                    finishPromotionLocked(session)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    // The marker stays, and the next unlock runs the cleanup again.
+        val job = cleanupScope.launch {
+            try {
+                mutex.withLock { cleanupStartForTesting?.invoke() }
+                finishPromotion(session) { step ->
+                    mutex.withLock {
+                        if (cleanup?.session !== session) throw CancellationException("A later unlock has taken the cleanup over.")
+                        session.cleanupStep(step)
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The marker stays, and the next unlock runs the cleanup again.
             }
         }
+        cleanup = Cleanup(session, job)
     }
 
     /**
@@ -1179,18 +1220,33 @@ class Vault constructor(
      *
      * The old vault's wallets are released into the promoted vault's free-slot list, wallet by wallet, and their Keystore keys go. Its record
      * files become spares, and the photo copies of the old vault that no promoted photo has a twin for are shredded. Its review pool files are overwritten and deleted, since the promoted vault has a pool batch of its
-     * own. The caller holds the vault's
-     * lock. The session's lock is taken for one wallet folder or one file at a time, after the list of what to remove was made under it, so
-     * a wallet or a record that the session writes meanwhile is never taken for the old vault's.
+     * own. The list of what to remove is made under the session's lock, so a wallet or a record that the session writes meanwhile is never
+     * taken for the old vault's. The overwrites run outside it.
+     *
+     * Each step (one wallet folder, one file, or the removal of the spare folders) goes through [locked], which holds the vault's lock for it.
+     * The lock may be free between two steps, so each one first checks that the marker is still the one the cleanup began with. A change that
+     * finished the promotion itself, or an erase, has replaced it, and what is on disk then is no longer the old vault's.
      *
      * @throws IOException or [VaultException] when a step fails, and then the marker stays.
      */
-    private fun finishPromotionLocked(session: VaultSession) {
-        if (promotionOf(session) == PromotionMarker.NONE) return
-        purgeOldVault(session)
-        session.withKeyLocked { key -> withPadOf(key, session.side) { it.trim() } }
-        shredTwinlessPhotos(layout, session.side)
-        overwritePromotionMarker()
+    private suspend fun finishPromotion(session: VaultSession, locked: suspend (step: () -> Unit) -> Unit) {
+        var marker: ByteArray? = null
+        locked { if (promotionOf(session) != PromotionMarker.NONE) marker = readVaultFile(layout.promotionMarker) }
+        if (marker != null) {
+            val step: suspend (() -> Unit) -> Unit = { work ->
+                locked {
+                    if (!readVaultFile(layout.promotionMarker).contentEquals(marker)) {
+                        session.promotionPending = false
+                        throw VaultException("The promotion is no longer pending.")
+                    }
+                    work()
+                }
+            }
+            purgeOldVault(session, step)
+            step { session.trimPad() }
+            shredTwinlessPhotos(layout, session.side) { step { shredPhotoFile(it) } }
+            step { overwritePromotionMarker() }
+        }
         session.promotionPending = false
     }
 
@@ -1209,43 +1265,45 @@ class Vault constructor(
 
     /**
      * Removes what the key of [session] does not own: wallet folders that hold a key file, vault record files and review pool files. Each
-     * wallet folder is checked and released under the session's lock on its own, and the lists of record files and pool files are made under it,
-     * and each file is then taken under it on its own. A folder without a
+     * wallet folder is checked on its own (see [VaultSession.releaseOldFolder]), and the lists of record files and pool files are made under the
+     * session's lock. Each folder and each file is then one [step] (see [finishPromotion]). A folder without a
      * key file is still being written, so it is left alone. The folders become unused slots in the promoted vault's pad, so the
      * folder count stays the same, and the record files become spares again. The pool files are overwritten and deleted, since the promoted
      * vault has a pool batch of its own and the pool must not grow with every promotion.
      */
-    private fun purgeOldVault(session: VaultSession) {
-        val side = session.side
-        // A folder is checked and released under one hold of the lock, so a wallet that the session makes meanwhile is owned when it is checked.
+    private suspend fun purgeOldVault(session: VaultSession, step: suspend (() -> Unit) -> Unit) {
         // The promoted vault's own unused slots are left alone, since releasing one again would only churn its Keystore key. This relies on the
         // lend-back in [installDecoy]: no slot is free in both the real and the decoy list, so a free slot here never holds an old wallet.
         // A folder or a file that fails stops neither the others nor the steps after them: the first failure is rethrown at the end (#2956).
-        val wallets: () -> Unit = {
-            layout.wallets.list().orEmpty().toList().forEachThenRethrow { id ->
-                session.withKeyLocked { key ->
-                    if (layout.walletKeyFile(id).isFile && !ownsWallet(keys, layout, key, id)) withPadOf(key, side) { if (id !in it.freeSlots()) it.release(listOf(id)) }
+        val wallets: suspend () -> Unit = {
+            layout.wallets.list().orEmpty().toList().forEachThenRethrow { id -> step { session.releaseOldFolder(id) } }
+        }
+        val records: suspend () -> Unit = {
+            var files = emptyList<File>()
+            step { files = session.withKeyLocked { key -> spareRecordFiles(listOf(key)) } }
+            files.forEachThenRethrow { file ->
+                // A record write of the session holds the session's lock while it waits for the folder's, so this lets it go before the next file.
+                session.withKeyLocked {}
+                step { retireRecordFiles(listOf(file).filter { it.isFile }) }
+            }
+        }
+        val pool: suspend () -> Unit = {
+            var files = emptyList<File>()
+            step {
+                files = session.withKeyLocked { key ->
+                    val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
+                    layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
                 }
             }
-        }
-        val records: () -> Unit = {
-            val files = session.withKeyLocked { key -> spareRecordFiles(listOf(key)) }
-            files.forEachThenRethrow { file -> session.withKeyLocked { retireRecordFiles(listOf(file).filter { it.isFile }) } }
-        }
-        val pool: () -> Unit = {
-            val files = session.withKeyLocked { key ->
-                val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
-                layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
-            }
-            files.forEachThenRethrow { file -> session.withKeyLocked { shredFile(file, ::shredOverwrite) } }
+            files.forEachThenRethrow { file -> step { shredFile(file, ::shredOverwrite) } }
         }
         listOf(wallets, records, pool).forEachThenRethrow { it() }
     }
 
-    /** [finishPromotionLocked] before a change that rewrites `unlock.bin`, so a marker is never left naming a file that is gone. */
-    private fun finishPendingPromotion(session: VaultSession) {
+    /** [finishPromotion] before a change that rewrites `unlock.bin`, so a marker is never left naming a file that is gone. The caller holds the vault's lock. */
+    private suspend fun finishPendingPromotion(session: VaultSession) {
         try {
-            finishPromotionLocked(session)
+            finishPromotion(session) { step -> session.cleanupStep(step) }
         } catch (e: IOException) {
             throw VaultException("The cleanup of the promoted vault could not be finished.", e)
         }
@@ -1896,7 +1954,7 @@ class Vault constructor(
         false
     }
 
-    private fun removeDuressLocked(session: VaultSession) {
+    private suspend fun removeDuressLocked(session: VaultSession) {
         check(layout.exists()) { "There is no vault to change." }
         finishPendingPromotion(session)
         val vaultKey = session.copyOfVaultKey()
@@ -3026,7 +3084,7 @@ internal fun repairPhotoFolders(layout: VaultLayout) {
  * vault does not show. The rest stay: no key opens them. The listing runs on the thread that seals the cover's photos (see
  * [PhotoStore.whileNoSaveRuns]), so a photo saved meanwhile keeps its twin and a file half written is not listed. The shredding runs after it.
  */
-internal fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -> Unit = ::shredPhotoFile) {
+internal inline fun shredTwinlessPhotos(layout: VaultLayout, side: Int, shred: (File) -> Unit = ::shredPhotoFile) {
     val twinless = PhotoStore.whileNoSaveRuns {
         val kept = layout.photoDir(side).list().orEmpty().toSet()
         layout.photoDir(1 - side).listFiles().orEmpty().filter { it.name !in kept }

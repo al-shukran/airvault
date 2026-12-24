@@ -20,16 +20,51 @@ import java.io.File
  *
  * The folders are deleted at once while no web view has run in this process. After one has, the engine holds its files open, so the data is cleared
  * through the WebView APIs and the folders go at the next start: [pending] records that, and survives the erase of the vault.
+ *
+ * [unchecked] is there from the moment a password opens the vault until the purge of that unlock has compared the data with the vault. When the
+ * process ends in between, the next start deletes the data, since nothing can say then whose it is.
  */
 internal class WebsiteData(
     private val folders: List<File>,
     private val pending: File,
+    private val unchecked: File,
     private val clearRunning: () -> Unit,
 ) {
     private var webViewRan = false
 
     /** A web view was made after the last [clear], so the engine may hold data that the clear never saw. */
     private var writtenSinceClear = false
+
+    /** Guards [marks] and [unchecked]. It is not the lock of this object, which a [clear] holds while it deletes the folders. */
+    private val markLock = Any()
+
+    /** Counts the calls of [markUnchecked], so the purge of an earlier unlock never removes the mark of a later one. */
+    private var marks = 0
+
+    /** Every unlock by password calls it, whichever password it is. It writes one empty file, deletes nothing and waits for no [clear]. */
+    fun markUnchecked(): Unit = synchronized(markLock) {
+        marks++
+        unchecked.parentFile?.mkdirs()
+        unchecked.createNewFile()
+    }
+
+    /** The mark that is current now. A purge takes it before it starts, for [checked]. */
+    fun currentMark(): Int = synchronized(markLock) { marks }
+
+    /** Removes the mark once a [purge] has ended, unless a later unlock made a new one after [mark] was taken. */
+    fun checked(mark: Int): Unit = synchronized(markLock) {
+        if (mark == marks) unchecked.delete()
+    }
+
+    /** At the start of the app, before any web view: deletes the data that is marked for deletion, or that no purge has checked since an unlock. */
+    @Synchronized
+    fun deleteAtStart() {
+        if (unchecked.exists()) {
+            clear()
+            unchecked.delete()
+        }
+        deletePending()
+    }
 
     /** True when there is data on disk that no earlier [clear] has already dealt with. */
     @Synchronized
@@ -87,6 +122,7 @@ internal class WebsiteData(
         fun of(context: Context): WebsiteData = WebsiteData(
             folders = listOf(File(context.dataDir, "app_webview"), File(context.cacheDir, "WebView")),
             pending = File(context.noBackupFilesDir, "website-data-delete"),
+            unchecked = File(context.noBackupFilesDir, "website-data-unchecked"),
             clearRunning = { onMain { clearThroughWebView(context.applicationContext) } },
         )
 

@@ -92,7 +92,7 @@ import okhttp3.OkHttpClient
  */
 class LumioApp : Application(), VaultApplication {
     /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. */
-    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, attach = ::openVault, purge = ::purgeUnkept) }
+    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, beforeOpen = ::beforeVaultOpens, attach = ::openVault, purge = ::purgeUnkept) }
     override val vaultGate: VaultGate by lazy { lumioGate.gate }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
@@ -335,8 +335,7 @@ class LumioApp : Application(), VaultApplication {
         // A video that an interrupted recording left in the cache is plain, so it goes at the start, as in Lensly. A large one takes
         // seconds, so it goes in the background.
         val layout = VaultLayout.of(this)
-        // Before any web view: website data that was marked for deletion goes.
-        websiteData.deletePending()
+        websiteData.deleteAtStart()
         deleteReleasedShareFolder(this)
         startupShred = shredRecordingInBackground { layout.shredRecordingAtStartup() }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
@@ -359,6 +358,9 @@ class LumioApp : Application(), VaultApplication {
         websiteData.webViewMade()
         true
     }
+
+    /** Runs in every unlock by password before the vault opens. The website data counts as unchecked until [purgeGone] has run for that vault. */
+    internal fun beforeVaultOpens() = websiteData.markUnchecked()
 
     /** Opens Lumio's state for an unlocked vault, runs [purgeGone] for it, and resumes the scan jobs that an earlier session left pending. */
     private fun openVault(session: VaultSession): SessionAttachment? {
@@ -402,9 +404,16 @@ class LumioApp : Application(), VaultApplication {
      * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and that
      * vault's website data. Every unlock runs it, kept by the gate or not.
      */
-    private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
+    private suspend fun purgeGone(vault: LumioVault) {
+        // Taken before the wait for an earlier purge, so an unlock during that wait keeps its own mark.
+        val mark = websiteData.currentMark()
+        purges.withLock { purgeGone(vault, mark) }
+    }
+
+    private suspend fun purgeGone(vault: LumioVault, mark: Int) {
         // Website data that no marker of this vault covers was written under another one.
         websiteData.purge(vault.cache)
+        websiteData.checked(mark)
         vault.cache.purgeUnreadable()
         ScanQueue { vault.scanRows }.purgeUnreadable()
         vault.attempts.purgeUnreadable()

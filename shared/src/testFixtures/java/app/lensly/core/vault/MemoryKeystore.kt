@@ -1,6 +1,7 @@
 package app.lensly.core.vault
 
 import java.security.KeyStoreException
+import java.util.concurrent.ConcurrentHashMap
 import javax.crypto.KeyGenerator
 import javax.crypto.Mac
 import javax.crypto.SecretKey
@@ -19,7 +20,8 @@ class MemoryKeystore : VaultKeys, RegistryKeys {
     private val failureMacs = mutableMapOf<Long, SecretKey>()
     private val registryMacs = mutableMapOf<Long, SecretKey>()
     private val registryRevoked = mutableSetOf<String>()
-    private val folderKeys = mutableMapOf<String, SecretKey>()
+    /** Concurrent, since the promotion cleanup changes it while an open session reads it. */
+    private val folderKeys = ConcurrentHashMap<String, SecretKey>()
     private var pendingPhoto: SecretKey? = null
     private var photoKeyFileTag: SecretKey? = null
 
