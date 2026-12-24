@@ -63,8 +63,8 @@ private val STATUS_SLOT_HEIGHT = 18.dp
  * The App Password check before a signature. It is the unlock screen with a CONFIRM title and a line that says why the
  * password is asked. Like the unlock screen, it never shows an error: a wrong password only clears the field. Near the
  * erase, [warning] says how many tries are left (see eraseWarning in the gate). [cancelled] shows the notice of a device check that was
- * cancelled or failed, above [warning]. [waitMs], the wait still to run after a try made during a Failure Delay, shows in the notice's place. While [busy], the status row says the password is
- * being checked, and the keyboard is off. The keyboard is up when the screen opens, and a tap outside the field or the
+ * cancelled or failed, above [warning]. [waitMs], the wait still to run after a try made during a Failure Delay, shows in the notice's place.
+ * While [busy], the status row says the password is being checked, and the keyboard is off. The keyboard is up when the screen opens, and a tap outside the field or the
  * system Back hides it until a tap on the field brings it back.
  */
 @Composable
