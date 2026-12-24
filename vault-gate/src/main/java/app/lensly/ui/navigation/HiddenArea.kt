@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
@@ -247,6 +248,26 @@ fun NavHostController.openHidden(route: String) {
  */
 enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, Declined, DeviceLocked }
 
+/**
+ * Leaves the App Password step after a [createVault] that opened nothing. A vault that was created stays, so the step is never shown again
+ * for it: an unlock that was declined or cancelled goes on at the unlock page, which treats [outcome] as its own. Returns false when nothing
+ * was created and the owner can type the password again, so the step stays.
+ */
+fun NavHostController.leaveCreate(gate: VaultGate, outcome: GateOutcome): Boolean {
+    when (outcome) {
+        GateOutcome.Declined, GateOutcome.Cancelled -> {
+            if (!gate.vault.exists()) return false
+            openHidden(GateRoutes.UNLOCK)
+            // From the camera cover openHidden does nothing, and there is no unlock page to tell.
+            currentBackStackEntry?.takeIf { it.destination.route == GateRoutes.UNLOCK }
+                ?.let { ViewModelProvider.create(it)[GateWork::class].run { outcome } }
+        }
+        GateOutcome.DeviceLocked -> openHidden(GateRoutes.DEVICE_LOCKED)
+        else -> openHidden(GateRoutes.UNAVAILABLE)
+    }
+    return true
+}
+
 @Composable
 private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
     val context = LocalContext.current.applicationContext
@@ -324,9 +345,7 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
         when (outcome) {
             null -> return@LaunchedEffect
             GateOutcome.Opened -> navController.openHidden(home)
-            // Nothing was created, so the owner types the password again.
-            GateOutcome.Cancelled -> state = CreatePasswordState(step = CreateStep.Enter)
-            else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+            else -> if (!navController.leaveCreate(gate, outcome)) state = CreatePasswordState(step = CreateStep.Enter)
         }
         work.routed()
     }
@@ -525,19 +544,22 @@ private fun UnlockRoute(
 
 /**
  * Creates the vault with [password], then opens it with the same password. [app.lensly.core.vault.Vault.create]
- * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path.
+ * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path. The caller routes any outcome but
+ * [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
  */
 suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try {
     if (gate.vault.create(password.copyOf()) != CreateResult.Created) {
         GateOutcome.Unavailable
     } else {
         when (val outcome = unlockWith(gate, password)) {
-            GateOutcome.Rejected, GateOutcome.Cancelled, GateOutcome.Declined -> GateOutcome.Unavailable
+            GateOutcome.Rejected -> GateOutcome.Unavailable
             else -> outcome
         }
     }
 } catch (e: VaultAuthRequiredException) {
     GateOutcome.Cancelled
+} catch (e: VaultDeviceLockedException) {
+    GateOutcome.DeviceLocked
 } catch (e: VaultException) {
     GateOutcome.Unavailable
 } finally {

@@ -19,6 +19,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.HiddenBackdrop
 import app.lensly.ui.navigation.MirrorNavMotion
 import app.lensly.ui.navigation.createVault
+import app.lensly.ui.navigation.leaveCreate
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.theme.ClearAirTheme
@@ -69,16 +70,14 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
         val ended = work.ended
         LaunchedEffect(ended) {
             if (ended == null) return@LaunchedEffect
-            when (ended.value) {
+            when (val outcome = ended.value) {
                 // A vault is already on disk, so the gate decides where the owner goes.
                 null -> navController.openHidden(GateRoutes.GATE)
                 GateOutcome.Opened -> navController.navigate(FirstRunStep.Duress.route) {
                     popUpTo(FirstRunStep.Welcome.route) { inclusive = true }
                 }
-                // Nothing was created, so the owner types the password again.
-                GateOutcome.Cancelled -> work.clearFields()
                 GateOutcome.Erased -> leaveHidden(navController, gate)
-                else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+                else -> if (!navController.leaveCreate(gate, outcome)) work.clearFields()
             }
             work.taken()
         }
