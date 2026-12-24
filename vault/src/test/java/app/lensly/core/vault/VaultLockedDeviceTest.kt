@@ -64,7 +64,7 @@ class VaultLockedDeviceTest {
 
     @Test
     fun aKeystoreRefusalOnALockedDeviceIsNotAWrongPassword() {
-        assertFailsWith<VaultDeviceLockedException> { refusingWhileLocked { throw UserNotAuthenticatedException() } }
+        assertFailsWith<VaultDeviceLockedException> { refusingWhileLocked({ false }) { throw UserNotAuthenticatedException() } }
     }
 
     @Test
@@ -233,7 +233,7 @@ class VaultLockedDeviceTest {
             override fun getEncoded(): ByteArray = if (Key.DELAY in locked) throw UserNotAuthenticatedException() else key.encoded
         }
 
-        private fun refuse(): Nothing = refusingWhileLocked { throw UserNotAuthenticatedException() }
+        private fun refuse(): Nothing = refusingWhileLocked({ false }) { throw UserNotAuthenticatedException() }
     }
 
     /** Stands in as the AndroidKeyStore provider, and keeps every spec a key is made with. */
