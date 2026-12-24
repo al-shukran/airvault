@@ -4,6 +4,78 @@ All notable changes to Lumio. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-24
+
+**Upgrading:** Lumio 2.1.0 opens the vault that Lumio 2.0.0 saved, with its paired wallets.
+
+### Added
+
+- Lumio has a marketplace in Explore: listed sites open in a browser inside Lumio, the requests you approve are signed on Lensly (except what an allowed trading key signs), and positions show for some sites. Opening Explore sends your account addresses to Hyperliquid and Lighter. [Issue #3888](https://github.com/al-shukran/airvault/issues/3888)
+
+### Changed
+
+- At a large font, the marketplace pages show the whole code for Lensly, the words under the camera and each short value on the line of its name. [Issue #3889](https://github.com/al-shukran/airvault/issues/3889)
+- In the marketplace, Hyperliquid and Lighter may now keep a trading key, after the same warning as GMX and Drift. Neither key is proven to be limited to trading: a Lighter key can also withdraw to the account's own address and move funds between the accounts of that address. [Issue #3886](https://github.com/al-shukran/airvault/issues/3886)
+- The air-gap article in Learn now says that Lumio never holds your wallet keys. It also says that a listed trading site that you allow may keep a limited trading key that can trade without Lensly. [Issue #3888](https://github.com/al-shukran/airvault/issues/3888)
+
+### Fixed
+
+- A Solana site send no longer tells a site that its transaction failed while a retry of that send is still broadcasting. Back on the failure page waits until the network answers the retry. [Issue #3983](https://github.com/al-shukran/airvault/issues/3983)
+- A connected site's read that the contract refused now gets the revert and its data also when the contract's reason uses a word such as "not supported" or "insufficient balance". [Issue #3995](https://github.com/al-shukran/airvault/issues/3995)
+- A connected site's read that the contract refused now gets the revert and its data when the node reports the revert under a code other than 3. [Issue #3989](https://github.com/al-shukran/airvault/issues/3989)
+- A contract revert whose reason says "already processed" or "blockhash not found" now reaches a connected site as the revert and its data. A broadcast the network refuses that way is no longer reported as sent. [Issue #4009](https://github.com/al-shukran/airvault/issues/4009)
+- A health factor or loan to value line in a positions row names its account's address as well as its name when the row has more than one account, so accounts with the same name read apart. [Issue #4068](https://github.com/al-shukran/airvault/issues/4068)
+- A lock during the Test Networks page's read or switch change, or the Security page's read, no longer crashes the app. [Issue #4050](https://github.com/al-shukran/airvault/issues/4050)
+- A permit of 0 now opens its typed-data sheet even when the token contract cannot be read, instead of answering the site with an internal error. [Issue #4224](https://github.com/al-shukran/airvault/issues/4224)
+- A permit of 0 that a site asks for, to remove an allowance, is shown to Lensly instead of being answered as unsupported. [Issue #4088](https://github.com/al-shukran/airvault/issues/4088)
+- A permit whose token contract cannot be read is now refused on screen with "Lumio could not read the token of this approval.", instead of answering the site with an internal error and showing nothing. [Issue #4224](https://github.com/al-shukran/airvault/issues/4224)
+- A refused App Password is now announced to screen readers. The screen shows nothing new. [Issue #4149](https://github.com/al-shukran/airvault/issues/4149)
+- A screen reader reads a full address on the Send review and in the address grids as one text, with every group spoken exactly as it is shown, so the address can be checked before signing. [Issue #4113](https://github.com/al-shukran/airvault/issues/4113)
+- A send of an Ethereum token no longer turns into a send of the chain's own coin when the token is not held on the address, or when the screen is recreated. [Issue #4218](https://github.com/al-shukran/airvault/issues/4218)
+- A site request that approves 0 or only removes an authority is no longer worded as letting a contract spend or as moving funds. [Issue #4083](https://github.com/al-shukran/airvault/issues/4083)
+- A site's eth_sendTransaction call that approves a token spender now opens the Approval sheet, as eth_signTransaction already did, instead of the generic transaction sheet. The sheet shows the token, the amount and the approval warnings, and Lumio sends the signed approval. [Issue #3982](https://github.com/al-shukran/airvault/issues/3982)
+- An Ethereum token the address holds is no longer refused as unsendable when the app has no saved balance for it: Lumio reads the balance first. The Asset page no longer offers Send for a token Lumio cannot send. [Issue #4270](https://github.com/al-shukran/airvault/issues/4270)
+- An address or API key pasted over the whole field counts as pasted even when it differs from the old text in one character, so the address is looked up only after Done or leaving the field. [Issue #4200](https://github.com/al-shukran/airvault/issues/4200)
+- At a large font, the Camera Denied note on a site reply scan takes the compact card's size, so the title and the words under it stay in view. With a screen reader, the folded accounts named when the list opens are not spoken again when a refresh changes which accounts are folded. [Issue #4247](https://github.com/al-shukran/airvault/issues/4247) [Issue #4246](https://github.com/al-shukran/airvault/issues/4246)
+- Buttons, rows and browser controls in Lensly and Lumio can now be reached with a hardware keyboard or a D-pad, and Enter, Space or the D-pad centre key activates them as a tap does. [Issue #4106](https://github.com/al-shukran/airvault/issues/4106)
+- Cancelling the phone's screen lock prompt after typing the password in Settings no longer shows "Lumio can’t open on this device" or closes the Auto-Lock change without a word. The page stays open, says that the screen lock was not confirmed and that the try counts, and changes nothing. [Issue #4324](https://github.com/al-shukran/airvault/issues/4324)
+- Cancelling the phone's screen lock prompt while Lumio saves a new password or Duress Password no longer shows "Lumio can’t open on this device". The page stays open, says that the screen lock was not confirmed and that nothing changed, and lets you try again. [Issue #4341](https://github.com/al-shukran/airvault/issues/4341)
+- Choice rows, connect account rows, coin control rows and the expand toggles now tell screen readers whether they are selected, checked or expanded. [Issue #4111](https://github.com/al-shukran/airvault/issues/4111) [Issue #4127](https://github.com/al-shukran/airvault/issues/4127)
+- Every Lumio screen now shows and acts on the side (Main or Testnet) that is stored in the vault from its first frame, also after a turn of the phone and after an unlock. Before, only the Accounts and Explore tabs read it back, so the other screens could show the Main side and no testnet band while Testnet was stored. [Issue #3999](https://github.com/al-shukran/airvault/issues/3999)
+- Kamino loan to value: a borrow whose reserve is outside the obligation's elevation group keeps the reserve's borrow factor. [Issue #4062](https://github.com/al-shukran/airvault/issues/4062)
+- Lensly's review of a site's request now names the site as the claimed origin, not Lumio.
+- Locking Lumio while a send, provider, account or Portfolio screen is still loading no longer ends with an error. [Issue #3955](https://github.com/al-shukran/airvault/issues/3955)
+- Locking Lumio while the Explore tab is still loading no longer ends with an error. [Issue #3933](https://github.com/al-shukran/airvault/issues/3933)
+- Lumio controls under 48 dp (range tabs, copy rows, Change links, Technical Details, Show, Watchlist actions, sheet buttons) have a 48 dp touch target. [Issue #4125](https://github.com/al-shukran/airvault/issues/4125)
+- Lumio honours the system Remove animations setting on its button presses and the in-app keyboard. A screen reader hears one label for a multi-part QR code instead of a new one for each part; the code keeps cycling its parts. [Issue #4130](https://github.com/al-shukran/airvault/issues/4130) [Issue #4114](https://github.com/al-shukran/airvault/issues/4114)
+- Lumio text fields are named by their labels for screen readers, password eyes name their field, and field errors, status messages and notices are announced when they change. [Issue #4110](https://github.com/al-shukran/airvault/issues/4110) [Issue #4117](https://github.com/al-shukran/airvault/issues/4117)
+- Opening a site in the in-app browser no longer fails when Lumio locks while the browser prepares the site's stored data. The page stays empty under the lock screen. [Issue #4021](https://github.com/al-shukran/airvault/issues/4021)
+- Pasting a provider API key or a token contract address now only fills the field: the key is saved, and the address looked up, after Done is pressed or the field is left, and a pasted key shows its characters until then. [Issue #4174](https://github.com/al-shukran/airvault/issues/4174)
+- Position Details and category rows say "Positions not read" only when Lumio does not read the app or reads nothing, and an app being read shows "Reading positions…" on the first frame. [Issue #4063](https://github.com/al-shukran/airvault/issues/4063)
+- Primary buttons, the testnet band, network rows and provider order rows wrap their text and grow at large text sizes instead of clipping it. The compact Send button and Add Custom Network show their whole labels, and Receive moves to its own line when it does not fit. [Issue #4119](https://github.com/al-shukran/airvault/issues/4119)
+- Replace Send of a token that is not held no longer turns into a send of the native coin, and the token contract on its Review is read group by group by a screen reader. [Issue #4215](https://github.com/al-shukran/airvault/issues/4215) [Issue #4216](https://github.com/al-shukran/airvault/issues/4216)
+- Screen readers and Switch Access can refresh balances with the Refresh balances action on each total, without a pull gesture. [Issue #4128](https://github.com/al-shukran/airvault/issues/4128)
+- Screen readers announce the "Checking…" lines shown while balances and prices are read, and say "Checking…" on rows that are still loading. [Issue #4117](https://github.com/al-shukran/airvault/issues/4117)
+- Settings sliders speak the value shown beside them, and page and section titles are headings for screen reader heading navigation. [Issue #4124](https://github.com/al-shukran/airvault/issues/4124) [Issue #4135](https://github.com/al-shukran/airvault/issues/4135)
+- Sharing a receive code no longer writes its image to the phone's storage. Lumio hands the image to the receiving app from memory and drops it when Lumio locks, so with Auto-lock set to Immediately the receiving app may get no image. The next time Lumio starts, it deletes the images that earlier versions left in its cache.
+- Site sign sheets show the signing account's full address, the approval sheet shows the token contract, a Solana lookup-table account shows its table and index, and a site is answered when a send with an unknown outcome can no longer be retried. [Issue #4169](https://github.com/al-shukran/airvault/issues/4169) [Issue #4172](https://github.com/al-shukran/airvault/issues/4172) [Issue #4173](https://github.com/al-shukran/airvault/issues/4173)
+- TalkBack reads Lumio's warning and site rows without decorative marks or initials, names the wallet switcher and the profile button apart, does not offer rows that do nothing as buttons, and says "Copied ✓" on the Pending Send copy button after a tap. [Issue #4121](https://github.com/al-shukran/airvault/issues/4121) [Issue #4131](https://github.com/al-shukran/airvault/issues/4131) [Issue #4134](https://github.com/al-shukran/airvault/issues/4134) [Issue #4136](https://github.com/al-shukran/airvault/issues/4136)
+- The Advanced fees, Technical Details, folded accounts and Where Is Pair on Lensly controls say whether they are expanded or collapsed, and the content they reveal is read to a screen reader when it appears. [Issue #4127](https://github.com/al-shukran/airvault/issues/4127)
+- The Bitcoin send review shows the sending account's address in full, On Its Way shows the recipient's address in full, and the Algorand asset send review shows the Asset ID. [Issue #4171](https://github.com/al-shukran/airvault/issues/4171) [Issue #4178](https://github.com/al-shukran/airvault/issues/4178) [Issue #4179](https://github.com/al-shukran/airvault/issues/4179)
+- The Review of a replacement send shows the Asset ID of an Algorand asset and the contract of a custom Ethereum token, and a screen reader reads the Bitcoin From address group by group. [Issue #4208](https://github.com/al-shukran/airvault/issues/4208)
+- The dYdX, Exponent and Snapshot logos show their official marks instead of blank squares. [Issue #3909](https://github.com/al-shukran/airvault/issues/3909)
+- The release build no longer contains the log calls of the camera and network libraries that it still had, so they cannot write to Android's log. [Issue #4319](https://github.com/al-shukran/airvault/issues/4319)
+- The two actions of an empty Watchlist each have a touch target at least 48 dp high. [Issue #4125](https://github.com/al-shukran/airvault/issues/4125)
+- The unlock screen now says "Screen lock not confirmed. This try counts." after a cancelled or failed screen lock prompt, and with one try left the erase warning says that cancelling the screen lock erases Lumio too. [Issue #4338](https://github.com/al-shukran/airvault/issues/4338)
+- When the phone locks while Change Password saves the new password, Lumio now locks instead of showing "Lumio can’t open on this device". The old password still works. [Issue #4350](https://github.com/al-shukran/airvault/issues/4350)
+- When the vault's key needs a fresh device authentication, the unlock screen and the gallery behind the cover now ask for it in the same way for every password, and declining it on the last allowed try at the unlock screen erases the vault whichever password was typed.
+- While a sheet or the profile panel is open, screen readers no longer reach the page beneath it. The profile panel now closes with the system Back action, and its background is labelled Close. [Issue #4109](https://github.com/al-shukran/airvault/issues/4109)
+- With a screen reader, opening Advanced fees or the folded accounts in Lumio names what appeared once, and typing a fee or a balance refresh no longer repeats the whole block. [Issue #4195](https://github.com/al-shukran/airvault/issues/4195)
+
+### Security
+
+- A phone that locked while Lumio was using its keys could erase the vault; only setting Lumio up again and pairing it with Lensly brought the wallets back. A vault check that runs while the phone is locked now answers that the device is locked and changes nothing.
+
 ## [2.0.0] - 2026-12-14
 
 **Upgrading:** Lumio 2.0.0 opens the vault that Lumio 1.1.0 saved, with its paired wallets and its biometric unlock, and stores each wallet again in the current format the first time it is read. Lumio no longer pairs with Lensly 1.0.0, 1.1.0 or 1.2.0, so update Lensly and pair again. A pairing made by an older Lensly gets no pre-signed cancel until it is paired again with Lensly 2.0.0.

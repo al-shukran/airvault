@@ -1,1 +1,0 @@
-An Ethereum token the address holds is no longer refused as unsendable when the app has no saved balance for it: Lumio reads the balance first. The Asset page no longer offers Send for a token Lumio cannot send.

@@ -1,1 +1,0 @@
-A contract revert whose reason says "already processed" or "blockhash not found" now reaches a connected site as the revert and its data. A broadcast the network refuses that way is no longer reported as sent.

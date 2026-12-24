@@ -1,1 +1,0 @@
-Lensly now shows the builder-fee and asset-migration danger warning for an AsterDex ApproveBuilder, UpdateBuilder or UserAssetMigrate message whose type name carries a namespace prefix, instead of the general caution.
