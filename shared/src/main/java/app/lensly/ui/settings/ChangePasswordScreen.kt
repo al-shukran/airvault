@@ -7,6 +7,7 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.components.PinnedFieldLayout
 import app.lensly.ui.components.KitIcons
+import app.lensly.ui.components.isShortWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
@@ -198,6 +199,7 @@ private const val LARGE_TEXT_SCALE = 1.5f
 @Composable
 private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () -> Unit, modifier: Modifier) {
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val short = isShortWindow()
     val warning: @Composable ColumnScope.() -> Unit = {
         copy.warning?.let { InlineBanner(message = it, tone = BannerTone.Warning) }
     }
@@ -219,7 +221,8 @@ private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () 
             }
         },
         field = {
-            PasswordField(length = state.length, onClick = onFocus)
+            // In a short window the current step's field is compact, which leaves more of the room above the keyboard to the rest.
+            PasswordField(length = state.length, onClick = onFocus, compact = short && state.step == ChangeStep.Current)
             Spacer(Modifier.height(LenslySpacing.xs))
             StatusSlot(state = state, copy = copy, minHeight = if (large) 0.dp else STATUS_HEIGHT)
         },

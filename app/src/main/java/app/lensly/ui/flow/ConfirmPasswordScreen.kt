@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -106,31 +108,35 @@ fun ConfirmPasswordScreen(
                         )
                     },
                     field = {
-                        PasswordField(length = length, onClick = { focused = true }, compact = short)
-                        RefusalAnnouncement(refused, waitMs)
-                        // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
-                        // edge, under the password dots. The approved frame centres the field with the line's 18 dp and draws the line 12 dp
-                        // under the field, so the gap is an offset and not part of the centred block. In a short window the line starts 4 dp
-                        // under the field and is part of the block, so none of it goes under the keyboard.
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .then(if (short) Modifier.padding(top = LenslySpacing.xxs) else Modifier.offset(y = LenslySpacing.sm))
-                                .heightIn(min = STATUS_SLOT_HEIGHT),
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            if (busy) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    DotProgress(description = "Checking password", color = lenslyClearPalette().spark)
-                                    Spacer(Modifier.width(LenslySpacing.sm))
-                                    Text(
-                                        text = "Checking",
-                                        style = MaterialTheme.typography.labelMedium.fullLine(),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                        // In a short window the block can be taller than the room above the keyboard, so it scrolls and the tries left can
+                        // be read to the end. Not otherwise: a scrolling block would clip the status line that is offset below it.
+                        Column(modifier = if (short) Modifier.verticalScroll(rememberScrollState()) else Modifier) {
+                            PasswordField(length = length, onClick = { focused = true }, compact = short)
+                            RefusalAnnouncement(refused, waitMs)
+                            // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
+                            // edge, under the password dots. The approved frame centres the field with the line's 18 dp and draws the line 12 dp
+                            // under the field, so the gap is an offset and not part of the centred block. In a short window the line starts 4 dp
+                            // under the field and is part of the block, so none of it goes under the keyboard.
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (short) Modifier.padding(top = LenslySpacing.xxs) else Modifier.offset(y = LenslySpacing.sm))
+                                    .heightIn(min = STATUS_SLOT_HEIGHT),
+                                contentAlignment = Alignment.CenterStart,
+                            ) {
+                                if (busy) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        DotProgress(description = "Checking password", color = lenslyClearPalette().spark)
+                                        Spacer(Modifier.width(LenslySpacing.sm))
+                                        Text(
+                                            text = "Checking",
+                                            style = MaterialTheme.typography.labelMedium.fullLine(),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    CheckNotices(cancelled = cancelled, warning = warning, waitMs = waitMs)
                                 }
-                            } else {
-                                CheckNotices(cancelled = cancelled, warning = warning, waitMs = waitMs)
                             }
                         }
                     },

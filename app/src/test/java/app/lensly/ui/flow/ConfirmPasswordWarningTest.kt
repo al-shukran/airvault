@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
@@ -110,6 +111,29 @@ class ConfirmPasswordWarningTest {
         assertTrue("the warning ends at $bottom px, under the keyboard at $keyboardTop px", bottom <= keyboardTop)
     }
 
+    /**
+     * With the system bars a 640 dp phone has about 568 dp to use, less than the last try's notices need at the largest text. The field block
+     * then scrolls, so the warning can be read to its end above the keyboard (#4340).
+     */
+    @Test
+    @Config(qualifiers = "w360dp-h568dp-port-420dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theLastTrysWarningScrollsIntoViewInTheLeastRoom() {
+        compose.setContent {
+            CoverTheme {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 2f)) {
+                    ConfirmPasswordScreen(
+                        length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, warning = eraseWarning(1), cancelled = true,
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText(eraseWarning(1), useUnmergedTree = true).performScrollTo()
+
+        assertWholeAboveTheKeyboard(eraseWarning(1))
+    }
+
     @Test
     fun aRefusedTryIsInTheAccessibilityTreeOfTheSignPage() = assertAnnounced {
         ConfirmPasswordScreen(length = 0, busy = false, onKey = {}, onBackspace = {}, onSubmit = {}, refused = true)
@@ -130,6 +154,18 @@ class ConfirmPasswordWarningTest {
             stepCount = 2,
             refused = true,
         )
+    }
+
+    /** All lines of [text] are on screen: none is clipped away, and the last ends above the top row of keys. */
+    private fun assertWholeAboveTheKeyboard(text: String) {
+        val keyboardTop = compose.onNodeWithContentDescription("1").fetchSemanticsNode().boundsInRoot.top
+        val node = compose.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val full = layouts.single().multiParagraph.height
+        val bounds = node.boundsInRoot
+        assertTrue("\"$text\" shows ${bounds.height} px of $full px", bounds.height >= full)
+        assertTrue("\"$text\" ends at ${bounds.bottom} px, under the keyboard at $keyboardTop px", bounds.bottom <= keyboardTop)
     }
 
     /** A screen reader reads the platform's accessibility tree, which leaves out a node with empty bounds. */

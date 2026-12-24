@@ -1,5 +1,6 @@
 package app.lensly.ui.wallet
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -8,10 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.gate.eraseWarning
 import app.lensly.ui.gate.waitNotice
@@ -19,6 +24,7 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.CoverTheme
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.theme.LumenTheme
+import kotlin.math.roundToInt
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -36,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PasswordStepLayoutTest {
     @get:Rule
-    val compose = createComposeRule()
+    val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     @Config(qualifiers = "w360dp-h800dp-port-420dpi")
@@ -71,11 +77,17 @@ class PasswordStepLayoutTest {
     @Config(qualifiers = "w360dp-h592dp-port-420dpi")
     fun lenslyAt592DpAndFont200() = assertBothLinesWhole(lensly, fontScale = 2f)
 
+    /** A 664 dp window with a 24 dp status bar and a 48 dp navigation bar leaves 592 dp, so the field block closes up there too (#4340). */
+    @Test
+    @Config(qualifiers = "w360dp-h664dp-port-420dpi")
+    fun lenslyAt664DpWithSystemBarsAndFont200() = assertBothLinesWhole(lensly, fontScale = 2f, systemBars = true)
+
     private val lumio: @Composable (@Composable () -> Unit) -> Unit = { content -> LumenTheme { ClearAirTheme(content) } }
     private val lensly: @Composable (@Composable () -> Unit) -> Unit = { content -> CoverTheme { LenslyClearTheme(content = content) } }
 
-    private fun assertBothLinesWhole(theme: @Composable (@Composable () -> Unit) -> Unit, fontScale: Float) {
+    private fun assertBothLinesWhole(theme: @Composable (@Composable () -> Unit) -> Unit, fontScale: Float, systemBars: Boolean = false) {
         var waitMs by mutableStateOf<Long?>(null)
+        if (systemBars) compose.runOnUiThread { WindowCompat.setDecorFitsSystemWindows(compose.activity.window, false) }
         compose.setContent {
             theme {
                 CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
@@ -97,6 +109,7 @@ class PasswordStepLayoutTest {
                 }
             }
         }
+        if (systemBars) showSystemBars()
         assertWhole(DEVICE_CHECK_NOTICE)
         assertWhole(eraseWarning(1))
 
@@ -104,6 +117,19 @@ class PasswordStepLayoutTest {
         compose.waitForIdle()
         assertWhole(waitNotice(LONGEST_WAIT_MS))
         assertWhole(eraseWarning(1))
+    }
+
+    /** Gives the window the bars of a phone: a 24 dp status bar and a 48 dp navigation bar. */
+    private fun showSystemBars() {
+        compose.runOnUiThread {
+            val density = compose.activity.resources.displayMetrics.density
+            val insets = WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, (24 * density).roundToInt(), 0, 0))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, (48 * density).roundToInt()))
+                .build()
+            ViewCompat.dispatchApplyWindowInsets(compose.activity.window.decorView, insets)
+        }
+        compose.waitForIdle()
     }
 
     /** The visible height of [text] is the height of all its lines: nothing is squeezed or clipped away. */
