@@ -25,24 +25,28 @@ import app.lensly.ui.theme.CoverKeyStyle
 import app.lensly.ui.theme.fullLine
 
 /**
- * The notice shown as the last tries come: "2 tries left before this vault is erased". Sentence case, and no full stop, as the
- * gate's other notices have none.
+ * The notice shown as the last tries come: "2 tries left before this vault is erased", in sentence case. With one try left it goes on to
+ * [CANCEL_ERASES_NOTICE], since that try erases also when its device check is declined (#4338).
  */
 fun eraseWarning(triesLeft: Int): String =
-    (if (triesLeft == 1) "1 try left" else "$triesLeft tries left") + " before this vault is erased"
+    if (triesLeft == 1) "1 try left before this vault is erased. $CANCEL_ERASES_NOTICE" else "$triesLeft tries left before this vault is erased"
+
+/** What the last try adds to the warning: a declined or failed screen lock prompt on it erases too, whichever password was typed. */
+const val CANCEL_ERASES_NOTICE = "Cancelling the screen lock erases it too."
 
 /** The one short line the unlock page shows when biometric unlock fails and turns itself off. */
 const val BIOMETRIC_OFF_NOTICE = "Biometric unlock is off. Type your password."
 
-/** The notice of an App Password check whose device check (screen lock or biometric) was cancelled or failed: the try stays counted (#4324). */
+/** The notice of an unlock or App Password check whose device check (screen lock or biometric) was cancelled or failed: the try stays counted (#4324, #4338). */
 const val DEVICE_CHECK_NOTICE = "Screen lock not confirmed. This try counts."
 
 /** The notice of a password change or a Duress Password set whose device check was declined at the write: no password changed, no try counts (#4341). */
 const val WRITE_DECLINED_NOTICE = "Screen lock not confirmed. Nothing changed."
 
 /**
- * Unlock screen. It shows no error text, ever: a wrong password just clears the field, so the screen
- * never says which factor failed. Near the erase, [warning] says how many tries are left (see [eraseWarning]).
+ * Unlock screen. It shows no password error, ever: a wrong password just clears the field, so the screen
+ * never says which factor failed. Near the erase, [warning] says how many tries are left (see [eraseWarning]). After a declined device
+ * check, [declined] shows [DEVICE_CHECK_NOTICE], which is the same for every password.
  *
  * The keyboard is up when the screen opens, since the password is the only task. A tap outside the field or the system
  * Back hides it, and a tap on the field brings it back.
@@ -60,6 +64,7 @@ fun UnlockScreen(
     modifier: Modifier = Modifier,
     warning: String? = null,
     refused: Boolean = false,
+    declined: Boolean = false,
 ) {
     var focused by rememberSaveable { mutableStateOf(true) }
     GatePage {
@@ -95,7 +100,11 @@ fun UnlockScreen(
                     field = {
                         PasswordField(length = length, onClick = { focused = true })
                         Spacer(Modifier.height(LenslySpacing.sm))
-                        GateStatusLine(text = if (busy) "Unlocking" else warning, working = busy)
+                        when {
+                            busy -> GateStatusLine(text = "Unlocking", working = true)
+                            declined -> CheckNotices(cancelled = true, warning = warning)
+                            else -> GateStatusLine(text = warning)
+                        }
                         RefusalAnnouncement(refused)
                     },
                 )

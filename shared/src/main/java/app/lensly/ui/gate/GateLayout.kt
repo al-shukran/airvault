@@ -46,7 +46,8 @@ internal fun GatePage(content: @Composable () -> Unit) {
 /**
  * The part of a password screen above its keyboard: [header] at the top, then [field] (the password field and its status line), with the free
  * space split equally above and under the field. The header scrolls when it is taller than the space left, so at a large font size the field and
- * the status line stay on screen. The gaps are never under 16 dp above the field and 12 dp under it. [inset] is the padding at each side, 4 dp
+ * the status line stay on screen. The gaps are 16 dp above the field and 12 dp under it at least, but the gap above the field gives way before the
+ * field block reaches under the keyboard. [inset] is the padding at each side, 4 dp
  * on a gate page, whose gutter is 16 dp; a page that sets its own 20 dp gutter passes 0.
  */
 @Composable
@@ -70,7 +71,8 @@ fun GateBody(
         val headerMax = (height - fieldPlaceable.height - minGaps).coerceAtLeast(0)
         val headerPlaceable = measurables[0].measure(Constraints(minWidth = width, maxWidth = width, maxHeight = headerMax))
         val free = height - headerPlaceable.height - fieldPlaceable.height
-        val fieldTop = headerPlaceable.height + maxOf(FIELD_GAP_MIN.roundToPx(), free / 2)
+        val gapMin = minOf(FIELD_GAP_MIN.roundToPx(), free.coerceAtLeast(0))
+        val fieldTop = headerPlaceable.height + maxOf(gapMin, free / 2)
         layout(width, height) {
             headerPlaceable.placeRelative(0, 0)
             fieldPlaceable.placeRelative(0, fieldTop)

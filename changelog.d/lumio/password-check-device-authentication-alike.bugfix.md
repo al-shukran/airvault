@@ -1,1 +1,1 @@
-When the vault's key needs a fresh device authentication, the unlock screen and the gallery behind the cover now ask for it in the same way for every password, and declining it on the last allowed try erases the vault whichever password was typed.
+When the vault's key needs a fresh device authentication, the unlock screen and the gallery behind the cover now ask for it in the same way for every password, and declining it on the last allowed try at the unlock screen erases the vault whichever password was typed.

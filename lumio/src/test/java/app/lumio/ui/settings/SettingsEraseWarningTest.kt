@@ -125,7 +125,7 @@ class SettingsEraseWarningTest {
 
         assertEquals(1, erased, "the last allowed wrong try erased the vault")
         assertEquals(FailureDelay.DEFAULT_WIPE_AFTER, shownBeforeEachTry.size, "every allowed wrong try was made")
-        assertEquals("1 try left before Lumio is erased", shownBeforeEachTry.last(), "the try that erased the vault was warned of")
+        assertEquals(LAST_TRY, shownBeforeEachTry.last(), "the try that erased the vault was warned of")
         assertEquals("2 tries left before Lumio is erased", shownBeforeEachTry[shownBeforeEachTry.size - 2])
         assertEquals("3 tries left before Lumio is erased", shownBeforeEachTry[shownBeforeEachTry.size - 3])
         assertTrue(shownBeforeEachTry.dropLast(FailureDelay.WARN_TRIES_LEFT).all { it == null }, "no warning before the last tries: $shownBeforeEachTry")
@@ -134,16 +134,16 @@ class SettingsEraseWarningTest {
     /** The tries-left line the page shows for [left] tries, or null when no warning is due. */
     private fun warningFor(left: Int?): String? = when (left) {
         null -> null
-        1 -> "1 try left before Lumio is erased"
+        1 -> LAST_TRY
         else -> "$left tries left before Lumio is erased"
     }
 
-    /** The tries-left line the page shows, or null. */
+    /** The tries-left line the page shows, whole, or null. The last try's line goes on to what a cancel does. */
     private fun warningShown(): String? =
         compose.onAllNodesWithText("before Lumio is erased", substring = true).fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrElse(SemanticsProperties.Text) { emptyList() } }
             .map { it.text }
-            .firstOrNull { it.endsWith("before Lumio is erased") }
+            .firstOrNull { "before Lumio is erased" in it }
 
     private fun openVault() = runBlocking {
         assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
@@ -170,6 +170,7 @@ class SettingsEraseWarningTest {
         const val WRONG = "wrong"
         const val NEW = "Hj3kP9wQz!Lm6Tn2Ysd"
         const val ONE_DAY_MS = 24 * 60 * 60 * 1000L
+        const val LAST_TRY = "1 try left before Lumio is erased. Cancelling the screen lock erases it too."
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

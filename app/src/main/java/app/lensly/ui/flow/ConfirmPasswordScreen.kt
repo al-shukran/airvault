@@ -41,6 +41,7 @@ import app.lensly.ui.components.DotProgress
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.LocalVaultLock
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.components.isShortWindow
 import app.lensly.ui.components.rememberKeyHaptics
 import app.lensly.ui.components.tapHaptic
 import app.lensly.ui.gate.CheckNotices
@@ -83,6 +84,7 @@ fun ConfirmPasswordScreen(
     val keyMono = LocalMonoFamily.current
     val keyUppercase = LocalUppercaseLabels.current
     var focused by rememberSaveable { mutableStateOf(true) }
+    val short = isShortWindow()
     LenslyClearTheme {
         KeyboardHost(focused = focused, onUnfocus = { focused = false }) {
             Column(
@@ -103,15 +105,16 @@ fun ConfirmPasswordScreen(
                         )
                     },
                     field = {
-                        PasswordField(length = length, onClick = { focused = true })
+                        PasswordField(length = length, onClick = { focused = true }, compact = short)
                         RefusalAnnouncement(refused)
                         // The line keeps its height, so the keyboard does not move while the status comes and goes. It starts at the left
                         // edge, under the password dots. The approved frame centres the field with the line's 18 dp and draws the line 12 dp
-                        // under the field, so the gap is an offset and not part of the centred block.
+                        // under the field, so the gap is an offset and not part of the centred block. In a short window the line starts 4 dp
+                        // under the field and is part of the block, so none of it goes under the keyboard.
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .offset(y = LenslySpacing.sm)
+                                .then(if (short) Modifier.padding(top = LenslySpacing.xxs) else Modifier.offset(y = LenslySpacing.sm))
                                 .heightIn(min = STATUS_SLOT_HEIGHT),
                             contentAlignment = Alignment.CenterStart,
                         ) {

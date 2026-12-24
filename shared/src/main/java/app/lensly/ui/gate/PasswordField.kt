@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.DotProgress
 import app.lensly.ui.theme.ClearAirPalette
@@ -53,11 +54,13 @@ fun PasswordField(
     length: Int,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    // In a short window the Lensly box is 48 dp, not 56 (see PasswordStep).
+    compact: Boolean = false,
 ) {
     val description = if (length == 0) "Password empty" else "$length characters entered"
     val clear = LocalLenslyClearPalette.current
     if (clear != null) {
-        ClearPasswordField(length, description, modifier, onClick, clear)
+        ClearPasswordField(length, description, modifier, onClick, clear, if (compact) CLEAR_FIELD_HEIGHT_COMPACT else CLEAR_FIELD_HEIGHT)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -104,13 +107,13 @@ fun PasswordField(
 }
 
 @Composable
-private fun ClearPasswordField(length: Int, description: String, modifier: Modifier, onClick: (() -> Unit)?, palette: ClearAirPalette) {
+private fun ClearPasswordField(length: Int, description: String, modifier: Modifier, onClick: (() -> Unit)?, palette: ClearAirPalette, minHeight: Dp) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val shape = RoundedCornerShape(CLEAR_FIELD_CORNER)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = CLEAR_FIELD_HEIGHT)
+            .heightIn(min = minHeight)
             .clip(shape)
             .border(CLEAR_FIELD_EDGE, palette.ink, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -220,6 +223,7 @@ private val DASH_HEIGHT = 2.dp
 private val STATUS_HEIGHT = 24.dp
 private val CLEAR_STATUS_HEIGHT = 18.dp
 private val CLEAR_FIELD_HEIGHT = 56.dp
+private val CLEAR_FIELD_HEIGHT_COMPACT = 48.dp
 private val CLEAR_FIELD_EDGE = 2.dp
 private val CLEAR_FIELD_CORNER = 16.dp
 private val CLEAR_DOT_DIAMETER = 10.dp
