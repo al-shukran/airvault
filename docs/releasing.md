@@ -134,9 +134,13 @@ The rebuild match protects the APK against one tampered build runner, and nothin
   that holds the keys.
 - The `publish` job checks, with the pinned build-tools, that the APK is signed with the v2 and v3 schemes by a single certificate,
   and fails unless that certificate's SHA-256 digest equals the expected digest pinned for the tagged app in `release.yml`
-  (`EXPECTED_CERT_SHA256_LENSLY` or `EXPECTED_CERT_SHA256_LUMIO`). A different single certificate fails too, so the release notes
-  name only the expected key's digest. Both pins equal the signing-certificate SHA-256 digest every published release reports. The guard
-  `scripts/ci/check-workflow-guards.sh` pins the same two digests and runs the step against a stub `apksigner`.
+  (`EXPECTED_CERT_SHA256_LENSLY` or `EXPECTED_CERT_SHA256_LUMIO`). `scripts/ci/check-release-cert.sh` hashes the DER bytes of the
+  one PEM certificate that `apksigner verify --print-certs-pem` prints, refuses v3.1 key rotation and multiple signers, and never
+  reads a digest line from apksigner's free-form signer text, where a crafted certificate subject (DN) can inject newlines and fake
+  lines. A different single certificate fails too, so the release notes name only the expected key's digest. Both pins equal the
+  signing-certificate SHA-256 digest every published release reports. The guard `scripts/ci/check-workflow-guards.sh` pins the same
+  two digests and runs the step and the script against real build-tools 37.0.0 outputs for the published certificates, a rotated
+  APK, a two-signer APK and a rotated APK whose crafted DN injects a pinned digest line.
 
 What keeps the source and its dependencies honest is review: only commits on master are released, and the refusal step refuses a
 tag whose commit is not.
