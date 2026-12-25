@@ -214,7 +214,7 @@ class GalleryGateScreenTest {
         assertEquals(0, timedTry(vault, WRONG).second)
     }
 
-    /** Input is ignored until the device's first no-vault calibration is finished and saved. */
+    /** Input is ignored until the device's first no-vault calibration is finished and saved; the accepted first-open residual next to #3473. */
     @Test
     fun keysAreIgnoredUntilTheNoVaultCalibrationIsSaved() {
         val calibrating = CountDownLatch(1)

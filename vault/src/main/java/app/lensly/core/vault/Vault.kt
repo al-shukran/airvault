@@ -236,6 +236,10 @@ class Vault constructor(
     @Volatile
     internal var duressSetupCommittedForTesting: (() -> Unit)? = null
 
+    /** Runs after a failed [setDuress] drops its committed decoy, before the setup journal is cleared. Tests swap it to die there. */
+    @Volatile
+    internal var duressSetupDroppedForTesting: (() -> Unit)? = null
+
     /**
      * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
      * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
@@ -799,8 +803,9 @@ class Vault constructor(
                     val decoySlot = VaultKeyFile.randomSlot(random)
                     val keyFile = VaultKeyFile.encode(listOf(realSlot, decoySlot), random)
                     layout.root.mkdirs()
-                    // The files of this create all sit under the vault root, from the first one written on. A failure after that removes
-                    // the root, so a failed create leaves no partial vault: the vault is as it was before the call.
+                    // The vault files of this create all sit under the vault root, from the first one written on; the device calibration
+                    // record is beside the root. A failure after that removes the root, so a failed create leaves no partial vault or
+                    // vault file behind.
                     var committed = false
                     try {
                         if (!createFailureState(VaultKeyFile.digestOf(keyFile))) {
@@ -1111,8 +1116,11 @@ class Vault constructor(
         }
     }
 
-    /** The durable record of an in-progress Duress Password setup that lets the next unlock clean a killed setup (see [installDecoy]). */
-    private class SetupJournal(val oldDigest: String, val newDigest: String?, val candidates: Set<String>)
+    /**
+     * The durable record of an in-progress Duress Password setup that lets the next unlock clean a killed setup (see [installDecoy]).
+     * [newDigest] is the committed setup's file; [dropDigest] is the file that dropping that setup wrote before it was abandoned.
+     */
+    private class SetupJournal(val oldDigest: String, val newDigest: String?, val dropDigest: String?, val candidates: Set<String>)
 
     private fun setupJournalFile(): File = File(layout.root, SETUP_JOURNAL_NAME)
 
@@ -1132,6 +1140,8 @@ class Vault constructor(
             out.writeUTF(journal.oldDigest)
             out.writeBoolean(journal.newDigest != null)
             if (journal.newDigest != null) out.writeUTF(journal.newDigest)
+            out.writeBoolean(journal.dropDigest != null)
+            if (journal.dropDigest != null) out.writeUTF(journal.dropDigest)
             out.writeInt(journal.candidates.size)
             journal.candidates.sorted().forEach { out.writeUTF(it) }
         }
@@ -1166,18 +1176,21 @@ class Vault constructor(
         return try {
             DataInputStream(ByteArrayInputStream(plain)).use { input ->
                 val magic = ByteArray(SETUP_JOURNAL_MAGIC.size).also { input.readFully(it) }
-                if (!magic.contentEquals(SETUP_JOURNAL_MAGIC) || input.readByte() != SETUP_JOURNAL_VERSION) return null
+                val version = input.readByte()
+                if (!magic.contentEquals(SETUP_JOURNAL_MAGIC) || (version != SETUP_JOURNAL_VERSION && version != SETUP_JOURNAL_VERSION_1)) return null
                 val oldDigest = input.readUTF()
                 val newDigest = if (input.readBoolean()) input.readUTF() else null
+                val dropDigest = if (version == SETUP_JOURNAL_VERSION && input.readBoolean()) input.readUTF() else null
                 val count = input.readInt()
-                if (oldDigest.length != 64 || (newDigest != null && newDigest.length != 64) || count !in 0..PAD_CAPACITY_LIMIT) return null
+                if (oldDigest.length != 64 || (newDigest != null && newDigest.length != 64) ||
+                    (dropDigest != null && dropDigest.length != 64) || count !in 0..PAD_CAPACITY_LIMIT) return null
                 val candidates = linkedSetOf<String>()
                 repeat(count) {
                     val id = input.readUTF()
                     if (id.length != WALLET_ID_LENGTH) return null
                     candidates += id
                 }
-                SetupJournal(oldDigest, newDigest, candidates)
+                SetupJournal(oldDigest, newDigest, dropDigest, candidates)
             }
         } catch (e: IOException) {
             null
@@ -1191,6 +1204,18 @@ class Vault constructor(
         bestEffort { setupJournalFile().delete() }
         bestEffort { if (setupMarkerMatches(oldDigest)) overwriteSetupMarker() }
         bestEffort { syncDirectory(layout.root) }
+    }
+
+    /** Turns the candidate folders of a setup that did not stay committed back into unused slots and trims the store. */
+    private fun releaseUncommittedCandidates(session: VaultSession, vaultKey: ByteArray, candidates: Set<String>) {
+        val existing = candidates.filter { layout.walletDir(it).isDirectory }
+        if (existing.isEmpty()) return
+        val owned = session.listWallets().toSet()
+        val release = existing.filter { it !in owned }
+        withPadOf(vaultKey, session.side) { pad ->
+            if (release.isNotEmpty()) pad.release(release)
+            pad.trim()
+        }
     }
 
     /**
@@ -1218,22 +1243,18 @@ class Vault constructor(
             // The journal is authenticated under this vault's key, so its own digests decide the cleanup. A promotion marker that a failed
             // Duress try overwrote, or any other marker change, does not discard a valid setup journal.
             val inPlace = inPlaceDigest()
-            if (journal.newDigest != null && inPlace == journal.newDigest) {
-                withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
-            } else if (inPlace == journal.oldDigest) {
-                val existing = journal.candidates.filter { layout.walletDir(it).isDirectory }
-                if (existing.isNotEmpty()) {
-                    val owned = session.listWallets().toSet()
-                    val release = existing.filter { it !in owned }
-                    withPadOf(vaultKey, session.side) { pad ->
-                        if (release.isNotEmpty()) pad.release(release)
-                        pad.trim()
-                    }
+            when {
+                journal.newDigest != null && inPlace == journal.newDigest -> {
+                    withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
                 }
-            } else {
-                // Neither the old file nor the digest this setup committed is in place. Keep the journal and fail closed, so no live
-                // decoy slot can be taken for a spare by a later step.
-                throw VaultException("The Duress setup journal does not match the vault key file in place.")
+                inPlace == journal.oldDigest -> releaseUncommittedCandidates(session, vaultKey, journal.candidates)
+                journal.dropDigest != null && inPlace == journal.dropDigest -> releaseUncommittedCandidates(session, vaultKey, journal.candidates)
+                else -> {
+                    // The current key file was verified before this unlock and matches neither digest this journal recorded (for
+                    // example after another change, or a dropped setup from an older record whose delete failed). It directs no
+                    // cleanup; clear the journal rather than locking the vault out.
+                    bestEffort { overwriteSetupMarker() }
+                }
             }
             bestEffort { file.delete() }
             // The setup marker is its own file, so clearing it never needs a Keystore MAC and cannot fail on a Keystore fault.
@@ -2090,8 +2111,13 @@ class Vault constructor(
         val oldDigest = VaultKeyFile.digestOf(readVaultFile(layout.vaultKey))
         val candidates = linkedSetOf<String>()
         var newDigest: String? = null
+        var dropDigest: String? = null
         val realPad = WalletPad(layout, keys, vaultKey.copyOf(), side)
-        fun saveJournal() = writeSetupJournal(vaultKey, SetupJournal(oldDigest, newDigest, candidates.toSet()))
+        fun saveJournal() = writeSetupJournal(vaultKey, SetupJournal(oldDigest, newDigest, dropDigest, candidates.toSet()))
+        fun saveDropDigest(digest: String) {
+            dropDigest = digest
+            saveJournal()
+        }
         fun clearSetup() = clearSetupState(vaultKey, oldDigest)
         fun abandon() {
             discard(decoyKey, decoySide, realPad)
@@ -2166,7 +2192,8 @@ class Vault constructor(
                 realPad.removeFree(candidates)
             } catch (e: Exception) {
                 // Leave the journal and marker so the next unlock finishes this; drop the committed decoy like a failed claim.
-                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
+                duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
             }
@@ -2190,7 +2217,7 @@ class Vault constructor(
                     // The catch below drops the decoy and passes the lock on (#3820).
                     throw e
                 } catch (e: Exception) {
-                    val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                    val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
                     clearSetup()
                     return dropped
                 }
@@ -2263,17 +2290,19 @@ class Vault constructor(
                 // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
                 // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
                 val dropped = try {
-                    dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                    dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
                 } catch (drop: Throwable) {
                     e.addSuppressed(drop)
                     null
                 }
+                duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 if (dropped == DuressResult.Erased) return DuressResult.Erased
                 throw e
             }
             if (setupFails) {
-                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
+                duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
             }
@@ -2317,9 +2346,15 @@ class Vault constructor(
      * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
      * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
      */
-    private fun dropDecoyAfterFailedClaim(vaultKey: ByteArray, side: Int, realSlot: ByteArray, format: Byte): DuressResult {
+    private fun dropDecoyAfterFailedClaim(
+        vaultKey: ByteArray,
+        side: Int,
+        realSlot: ByteArray,
+        format: Byte,
+        onDigest: (String) -> Unit = {},
+    ): DuressResult {
         try {
-            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format)
+            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format, onDigest = onDigest)
         } catch (e: VaultDeviceLockedException) {
             duressUnfinished = true
             throw e
@@ -2419,8 +2454,9 @@ class Vault constructor(
     }
 
     /**
-     * One placeholder Argon2id stretch for a gallery try with no vault: [argon2] on a fixed input that is not secret, with the parameters
-     * [create] uses on this device. The result is discarded. Reads, counts, saves and erases nothing, and stretches no password.
+     * One placeholder Argon2id stretch for a gallery try with no vault: [argon2] on a fixed input that is not secret, with the saved
+     * device parameters [create] uses on this device. The result is discarded. The first call without a saved calibration calibrates and
+     * saves the device record; otherwise it reads nothing of a vault, counts or erases nothing, and stretches no password.
      */
     suspend fun spendNoVaultStretch() = withContext(Dispatchers.Default) {
         val params = placeholderKdfParams
@@ -3098,7 +3134,8 @@ class Vault constructor(
         const val WALLET_ID_LENGTH = 36
         const val PAD_CAPACITY_LIMIT = 2048
         val SETUP_JOURNAL_MAGIC = "LNSJ".toByteArray(Charsets.US_ASCII)
-        const val SETUP_JOURNAL_VERSION: Byte = 1
+        const val SETUP_JOURNAL_VERSION: Byte = 2
+        const val SETUP_JOURNAL_VERSION_1: Byte = 1
         val SETUP_JOURNAL_AAD = "lensly.vault.duress-setup.v1".toByteArray(Charsets.US_ASCII)
 
         /** The uses of the hardware key in one [hardwareStep]: the unwrap, the seal of the real slot, and the check of that seal. */

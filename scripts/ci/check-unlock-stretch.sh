@@ -45,7 +45,7 @@ ALLOWED = {
     "placeholderKdfParams": "the saved device calibration that a no-vault try and vault creation use; a fixed probe input, never an unlock",
     "warmNoVaultStretchKdf": "loads or makes that saved calibration before a no-vault try; a fixed probe input, never an unlock",
     "spendNoVaultStretch": "the cover gallery's placeholder stretch with no vault; a fixed non-secret input, never a password check",
-    "createLocked": "vault creation: stretches the new password and calibrates the KDF",
+    "createLocked": "vault creation: stretches the new password and reuses the saved device calibration",
     "rekeyLocked": "password change after unlock",
     "setDuressLocked": "duress password set after unlock",
     "argon2": "the injected KDF; its constructor default is Argon2Kdf::derive",

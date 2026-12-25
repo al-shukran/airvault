@@ -57,7 +57,8 @@ import kotlinx.coroutines.withContext
  * key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try on a vault uses the hardware key after its stretch. The password
  * is not read, counted, saved or erased. A wrong try on a vault also uses the slot, header and Delay State keys and the hardware step,
  * which a try with no vault does not; load that changes between two tries, or the Keystore work, can still change their times (known
- * limits).
+ * limits). On a fresh install the first open ignores keys until that first calibration is saved, while an open with a saved calibration
+ * takes keys at once; this first-open difference is an accepted residual next to #3473.
  */
 suspend fun galleryStoreFor(
     vault: Vault,
@@ -156,7 +157,8 @@ fun GalleryGate(
     val work = viewModel { GalleryWork() }
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
-    // False until the saved calibration is present or the first calibration has been made and saved. Input waits for it.
+    // False until the saved calibration is present or the first calibration has been made and saved. Input waits for it; the first open
+    // on a fresh install therefore ignores keys until then, an accepted residual next to #3473.
     val warmed by produceState(vault.hasNoVaultCalibration(), vault) {
         if (!value) {
             withContext(Dispatchers.Default) { runCatching { vault.warmNoVaultStretchKdf() } }
@@ -197,7 +199,8 @@ fun GalleryGate(
                 busy = work.busy,
                 refused = work.refused,
                 // work.busy is read at the press, not from the last composition, so a key in the frame the check starts is held too.
-                // Input is ignored until the no-vault calibration is saved, so the first try cannot pay its calibration time.
+                // Input is ignored until the no-vault calibration is saved, so the first try cannot pay its calibration time. The first
+                // open on a fresh install differs from a later one in this gating; accepted residual next to #3473.
                 onKey = { c ->
                     if (warmed && !work.busy && buffer.append(c)) length = buffer.length
                 },

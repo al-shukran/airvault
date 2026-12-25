@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
@@ -266,6 +267,53 @@ class VaultDuressSetupKillTest {
         runBlocking { vault.awaitCleanup() }
         assertEquals(listOf(decoyWallet), promoted.listWallets(), "the decoy wallet still opens under the Duress Password")
         promoted.close()
+    }
+
+    @Test
+    fun aKillAfterAFailedSetupDropsTheDecoyLeavesAJournalTheNextUnlockCanClear() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        val realWallet = real.createWallet()
+        var decoyWallet = ""
+        var decoyKey = ByteArray(0)
+        var killed = false
+        vault.duressSetupDroppedForTesting = { throw Kill() }
+        try {
+            val failure = runCatching {
+                vault.setDuress(real, DURESS.toCharArray(), { decoy ->
+                    decoyKey = decoy.copyOfVaultKey()
+                    decoyWallet = decoy.createWallet()
+                }) {
+                    throw AssertionError("the decoy records failed")
+                }
+            }.exceptionOrNull()
+            killed = failure is Kill
+        } finally {
+            vault.duressSetupDroppedForTesting = null
+        }
+        assertTrue(killed, "the setup dropped its decoy and the process died before clearing the journal")
+        real.close()
+        val droppedDigest = VaultKeyFile.digestOf(layout.vaultKey.readBytes())
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal records the dropped setup")
+
+        // The drop commit wrote a third unlock.bin digest; later unlocks must clear the journal instead of rejecting the verified file.
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val reopened = unlocked(APP)
+        assertEquals(droppedDigest, VaultKeyFile.digestOf(layout.vaultKey.readBytes()))
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the next unlock clears the dropped setup journal")
+        assertEquals(listOf(realWallet), reopened.listWallets(), "the real wallet is kept")
+        reopened.close()
+
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val again = unlocked(APP)
+        assertEquals(listOf(realWallet), again.listWallets(), "a later unlock opens the same vault")
+        again.close()
+        assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS.toCharArray()) })
+        assertNull(WalletFolder.walletKeyOf(keys, layout.walletDir(decoyWallet), decoyKey, decoyWallet))
+        decoyKey.fill(0)
     }
 
     /** Runs [Vault.setDuress] with the decoy populated, and kills it right after the commit before the real unused list is cleaned. */
