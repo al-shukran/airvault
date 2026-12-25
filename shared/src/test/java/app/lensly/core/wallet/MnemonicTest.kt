@@ -204,6 +204,7 @@ class MnemonicTest {
             "val copy = StringBuilder().append(words)" to "StringBuilder",
             "val copy = Mnemonic.of(listOf())" to "Mnemonic.of(",
             "val copy = Mnemonic.toSeed(listOf())" to "Mnemonic.toSeed(",
+            "val copy = MnemonicUtils.generateMnemonic(entropy)" to "MnemonicUtils.generateMnemonic(",
             "val copy = mnemonic.deriveSeed()" to "deriveSeed( with a String",
             "val copy = mnemonic.deriveSeed(\"\")" to "deriveSeed( with a String",
             "val copy = mnemonic.deriveSeed(passphrase.orEmpty())" to "deriveSeed( with a String",

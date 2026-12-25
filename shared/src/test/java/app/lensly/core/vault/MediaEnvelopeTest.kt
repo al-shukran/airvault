@@ -203,6 +203,31 @@ class MediaEnvelopeTest {
         open(other.toByteArray(), otherPrivate).use { assertContentEquals("third".toByteArray(), it.readAll()) }
     }
 
+    @Test
+    fun manyMediaSealsDoNotEvictALongLivedKeysNonceHistory() {
+        val walletKey = ByteArray(32) { 0x11 }
+        val aad = "wallet-1".toByteArray()
+        val plain = "seed material".toByteArray()
+        val fixed = object : SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) = bytes.fill(0x42)
+        }
+        Aead.seal(walletKey, aad, plain, fixed)
+
+        val varying = object : SecureRandom() {
+            private var draw = 0
+            override fun nextBytes(bytes: ByteArray) {
+                bytes.fill((++draw).toByte())
+            }
+        }
+        val vaultPublic = MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey())
+        repeat(UsedNonces.MAX_KEYS + 1) { index ->
+            val out = ByteArrayOutputStream()
+            MediaEnvelope.seal(vaultPublic, ByteArrayInputStream("photo $index".toByteArray()), out, varying)
+        }
+
+        assertFailsWith<NonceReuseException> { Aead.seal(walletKey, aad, plain, fixed) }
+    }
+
     private fun ByteArray.holds(part: ByteArray): Boolean =
         (0..size - part.size).any { start -> part.indices.all { this[start + it] == part[it] } }
 }

@@ -62,6 +62,7 @@ object MediaEnvelope {
      * ephemeral key is discarded when the call returns.
      *
      * @throws SealedMediaException if the media cannot be sealed.
+     * @throws NonceReuseException if the ephemeral key and nonce prefix repeat within the recent media window.
      */
     fun seal(publicKey: ByteArray, input: InputStream, output: OutputStream) = seal(publicKey, input, output, random)
 
@@ -77,7 +78,7 @@ object MediaEnvelope {
         val header = MAGIC + byteArrayOf(VERSION) + ephemeralPublic + prefix
         try {
             // Each chunk uses nonce = prefix || index, so a repeated file key and prefix would reuse the first chunk's nonce.
-            UsedNonces.claim(key, chunkNonce(prefix, 0))
+            UsedMediaNonces.claim(key, chunkNonce(prefix, 0))
             output.write(header)
             // A chunk is sealed once the next one is read, so the last chunk is known and marked as such.
             var current = readChunk(input)
