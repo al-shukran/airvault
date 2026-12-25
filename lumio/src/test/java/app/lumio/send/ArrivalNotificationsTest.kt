@@ -3,8 +3,10 @@ package app.lumio.send
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import app.lumio.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +33,15 @@ class ArrivalNotificationsTest {
         assertNoForbiddenWords(title)
         assertNoForbiddenWords(text)
         assertEquals("Camera", manager.notificationChannels.single().name)
+    }
+
+    @Test
+    fun `arrival notice shows the neutral camera glyph, not the AirVault mark`() {
+        ArrivalNotifications(context).post(TX_ID)
+
+        val notification = manager.activeNotifications.single().notification
+        assertEquals(R.drawable.ic_camera, notification.smallIcon.resId)
+        assertNotEquals(R.drawable.ic_launcher_monochrome, notification.smallIcon.resId)
     }
 
     @Test
