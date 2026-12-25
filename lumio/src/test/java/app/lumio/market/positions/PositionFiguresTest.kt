@@ -226,10 +226,10 @@ class PositionFiguresTest {
 
     @Test
     fun theAddressDisclosureNamesEveryAppServerThatReceivesTheAddresses() {
-        val two = "Opening Explore sends every Ethereum account address to Hyperliquid and Lighter, so Lumio can read your positions there."
+        val two = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
         assertEquals(two, PositionFigures.addressDisclosure(listOf("Hyperliquid", "Lighter")))
-        assertEquals("Opening Explore sends every Ethereum account address to Hyperliquid, so Lumio can read your positions there.", PositionFigures.addressDisclosure(listOf("Hyperliquid")))
-        assertEquals("Opening Explore sends every Ethereum account address to Hyperliquid, Lighter and GMX, so Lumio can read your positions there.", PositionFigures.addressDisclosure(listOf("Hyperliquid", "Lighter", "GMX")))
+        assertEquals("To read positions, Lumio sends every Ethereum account address to Hyperliquid.", PositionFigures.addressDisclosure(listOf("Hyperliquid")))
+        assertEquals("To read positions, Lumio sends every Ethereum account address to Hyperliquid, Lighter and GMX.", PositionFigures.addressDisclosure(listOf("Hyperliquid", "Lighter", "GMX")))
         assertEquals("", PositionFigures.addressDisclosure(emptyList()))
         val loading = Positions(mapOf("Hyperliquid" to PositionState.Loading), reading = true)
         assertEquals("$two Reading positions…", PositionFigures.note(loading, 0, listOf("Hyperliquid", "Lighter")))

@@ -281,14 +281,18 @@ private fun LoadingFigures(alignment: Alignment.Horizontal) {
 private val LOADING_BAR = 11.dp
 private val LOADING_GAP = 5.dp
 
-/** The line above a category's list while its apps are being read and no row of them says so. */
+/**
+ * The line above a category's list while its apps are being read and no row of them says so, and the address disclosure when a read sends every
+ * Ethereum account address to the servers of [addressReaders].
+ */
 @Composable
-fun ReadingPositions(apps: List<String>, positions: Positions, modifier: Modifier = Modifier) {
+fun ReadingPositions(apps: List<String>, positions: Positions, modifier: Modifier = Modifier, addressReaders: List<String> = emptyList()) {
     val states = apps.map(positions::of)
     val rowSaysIt = states.any { it == PositionState.Failed || it is PositionState.Has && it.readAgainFailed }
-    if (PositionState.Loading in states || positions.reading && !rowSaysIt) {
-        Text("Reading positions…", modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
-    }
+    val reading = PositionState.Loading in states || positions.reading && !rowSaysIt
+    val disclosure = PositionFigures.addressDisclosure(addressReaders)
+    val line = listOfNotNull(disclosure.takeIf { it.isNotEmpty() }, "Reading positions…".takeIf { reading }).joinToString(" ")
+    if (line.isNotEmpty()) Text(line, modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
 }
 
 /** Each line's label, with its figure at the end of the line, or under it when the two do not fit. */

@@ -121,7 +121,7 @@ internal const val APP_NOTE = "Each app is another company's website. A listing 
 /**
  * The marketplace's Explore tab: the field, the chips, the task rows, the More row, the app note, the Network row between two hairlines, Recent with
  * Clear, and the Learn AirVault rows. A task with no app under the chip is not shown. A task row shows the figures of its apps' [positions], masked
- * while [hidden], and the note above the app note says what is being read, and first that opening Explore sends every Ethereum account address to
+ * while [hidden], and the note above the app note says what is being read, and first that reading positions sends every Ethereum account address to
  * [addressReaders] when they are the apps whose servers receive it; how many listed apps under the chip are not among [readerApps]; with [positionsRead]
  * false, as on the testnet side, no position is read and there is no such note. A task row opens its category with [onCategory] and the More row opens
  * with [onMore], both with the chosen chip, which is kept while the page is on the back stack. While the field holds text, what it asks for takes the

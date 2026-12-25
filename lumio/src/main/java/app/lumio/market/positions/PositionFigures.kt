@@ -252,8 +252,8 @@ object PositionFigures {
     fun nothingFound(app: String): String = NOTHING_FOUND[app] ?: "No position found in what Lumio reads"
 
     /**
-     * The disclosure on Explore before the app-server reads start: the app servers of [senders] receive every Ethereum account address, so
-     * those positions can be read. Empty when nothing is sent, so it is shown only when the send happens.
+     * The disclosure shown while a position read starts: the app servers [senders] receive every Ethereum account address so that Lumio can read
+     * positions there. Empty when nothing is sent, so it is shown only when the send happens.
      */
     fun addressDisclosure(senders: List<String>): String {
         if (senders.isEmpty()) return ""
@@ -261,7 +261,7 @@ object PositionFigures {
             1 -> senders.single()
             else -> senders.dropLast(1).joinToString(", ") + " and " + senders.last()
         }
-        return "Opening Explore sends every Ethereum account address to $names, so Lumio can read your positions there."
+        return "To read positions, Lumio sends every Ethereum account address to $names."
     }
 
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */

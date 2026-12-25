@@ -42,10 +42,10 @@ import app.lumio.ui.wallets.updatedAgo
 import java.time.ZoneId
 
 /**
- * The body of Position Details: [app], then for each account that holds something in it the account, the network and each figure, and where and when
- * they were read. Earlier figures say their time, with Retry unless [offline]; "Reading again…" stands there while [reading]. A state with no
- * figures says what it is, never an amount. A null [state] is one not yet asked for, and shows the app alone. At a large font the note of the footer
- * ends this body.
+ * The body of Position Details: [app], then, while a read starts and names [addressReaders] whose servers receive the addresses, the disclosure of
+ * that send, then for each account that holds something in it the account, the network and each figure, and where and when they were read. Earlier
+ * figures say their time, with Retry unless [offline]; "Reading again…" stands there while [reading]. A state with no figures says what it is, never
+ * an amount. A null [state] is one not yet asked for, and shows the app alone. At a large font the note of the footer ends this body.
  */
 @Composable
 fun PositionDetailScreen(
@@ -57,8 +57,11 @@ fun PositionDetailScreen(
     nowMs: Long,
     onRetry: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
+    addressReaders: List<String> = emptyList(),
 ) {
     AppHead(app, detail = app.domain)
+    val disclosure = PositionFigures.addressDisclosure(addressReaders)
+    if (disclosure.isNotEmpty()) Note(disclosure)
     when (state) {
         is PositionState.Has -> {
             val fiat = LocalFiat.current
