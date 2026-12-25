@@ -47,7 +47,9 @@ object MediaEnvelope {
     private val random = SecureRandom()
 
     /** A new X25519 private key of [KEY_BYTES] bytes. The caller zeroes it when it is no longer needed. */
-    fun newPrivateKey(): ByteArray = X25519PrivateKeyParameters(random).encoded
+    fun newPrivateKey(): ByteArray = newPrivateKey(random)
+
+    private fun newPrivateKey(random: SecureRandom): ByteArray = X25519PrivateKeyParameters(random).encoded
 
     /** The public key of [privateKey]. Captures seal to it. */
     fun publicKeyOf(privateKey: ByteArray): ByteArray {
@@ -60,10 +62,13 @@ object MediaEnvelope {
      * ephemeral key is discarded when the call returns.
      *
      * @throws SealedMediaException if the media cannot be sealed.
+     * @throws NonceReuseException if the ephemeral key and nonce prefix repeat within the recent media window.
      */
-    fun seal(publicKey: ByteArray, input: InputStream, output: OutputStream) {
+    fun seal(publicKey: ByteArray, input: InputStream, output: OutputStream) = seal(publicKey, input, output, random)
+
+    internal fun seal(publicKey: ByteArray, input: InputStream, output: OutputStream, random: SecureRandom) {
         require(publicKey.size == KEY_BYTES) { "A public key is $KEY_BYTES bytes." }
-        val ephemeralPrivate = newPrivateKey()
+        val ephemeralPrivate = newPrivateKey(random)
         val ephemeralPublic = publicKeyOf(ephemeralPrivate)
         val shared = sharedSecret(ephemeralPrivate, publicKey)
         ephemeralPrivate.fill(0)
@@ -72,6 +77,8 @@ object MediaEnvelope {
         val prefix = ByteArray(PREFIX_BYTES).also { random.nextBytes(it) }
         val header = MAGIC + byteArrayOf(VERSION) + ephemeralPublic + prefix
         try {
+            // Each chunk uses nonce = prefix || index, so a repeated file key and prefix would reuse the first chunk's nonce.
+            UsedMediaNonces.claim(key, chunkNonce(prefix, 0))
             output.write(header)
             // A chunk is sealed once the next one is read, so the last chunk is known and marked as such.
             var current = readChunk(input)
@@ -112,13 +119,16 @@ object MediaEnvelope {
         last: Boolean,
         input: ByteArray,
     ): ByteArray {
-        val nonce = ByteBuffer.allocate(PREFIX_BYTES + 4).put(prefix).putInt(index).array()
+        val nonce = chunkNonce(prefix, index)
         val lastFlag: Byte = if (last) 1 else 0
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(mode, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BYTES * 8, nonce))
         cipher.updateAAD(header + lastFlag)
         return cipher.doFinal(input)
     }
+
+    private fun chunkNonce(prefix: ByteArray, index: Int): ByteArray =
+        ByteBuffer.allocate(PREFIX_BYTES + 4).put(prefix).putInt(index).array()
 
     private fun sharedSecret(privateKey: ByteArray, peerPublic: ByteArray): ByteArray {
         val agreement = X25519Agreement()

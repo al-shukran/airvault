@@ -129,8 +129,10 @@ class Mnemonic private constructor(
             override fun hashCode(): Int = chars.contentHashCode()
         }
 
+        private val wordList: List<String> by lazy { MnemonicUtils.getWords() }
+
         private val wordIndex: Map<WordKey, Int> by lazy {
-            MnemonicUtils.getWords().withIndex().associate { (index, word) -> WordKey(word.toCharArray()) to index }
+            wordList.withIndex().associate { (index, word) -> WordKey(word.toCharArray()) to index }
         }
 
         /** Generates 24 words from 256 bits read from [random]. */
@@ -147,8 +149,45 @@ class Mnemonic private constructor(
         /** Encodes exactly 32 bytes of entropy as 24 words. The caller keeps ownership of [entropy]. */
         fun fromEntropy(entropy: ByteArray): Mnemonic {
             require(entropy.size == ENTROPY_BYTES) { "entropy must be $ENTROPY_BYTES bytes" }
-            val words = MnemonicUtils.generateMnemonic(entropy)
-            return Mnemonic(words.toCharArray(), entropy.copyOf())
+            return Mnemonic(encodeWords(entropy), entropy.copyOf())
+        }
+
+        /**
+         * The 24 space-joined words that encode [entropy] and its checksum, built straight into a character array the
+         * instance owns and [wipe] zeroes. No String holds the words together, because a String cannot be zeroed and would
+         * outlive the wipe.
+         */
+        private fun encodeWords(entropy: ByteArray): CharArray {
+            val digest = MessageDigest.getInstance("SHA-256").digest(entropy)
+            val checksum = digest[0].toInt() and 0xff
+            digest.fill(0)
+            val indices = IntArray(WORD_COUNT)
+            var bit = 0
+            for (word in 0 until WORD_COUNT) {
+                var index = 0
+                repeat(BITS_PER_WORD) {
+                    val value = if (bit < ENTROPY_BYTES * 8) {
+                        (entropy[bit ushr 3].toInt() ushr (7 - (bit and 7))) and 1
+                    } else {
+                        (checksum ushr (7 - ((bit - ENTROPY_BYTES * 8) and 7))) and 1
+                    }
+                    index = (index shl 1) or value
+                    bit++
+                }
+                indices[word] = index
+            }
+            val list = wordList
+            var size = WORD_COUNT - 1
+            for (index in indices) size += list[index].length
+            val chars = CharArray(size)
+            var at = 0
+            for (word in 0 until WORD_COUNT) {
+                if (word > 0) chars[at++] = WORD_SEPARATOR
+                val text = list[indices[word]]
+                for (i in text.indices) chars[at++] = text[i]
+            }
+            indices.fill(0)
+            return chars
         }
 
         /** Takes exactly 24 lowercase English BIP39 words whose checksum matches. */
