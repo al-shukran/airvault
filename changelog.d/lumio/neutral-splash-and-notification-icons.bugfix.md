@@ -1,0 +1,1 @@
+Lumio's cold-start splash and arrival notification showed the AirVault mark, so someone looking at the phone could tell it ran an AirVault companion app before the camera cover appeared. Both now show a neutral camera glyph. The launcher icon is a deliberate brand choice and is unchanged.

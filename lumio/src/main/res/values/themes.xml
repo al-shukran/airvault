@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Lumio's theme: the shared dark-only Theme.Lensly, with the neutral camera glyph as the Android 12+ cold-start splash icon
+         in place of the launcher icon. The splash background stays the shared black, so a cold start does not show the AirVault
+         mark before the camera cover draws. The launcher icon is unchanged. -->
+    <style name="Theme.Lumio" parent="Theme.Lensly">
+        <item name="android:windowSplashScreenBackground">@color/lensly_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_camera_splash</item>
+    </style>
+</resources>
