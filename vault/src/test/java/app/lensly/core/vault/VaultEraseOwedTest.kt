@@ -233,7 +233,7 @@ class VaultEraseOwedTest {
         probe.atNextStretch = { failStorage() }
         assertRejected(attempt(WRONG))
         giveBackStorage()
-        vault.wipe()
+        runBlocking { vault.wipe() }
         // No vault is left: a try is refused as with no vault, and the explicit wipe's caller already knows the vault is gone.
         assertRejected(attempt(APP))
         assertEquals(0, probe.erased)
@@ -251,7 +251,7 @@ class VaultEraseOwedTest {
         assertRejected(attempt(WRONG))
         giveBackStorage()
         memory.failDeleteAll = true
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
         memory.failDeleteAll = false
         assertFalse(layout.root.exists())
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })

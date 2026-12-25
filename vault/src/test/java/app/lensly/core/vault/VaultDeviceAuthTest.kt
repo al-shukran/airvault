@@ -169,7 +169,7 @@ class VaultDeviceAuthTest {
         assertTrue(runBlocking { vault.deviceCheck() })
         assertTrue(keys.deviceCheckKeyPresent)
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(keys.deviceCheckKeyPresent)
     }

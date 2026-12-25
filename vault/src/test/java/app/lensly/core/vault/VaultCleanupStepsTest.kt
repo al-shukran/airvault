@@ -399,9 +399,14 @@ class VaultCleanupStepsTest {
         val session = unlock(P2)
         stopped.get(HANG_MINUTES, TimeUnit.MINUTES)
 
-        val wiper = Thread { vault.wipe() }.apply { start() }
-        await("the wipe neither waited nor ended") { wiper.state == Thread.State.BLOCKED || !wiper.isAlive }
+        val wiper = Thread { runBlocking { vault.wipe() } }.apply { start() }
+        // The wipe suspends on the vault's lock: the thread parks in runBlocking until the cleanup step ends.
+        await("the wipe neither waited nor ended") {
+            val state = wiper.state
+            state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING || state == Thread.State.BLOCKED || !wiper.isAlive
+        }
         assertTrue(wiper.isAlive, "the wipe ran beside a step of the cleanup")
+        assertTrue(vault.exists(), "the wipe ended beside a step of the cleanup")
         goOn.countDown()
         wiper.join(TimeUnit.MINUTES.toMillis(HANG_MINUTES))
         runBlocking { vault.awaitCleanup() }

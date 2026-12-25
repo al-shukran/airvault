@@ -28,12 +28,12 @@ class VaultTest {
 
     @Before
     fun startFromNoVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @After
     fun removeVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @Test
@@ -306,7 +306,7 @@ class VaultTest {
     fun wipeRemovesTheVaultAndItsKeys() {
         runBlocking {
             vault.create(PASSWORD.toCharArray())
-            vault.wipe()
+            runBlocking { vault.wipe() }
             assertFalse(vault.exists())
             assertFalse(vaultRoot.exists())
             assertRejected(vault.unlock(PASSWORD.toCharArray()))

@@ -648,11 +648,20 @@ class Vault constructor(
 
     /**
      * Deletes the vault: its Keystore keys first, then every file, the real vault and the decoy vault alike. Call this on an
-     * explicit user command, or from the erase that follows the owner's last allowed wrong try (see [unlock]). Do not call it
-     * while any other operation of this class is running. If it throws after its marker was written, [finishPendingWipe] completes the
+     * explicit user command, or from the erase that follows the owner's last allowed wrong try (see [unlock]). It runs under the
+     * vault's lock, like every other operation of this class, so a background cleanup job, a password check or a promotion cannot write
+     * a file or make a key again beside the erase (#4344). If it throws after its marker was written, [finishPendingWipe] completes the
      * erase at the next gate.
      */
-    fun wipe() {
+    suspend fun wipe(): Unit =
+        withContext(Dispatchers.IO) {
+            // A photo copy already queued may write after the files are erased unless it stops at its next task, before the lock is waited for.
+            photoCopyGeneration.incrementAndGet()
+            mutex.withLock { wipeLocked() }
+        }
+
+    /** [wipe] for a caller that already holds the vault's lock (see [eraseLocked]). */
+    private fun wipeLocked() {
         // First: a wipe that throws after the files are gone must not leave the notice for the next vault (#3820).
         duressUnfinished = false
         // A cleanup of a session that nobody has closed could write a file or make a key again after the erase, so it ends first.
@@ -1668,7 +1677,7 @@ class Vault constructor(
             }
         }
         try {
-            wipe()
+            wipeLocked()
         } catch (e: VaultException) {
             // The wipe went as far as it could. The files are removed even when a key is not. What it left is read below.
         }

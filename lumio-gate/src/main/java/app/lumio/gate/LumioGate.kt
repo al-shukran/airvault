@@ -37,7 +37,7 @@ class LumioGate(
      * are zeroed before any file goes. A vault file that cannot be deleted throws [app.lensly.core.vault.VaultException], and the erase is
      * finished the next time the gate opens (see [Vault.finishPendingWipe]).
      */
-    fun reset() {
+    suspend fun reset() {
         gate.lock()
         vault.wipe()
     }

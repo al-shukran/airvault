@@ -116,7 +116,7 @@ class PendingPhotoKeyTest {
     fun aWipeBeforeTheFirstSetupRemovesThePendingKeyAndThePhotos() {
         shoot(Random(5).nextBytes(300))
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(layout.photos.exists())
         assertFalse(layout.pendingKeyFile.exists())
@@ -129,7 +129,7 @@ class PendingPhotoKeyTest {
         shoot(Random(6).nextBytes(300))
         createVault()
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(layout.photos.exists())
         assertFalse(vault.exists())

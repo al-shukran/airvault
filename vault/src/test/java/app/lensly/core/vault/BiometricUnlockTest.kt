@@ -348,7 +348,7 @@ class BiometricUnlockTest {
         assertTrue(runBlocking { unlock.enable(session) })
         session.close()
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(unlock.isOn())
     }
