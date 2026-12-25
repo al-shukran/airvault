@@ -1,0 +1,1 @@
+The in-app keyboard's key preview and accent strip no longer show which key is held to accessibility services, and a filled restore slot no longer reveals its word's letter count through its width. The keys, preview, strip and slots look the same on screen.

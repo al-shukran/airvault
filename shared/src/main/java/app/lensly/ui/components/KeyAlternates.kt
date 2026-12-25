@@ -30,6 +30,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -46,7 +47,7 @@ import kotlinx.coroutines.launch
 /** A key held this long opens its alternates. It matches the key repeat's start, so a held key acts at one pace. */
 internal const val ALTERNATES_LONG_PRESS_MS = 400L
 
-/** Test tag of the open strip. It carries no text, so the characters stay out of accessibility. */
+/** Test tag of the open strip. Its node is hidden from accessibility and keeps the keyboard's bounds, so neither the characters nor the held key's position reaches accessibility. */
 internal const val KEY_ALTERNATES_TAG = "keyboard-alternates"
 
 /** The side of one alternate's cell, in dp. */
@@ -241,32 +242,39 @@ internal fun Modifier.alternatesOnKey(
 
 /**
  * The strip of alternates while one is open, drawn over the rows above the key. It is a layer of the keyboard, not a popup, so it
- * shares the keyboard's window and its FLAG_SECURE. Its semantics are cleared, so the characters are not announced.
+ * shares the keyboard's window and its FLAG_SECURE. Its node spans the keyboard and is hidden from accessibility, so it keeps the
+ * same bounds whatever key opened it and its characters are not announced.
  */
 @Composable
-internal fun AlternatesStrip(picker: AlternatesPicker) {
+internal fun AlternatesStrip(picker: AlternatesPicker, modifier: Modifier = Modifier) {
     val strip = picker.open ?: return
     val cell = with(LocalDensity.current) { strip.cell.toDp() }
-    Row(
-        modifier = Modifier
-            .offset { IntOffset(strip.left.roundToInt(), strip.top.roundToInt()) }
-            .clearAndSetSemantics { testTag = KEY_ALTERNATES_TAG }
-            .clip(ALTERNATES_SHAPE)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    Box(
+        modifier = modifier.clearAndSetSemantics {
+            testTag = KEY_ALTERNATES_TAG
+            hideFromAccessibility()
+        },
     ) {
-        strip.chars.forEachIndexed { index, char ->
-            val chosen = index == strip.selected
-            Box(
-                modifier = Modifier
-                    .size(cell)
-                    .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = char.toString(),
-                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
-                    color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                )
+        Row(
+            modifier = Modifier
+                .offset { IntOffset(strip.left.roundToInt(), strip.top.roundToInt()) }
+                .clip(ALTERNATES_SHAPE)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            strip.chars.forEachIndexed { index, char ->
+                val chosen = index == strip.selected
+                Box(
+                    modifier = Modifier
+                        .size(cell)
+                        .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = char.toString(),
+                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
+                        color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
         }
     }
@@ -287,6 +295,8 @@ internal fun Modifier.alternatesGesture(
     cell: Float,
     onTap: () -> Unit,
     onChoose: (Char) -> Unit,
+    onPressStart: () -> Unit = {},
+    onPressEnd: () -> Unit = {},
 ): Modifier = pointerInput(enabled, alternates) {
     if (!enabled) return@pointerInput
     // The long-press timer is a child of this scope. It only sets the strip open, so the pointer loop never has to wait on it.
@@ -298,6 +308,7 @@ internal fun Modifier.alternatesGesture(
             down.consume()
             val press = PressInteraction.Press(down.position)
             interactionSource.tryEmit(press)
+            onPressStart()
             val bounds = key.size
             fun inside(point: Offset): Boolean =
                 point.x in 0f..bounds.width.toFloat() && point.y in 0f..bounds.height.toFloat()
@@ -309,6 +320,7 @@ internal fun Modifier.alternatesGesture(
             val timer = this@coroutineScope.launch {
                 delay(ALTERNATES_LONG_PRESS_MS)
                 picker.begin(face, alternates, cell)
+                onPressEnd()
                 opened = true
             }
             try {
@@ -330,6 +342,7 @@ internal fun Modifier.alternatesGesture(
             } finally {
                 timer.cancel()
                 picker.close()
+                onPressEnd()
                 interactionSource.tryEmit(if (lifted) PressInteraction.Release(press) else PressInteraction.Cancel(press))
             }
             if (tapped) onTap()

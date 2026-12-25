@@ -19,12 +19,15 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.focus.onFocusChanged
@@ -34,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -51,11 +55,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -64,20 +70,19 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.LocalMonoFamily
 import app.lensly.ui.theme.labelCase
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private enum class KeyboardPage { Letters, Symbols, MoreSymbols }
 
-private val KEY_GAP = 4.dp
-private val ROW_GAP = 8.dp
+internal val KEY_GAP = 4.dp
+internal val ROW_GAP = 8.dp
 private val KEY_HEIGHT = 54.dp
 private val ROW_HEIGHT = KEY_HEIGHT + ROW_GAP
 private val KEY_CORNER = 10.dp
@@ -109,7 +114,7 @@ private const val MORE_SYMBOLS_TOP = "~`|•√π÷×¶∆"
 private const val MORE_SYMBOLS_MIDDLE = "€£$¥^°={}"
 private const val MORE_SYMBOLS_BOTTOM = "\\©®™℅[]"
 
-/** Test tag of the key preview. It carries no text, so the typed character stays out of accessibility. */
+/** Test tag of the key preview. Its node is hidden from accessibility and keeps the keyboard's bounds, so neither the typed character nor the held key's position reaches accessibility. */
 internal const val KEY_PREVIEW_TAG = "keyboard-preview"
 
 private val PREVIEW_WIDTH = 44.dp
@@ -122,7 +127,7 @@ private val PREVIEW_TEXT_SIZE = 32.sp
  * In-app keyboard for secret entry. Keys are handled here, so the password never reaches the
  * system IME (no suggestions, no IME logging, no clipboard). Every key gives the same haptic tap on
  * press (see [rememberKeyHaptics]) and no sound, so the buzz never differs by key. A pressed
- * character key shows its character, enlarged, above the key (see [KeyPreview]). Shift, backspace,
+ * character key shows its character, enlarged, above the key (see [KeyPreviewOverlay]). Shift, backspace,
  * space, and done show no preview. A pressed key otherwise only darkens its own background.
  *
  * Keys are rounded rectangles that share the full width of the screen. Every row is ten slots wide
@@ -192,95 +197,102 @@ private fun KeyboardBody(
     var page by rememberSaveable { mutableStateOf(KeyboardPage.Letters) }
     val shift = rememberSaveable(saver = ShiftSaver) { Shift() }
     val picker = remember { AlternatesPicker() }
+    val previewBoard = remember { KeyPreviewBoard() }
     val lettersPage = page == KeyboardPage.Letters
 
-    // The keyboard is a box so the open alternates can lie over the rows above a key. Every character key goes through
+    // The keyboard is a box so the open alternates and the key preview can lie over the rows above a key. Every character key goes through
     // ShiftedKey, so a letter's label and its tap read shift when they fire, and a Shift and a letter in one frame still agree.
     Box(
         modifier = modifier
             .fillMaxWidth()
             .keyboardSurface()
             .navigationBarsPadding()
-            .onGloballyPositioned { picker.attach(it) },
+            .onGloballyPositioned {
+                picker.attach(it)
+                previewBoard.attach(it)
+            },
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            KeyRow {
-                for (digit in NUMBER_ROW) ShiftedKey(digit, enabled, shift, picker, onKey)
-            }
-            when (page) {
-                KeyboardPage.Letters -> {
-                    KeyRow {
-                        for (base in LETTERS_TOP) ShiftedKey(base, enabled, shift, picker, onKey)
-                    }
-                    KeyRow {
-                        InsetKeys(LETTERS_MIDDLE, inset = 0.5f) { base, lead, trail ->
-                            ShiftedKey(base, enabled, shift, picker, onKey, lead = lead, trail = trail)
+        CompositionLocalProvider(LocalKeyPreviewBoard provides previewBoard) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                KeyRow {
+                    for (digit in NUMBER_ROW) ShiftedKey(digit, enabled, shift, picker, onKey)
+                }
+                when (page) {
+                    KeyboardPage.Letters -> {
+                        KeyRow {
+                            for (base in LETTERS_TOP) ShiftedKey(base, enabled, shift, picker, onKey)
+                        }
+                        KeyRow {
+                            InsetKeys(LETTERS_MIDDLE, inset = 0.5f) { base, lead, trail ->
+                                ShiftedKey(base, enabled, shift, picker, onKey, lead = lead, trail = trail)
+                            }
+                        }
+                        KeyRow {
+                            ShiftKey(slots = 1.5f, mode = shift.mode, enabled = enabled) { shift.tapShift() }
+                            for (base in LETTERS_BOTTOM) ShiftedKey(base, enabled, shift, picker, onKey)
+                            BackspaceKey(slots = 1.5f, enabled = enabled, onClick = onBackspace)
                         }
                     }
-                    KeyRow {
-                        ShiftKey(slots = 1.5f, mode = shift.mode, enabled = enabled) { shift.tapShift() }
-                        for (base in LETTERS_BOTTOM) ShiftedKey(base, enabled, shift, picker, onKey)
-                        BackspaceKey(slots = 1.5f, enabled = enabled, onClick = onBackspace)
-                    }
-                }
-                KeyboardPage.Symbols -> SymbolRows(
-                    top = SYMBOLS_TOP,
-                    middle = SYMBOLS_MIDDLE,
-                    bottom = SYMBOLS_BOTTOM,
-                    switchLabel = "=\\<",
-                    switchDescription = "More symbols",
-                    enabled = enabled,
-                    shift = shift,
-                    picker = picker,
-                    onKey = onKey,
-                    onBackspace = onBackspace,
-                    onSwitch = { page = KeyboardPage.MoreSymbols },
-                )
-                KeyboardPage.MoreSymbols -> SymbolRows(
-                    top = MORE_SYMBOLS_TOP,
-                    middle = MORE_SYMBOLS_MIDDLE,
-                    bottom = MORE_SYMBOLS_BOTTOM,
-                    switchLabel = "?123",
-                    switchDescription = "Symbols",
-                    enabled = enabled,
-                    shift = shift,
-                    picker = picker,
-                    onKey = onKey,
-                    onBackspace = onBackspace,
-                    onSwitch = { page = KeyboardPage.Symbols },
-                )
-            }
-
-            KeyRow {
-                DismissKey(enabled = enabled)
-                SwitchKey(
-                    label = if (lettersPage) "123" else "ABC",
-                    description = if (lettersPage) "Symbols" else "Letters",
-                    slots = 1.5f,
-                    enabled = enabled,
-                ) {
-                    if (lettersPage) shift.reset()
-                    page = if (lettersPage) KeyboardPage.Symbols else KeyboardPage.Letters
-                }
-                ShiftedKey(',', enabled, shift, picker, onKey)
-                Key(
-                    description = "Space",
-                    background = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    enabled = enabled,
-                    onClick = { onKey(shift.type(' ')) },
-                    slots = 4f,
-                ) {
-                    Text(
-                        text = labelCase("Space"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    KeyboardPage.Symbols -> SymbolRows(
+                        top = SYMBOLS_TOP,
+                        middle = SYMBOLS_MIDDLE,
+                        bottom = SYMBOLS_BOTTOM,
+                        switchLabel = "=\\<",
+                        switchDescription = "More symbols",
+                        enabled = enabled,
+                        shift = shift,
+                        picker = picker,
+                        onKey = onKey,
+                        onBackspace = onBackspace,
+                        onSwitch = { page = KeyboardPage.MoreSymbols },
+                    )
+                    KeyboardPage.MoreSymbols -> SymbolRows(
+                        top = MORE_SYMBOLS_TOP,
+                        middle = MORE_SYMBOLS_MIDDLE,
+                        bottom = MORE_SYMBOLS_BOTTOM,
+                        switchLabel = "?123",
+                        switchDescription = "Symbols",
+                        enabled = enabled,
+                        shift = shift,
+                        picker = picker,
+                        onKey = onKey,
+                        onBackspace = onBackspace,
+                        onSwitch = { page = KeyboardPage.Symbols },
                     )
                 }
-                ShiftedKey('.', enabled, shift, picker, onKey)
-                DoneKey(slots = 1.5f, enabled = enabled, held = doneHeld, onClick = onDone)
+
+                KeyRow {
+                    DismissKey(enabled = enabled)
+                    SwitchKey(
+                        label = if (lettersPage) "123" else "ABC",
+                        description = if (lettersPage) "Symbols" else "Letters",
+                        slots = 1.5f,
+                        enabled = enabled,
+                    ) {
+                        if (lettersPage) shift.reset()
+                        page = if (lettersPage) KeyboardPage.Symbols else KeyboardPage.Letters
+                    }
+                    ShiftedKey(',', enabled, shift, picker, onKey)
+                    Key(
+                        description = "Space",
+                        background = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        enabled = enabled,
+                        onClick = { onKey(shift.type(' ')) },
+                        slots = 4f,
+                    ) {
+                        Text(
+                            text = labelCase("Space"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    ShiftedKey('.', enabled, shift, picker, onKey)
+                    DoneKey(slots = 1.5f, enabled = enabled, held = doneHeld, onClick = onDone)
+                }
             }
         }
-        AlternatesStrip(picker)
+        AlternatesStrip(picker, Modifier.matchParentSize())
+        previewBoard.preview?.let { KeyPreviewOverlay(it, Modifier.matchParentSize()) }
     }
 }
 
@@ -404,27 +416,34 @@ fun SecureHexKeyboard(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    Column(
+    val previewBoard = remember { KeyPreviewBoard() }
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .keyboardSurface()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .onGloballyPositioned { previewBoard.attach(it) },
     ) {
-        KeyRow {
-            for (c in HEX_DIGIT_ROW) CharKey(c, enabled, onTap = { onKey(c) })
-        }
-        // Seven keys sit centred under the ten above them, with a space of 1.5 keys on each side.
-        KeyRow {
-            InsetKeys(HEX_LETTER_ROW, inset = 1.5f) { c, lead, trail ->
-                CharKey(c, enabled, onTap = { onKey(c) }, lead = lead, trail = trail)
+        CompositionLocalProvider(LocalKeyPreviewBoard provides previewBoard) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                KeyRow {
+                    for (c in HEX_DIGIT_ROW) CharKey(c, enabled, onTap = { onKey(c) })
+                }
+                // Seven keys sit centred under the ten above them, with a space of 1.5 keys on each side.
+                KeyRow {
+                    InsetKeys(HEX_LETTER_ROW, inset = 1.5f) { c, lead, trail ->
+                        CharKey(c, enabled, onTap = { onKey(c) }, lead = lead, trail = trail)
+                    }
+                }
+                // Dismiss and done each take one key's space beside them, so the row is ten keys wide, as the rows above are.
+                KeyRow {
+                    DismissKey(slots = 2f, trail = 1f, enabled = enabled)
+                    BackspaceKey(slots = 3f, enabled = enabled, onClick = onBackspace)
+                    DoneKey(slots = 3f, trail = 1f, enabled = enabled, onClick = onDone)
+                }
             }
         }
-        // Dismiss and done each take one key's space beside them, so the row is ten keys wide, as the rows above are.
-        KeyRow {
-            DismissKey(slots = 2f, trail = 1f, enabled = enabled)
-            BackspaceKey(slots = 3f, enabled = enabled, onClick = onBackspace)
-            DoneKey(slots = 3f, trail = 1f, enabled = enabled, onClick = onDone)
-        }
+        previewBoard.preview?.let { KeyPreviewOverlay(it, Modifier.matchParentSize()) }
     }
 }
 
@@ -495,7 +514,33 @@ private fun RowScope.Key(
     val pressed by interactionSource.collectIsPressedAsState()
     val haptics = rememberKeyHaptics()
     val place = remember { KeyPlace() }
-    val cell = with(LocalDensity.current) { ALTERNATE_CELL.toPx() }
+    val density = LocalDensity.current
+    val cell = with(density) { ALTERNATE_CELL.toPx() }
+    // The preview is a layer of the keyboard, like the alternates strip, and its node is hidden with the keyboard's fixed bounds.
+    val previewBoard = LocalKeyPreviewBoard.current
+    val previewToken = remember { Any() }
+    val previewText = preview
+    val latestPreview = rememberUpdatedState(preview)
+    val widthPx = with(density) { PREVIEW_WIDTH.roundToPx() }
+    val liftPx = with(density) { (PREVIEW_HEIGHT + PREVIEW_GAP).roundToPx() }
+    // The press and release update the preview at once, so it appears on the next frame without waiting for a second recomposition.
+    val showPreview: () -> Unit = remember(previewBoard, previewToken, place, widthPx, liftPx) {
+        {
+            val text = latestPreview.value
+            if (previewBoard != null && text != null) {
+                place.face?.let { previewBoard.show(previewToken, it, text, widthPx, liftPx) }
+            }
+        }
+    }
+    val hidePreview: () -> Unit = remember(previewBoard, previewToken) {
+        { previewBoard?.hide(previewToken) }
+    }
+    if (previewBoard != null && previewText != null && pressed) {
+        DisposableEffect(previewBoard, previewText) {
+            place.face?.let { previewBoard.show(previewToken, it, previewText, widthPx, liftPx) }
+            onDispose { previewBoard.hide(previewToken) }
+        }
+    }
     val fill = if (pressed && enabled) lerp(background, Color.Black, PRESSED_DARKEN) else background
     // The ring sits on the key face, so it takes the colour that reads on that fill: onPrimary on a primary fill, the surface on an onSurface fill.
     val palette = MaterialTheme.colorScheme
@@ -527,12 +572,14 @@ private fun RowScope.Key(
                 cell = cell,
                 onTap = tap,
                 onChoose = onChoose,
+                onPressStart = showPreview,
+                onPressEnd = hidePreview,
             )
             .then(focused)
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .alternatesOnKey(enabled, place, picker, alternates, cell, keyHold, keyScope, onTap = onClick, onChoose = onChoose)
         else -> Modifier
-            .tapOnPress(interactionSource, enabled, tap)
+            .tapOnPress(interactionSource, enabled, tap, onPressStart = showPreview, onPressEnd = hidePreview)
             .then(focused)
             .focusable(enabled = enabled, interactionSource = interactionSource)
             .activateOnKey(enabled, keyHold, repeats = false, onClick)
@@ -572,7 +619,6 @@ private fun RowScope.Key(
             contentAlignment = Alignment.Center,
         ) {
             content()
-            if (preview != null && pressed) KeyPreview(preview)
         }
         if (trail > 0f) Spacer(Modifier.weight(trail))
     }
@@ -598,14 +644,22 @@ private fun Modifier.activateOnKey(enabled: Boolean, hold: KeyboardHold, repeats
 }
 
 /** The press and tap of a plain key. The press shows on [interactionSource] while the pointer is down, and a tap calls [onClick]. */
-private fun Modifier.tapOnPress(interactionSource: MutableInteractionSource, enabled: Boolean, onClick: () -> Unit): Modifier =
+private fun Modifier.tapOnPress(
+    interactionSource: MutableInteractionSource,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    onPressStart: () -> Unit = {},
+    onPressEnd: () -> Unit = {},
+): Modifier =
     pointerInput(enabled, onClick) {
         if (!enabled) return@pointerInput
         detectTapGestures(
             onPress = { offset ->
                 val press = PressInteraction.Press(offset)
                 interactionSource.emit(press)
+                onPressStart()
                 val released = tryAwaitRelease()
+                onPressEnd()
                 interactionSource.emit(if (released) PressInteraction.Release(press) else PressInteraction.Cancel(press))
             },
             onTap = { onClick() },
@@ -676,28 +730,62 @@ private fun RowScope.CharKey(
     }
 }
 
+/** The pressed key's preview: its character and its top-left corner in the keyboard's coordinates. */
+private data class PressedPreview(val token: Any, val text: String, val left: Int, val top: Int)
+
 /**
- * The enlarged character above a pressed key. It is a popup window, so it is drawn over the key row and not clipped by the key. Its
- * secure policy is the default, which inherits FLAG_SECURE from the keyboard's window, so a screenshot or a screen share never
- * captures it on a phone. Its only semantics is a test tag, since the key already announces itself.
+ * Where a pressed key's preview sits in the keyboard, set once the key is placed. The keyboard draws the preview in its own window,
+ * so no popup window is added for accessibility services to read, and the preview overlay keeps the keyboard's fixed bounds.
+ */
+private class KeyPreviewBoard {
+    var preview: PressedPreview? by mutableStateOf(null)
+        private set
+    private var keyboard: LayoutCoordinates? = null
+
+    fun attach(coordinates: LayoutCoordinates) {
+        keyboard = coordinates
+    }
+
+    fun show(token: Any, face: LayoutCoordinates, text: String, widthPx: Int, liftPx: Int) {
+        val board = keyboard ?: return
+        val origin = board.localPositionOf(face, Offset.Zero)
+        preview = PressedPreview(
+            token = token,
+            text = text,
+            left = (origin.x + face.size.width / 2f - widthPx / 2f).roundToInt(),
+            top = (origin.y - liftPx).roundToInt(),
+        )
+    }
+
+    fun hide(token: Any) {
+        if (preview?.token === token) preview = null
+    }
+}
+
+/** The preview board of the keyboard being composed, or null outside an in-app keyboard. */
+private val LocalKeyPreviewBoard = staticCompositionLocalOf<KeyPreviewBoard?> { null }
+
+/**
+ * The enlarged character above a pressed key, drawn in a layer over the keyboard and not clipped by the key. Its overlay spans the
+ * keyboard and is hidden from accessibility, so its bounds are the same whatever key is held and its character is not announced.
  */
 @Composable
-private fun KeyPreview(text: String) {
-    val lift = with(LocalDensity.current) { (PREVIEW_HEIGHT + PREVIEW_GAP).roundToPx() }
-    Popup(
-        alignment = Alignment.TopCenter,
-        offset = IntOffset(0, -lift),
-        properties = PopupProperties(focusable = false),
+private fun KeyPreviewOverlay(preview: PressedPreview, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier.clearAndSetSemantics {
+            testTag = KEY_PREVIEW_TAG
+            hideFromAccessibility()
+        },
     ) {
         Box(
             modifier = Modifier
+                .offset { IntOffset(preview.left, preview.top) }
                 .size(width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT)
-                .clearAndSetSemantics { testTag = KEY_PREVIEW_TAG }
                 .background(MaterialTheme.colorScheme.onSurface, PREVIEW_SHAPE),
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = text,
+                text = preview.text,
                 style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = PREVIEW_TEXT_SIZE),
                 color = MaterialTheme.colorScheme.background,
             )
