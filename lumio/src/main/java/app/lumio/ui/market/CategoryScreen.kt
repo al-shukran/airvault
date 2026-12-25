@@ -102,6 +102,7 @@ fun CategoryScreen(
     nowMs: Long = WallClock.nowMs(),
     zone: ZoneId = ZoneId.systemDefault(),
     addressReaders: List<String> = emptyList(),
+    onAddressDisclosureShown: () -> Unit = {},
 ) {
     var chip by rememberSaveable { mutableStateOf(initialChip) }
     val listed = inPageOrder(category, appsUnder(apps, category, chip))
@@ -109,6 +110,14 @@ fun CategoryScreen(
     ChipRow(selected = chip, onSelect = { chip = it })
     Gap(CHIPS_BOTTOM)
     if (listed.isEmpty() && chip != MarketChip.ALL) {
+        if (addressReaders.isNotEmpty()) {
+            Gap(LIST_TOP)
+            AddressDisclosure(
+                addressReaders,
+                Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                onShown = onAddressDisclosureShown,
+            )
+        }
         NoApp(category = category, chain = chip.label, onShowAll = { chip = MarketChip.ALL })
         return
     }
@@ -139,6 +148,7 @@ fun CategoryScreen(
                 positions,
                 Modifier.padding(horizontal = ClearAirSpacing.gutter, vertical = ClearAirSpacing.xxs),
                 addressReaders = addressReaders,
+                onDisclosureShown = onAddressDisclosureShown,
             )
         }
         ordered.forEachIndexed { index, app ->

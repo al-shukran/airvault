@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -145,6 +146,7 @@ fun ExploreMarketScreen(
     initialText: String = "",
     nowMs: Long = WallClock.nowMs(),
     addressReaders: List<String> = emptyList(),
+    onAddressDisclosureShown: () -> Unit = {},
 ) {
     var typed by rememberSaveable { mutableStateOf(initialText) }
     val input = remember(typed, apps) { FieldInput.parse(typed, apps) }
@@ -159,6 +161,14 @@ fun ExploreMarketScreen(
         Gap(FIELD_TOP)
         MarketField(text = typed, onTextChange = { typed = it }, onEnter = { input.address?.let(onOpen) })
         if (input != FieldInput.Empty) {
+            if (addressReaders.isNotEmpty()) {
+                Gap(APP_NOTE_TOP)
+                AddressDisclosure(
+                    addressReaders,
+                    Modifier.padding(horizontal = ClearAirSpacing.gutter),
+                    onShown = onAddressDisclosureShown,
+                )
+            }
             FieldResults(input = input, onOpen = onOpen, onClear = { typed = "" })
             return@RowStack
         }
@@ -201,6 +211,7 @@ fun ExploreMarketScreen(
         val unread = apps.filter { chip.holds(it.chainFamily) && it.category in WITH_POSITIONS && it.name !in readerApps }.distinctBy { it.name }.size
         val note = if (positionsRead) PositionFigures.note(positions, unread, addressReaders) else ""
         if (note.isNotEmpty()) {
+            if (addressReaders.isNotEmpty()) SideEffect { onAddressDisclosureShown() }
             Gap(APP_NOTE_TOP)
             Text(
                 text = note,

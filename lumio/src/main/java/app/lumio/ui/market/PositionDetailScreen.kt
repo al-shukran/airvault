@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.FirstBaseline
@@ -58,10 +59,14 @@ fun PositionDetailScreen(
     onRetry: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
     addressReaders: List<String> = emptyList(),
+    onAddressDisclosureShown: () -> Unit = {},
 ) {
     AppHead(app, detail = app.domain)
     val disclosure = PositionFigures.addressDisclosure(addressReaders)
-    if (disclosure.isNotEmpty()) Note(disclosure)
+    if (disclosure.isNotEmpty()) {
+        SideEffect { onAddressDisclosureShown() }
+        Note(disclosure)
+    }
     when (state) {
         is PositionState.Has -> {
             val fiat = LocalFiat.current

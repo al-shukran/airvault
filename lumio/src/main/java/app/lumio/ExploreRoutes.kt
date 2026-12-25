@@ -169,6 +169,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
             onOpen = openSite,
             addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }
@@ -216,8 +217,13 @@ private val ADDRESS_READERS = listOf("Hyperliquid", "Lighter")
 /** Ethereum mainnet's chain ID: the network Hyperliquid and Lighter read, and whose switch stops their sends. */
 private const val ETHEREUM_CHAIN_ID = 1L
 
-/** One page's position read: the [positions] shown, and the readers whose servers receive every Ethereum account address for the read ([addressReaders]). */
-private class PositionPage(val positions: Positions, val addressReaders: List<String>)
+/** One page's position read: the [positions] shown, the readers whose servers receive every Ethereum account address for the read
+ * ([addressReaders]), and [onAddressDisclosureShown], which the screen calls once the disclosure line is in the composition. */
+private class PositionPage(
+    val positions: Positions,
+    val addressReaders: List<String>,
+    val onAddressDisclosureShown: () -> Unit,
+)
 
 /**
  * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes, and the readers whose
@@ -251,6 +257,7 @@ private fun rememberPositionPage(
     val built = readers.map { it.app }.toSet()
     val ethereumAccounts = accounts?.get(ChainFamily.EVM).orEmpty()
     val ethereumOn = settings?.enabled?.contains(ETHEREUM_CHAIN_ID) == true
+    val disclosureShown = remember(session) { mutableStateOf(false) }
     // Every condition that decides whether addresses go out also decides the note that names the receivers, read once here for both.
     val addressReaders = if (
         session != null && online && sideRead && selection.mode == NetworkMode.MAINNET && ethereumOn && ethereumAccounts.isNotEmpty()
@@ -260,9 +267,11 @@ private fun rememberPositionPage(
         emptyList()
     }
     val inputsLoaded = session != null && listed != null && sideRead && settings != null
-    // A new attempt reads again, as Retry asks. The disclosure frame comes first when addresses will be sent.
-    LaunchedEffect(board, online, attempt, inputsLoaded, addressReaders) {
-        if (inputsLoaded && board != null && accounts != null) {
+    val mayRead = inputsLoaded && (addressReaders.isEmpty() || disclosureShown.value)
+    // A new attempt reads again, as Retry asks. When addresses will be sent, the read waits for the screen state that composes the disclosure,
+    // then one frame, so the note naming the receivers is on screen before any address leaves the phone.
+    LaunchedEffect(board, online, attempt, mayRead, addressReaders) {
+        if (mayRead && board != null && accounts != null) {
             if (addressReaders.isNotEmpty()) withFrameNanos { }
             screenRead(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
         }
@@ -272,7 +281,7 @@ private fun rememberPositionPage(
     // With no board yet, a reader's app is being read while the paired wallets are still being read (#4258). Otherwise nothing is read, and each app says so.
     val reading = listed == null && session != null && selection.mode == NetworkMode.MAINNET
     val positions = if (board == null) Positions(readers.associate { it.app to if (reading) PositionState.Loading else PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
-    return PositionPage(positions, addressReaders)
+    return PositionPage(positions, addressReaders, onAddressDisclosureShown = { disclosureShown.value = true })
 }
 
 /** The page's position read while a session is open; without one nothing is read and the page stays where it is. */
@@ -285,7 +294,7 @@ private fun rememberPage(
     readers: List<PositionReader>,
     attempt: Int,
 ): PositionPage =
-    if (gate.openSession() == null) PositionPage(Positions(), emptyList()) else rememberPositionPage(navController, gate, selection, listVersion, readers, attempt)
+    if (gate.openSession() == null) PositionPage(Positions(), emptyList(), {}) else rememberPositionPage(navController, gate, selection, listVersion, readers, attempt)
 
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
@@ -359,7 +368,7 @@ internal fun CategoryRoute(
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
     val page =
-        if (category in WITH_POSITIONS) rememberPage(navController, gate, selection, listVersion, readers, attempt) else PositionPage(Positions(), emptyList())
+        if (category in WITH_POSITIONS) rememberPage(navController, gate, selection, listVersion, readers, attempt) else PositionPage(Positions(), emptyList(), {})
     val positions = page.positions
     val hidden = !rememberDisplay(app).showAssets
     val apps = MarketApps.listed(BuildConfig.DEBUG)
@@ -400,6 +409,7 @@ internal fun CategoryRoute(
             onOptions = { optionsFor = it.name },
             onDetails = details,
             addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }
@@ -448,6 +458,7 @@ internal fun PositionRoute(
             nowMs = WallClock.nowMs(),
             onRetry = { attempt++ },
             addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }

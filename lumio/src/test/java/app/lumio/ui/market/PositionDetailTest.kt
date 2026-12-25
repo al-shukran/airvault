@@ -479,6 +479,7 @@ class PositionDetailTest {
     @Test
     fun positionDetailsDisclosesTheAddressSendWhileItsReadStarts() {
         val disclosure = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        val called = java.util.concurrent.CopyOnWriteArrayList<String>()
         val release = CountDownLatch(1)
         val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
         app.positionReadersOf = {
@@ -488,6 +489,7 @@ class PositionDetailTest {
                     override val family = ChainFamily.EVM
 
                     override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        called += accounts.map { it.address }
                         check(release.await(10, TimeUnit.SECONDS))
                         sent += accounts.map { it.address }
                         return PositionRead.Read(emptyList(), 1L)
@@ -497,6 +499,7 @@ class PositionDetailTest {
         }
         openVault(side = null, display = null)
         goOnline()
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             ClearAirTheme {
                 val controller = rememberNavController().also { nav = it }
@@ -505,18 +508,24 @@ class PositionDetailTest {
                 }
             }
         }
-        compose.waitUntil(timeoutMillis = 10_000) {
-            compose.onAllNodesWithText(disclosure, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        var frames = 0
+        while (compose.onAllNodesWithText(disclosure, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the disclosure did not appear", frames++ < 200)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
         }
         says("Reading positions…")
+        assertEquals("no reader may be called before the disclosure is shown", emptyList<String>(), called)
         assertEquals(emptyList<String>(), sent)
+        compose.mainClock.autoAdvance = true
         release.countDown()
         compose.waitUntil(timeoutMillis = 10_000) { sent.size == 2 }
         says(disclosure)
     }
 
     @Test
-    fun retryOnACategoryReadsAgain() {        var reads = 0
+    fun retryOnACategoryReadsAgain() {
+        var reads = 0
         showRoutes(waitFor = "Positions could not be read.") { accounts ->
             if (reads++ == 0) PositionRead.Failed else PositionRead.Read(listOf(supplied(accounts)), System.currentTimeMillis())
         }
