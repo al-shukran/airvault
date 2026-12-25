@@ -453,8 +453,8 @@ class KeystoreFailureTest {
     }
 
     @Test
-    fun anyOtherKeystoreErrorIsPlainVaultDamage() {
+    fun anyOtherKeystoreErrorIsTransientKeystoreUnavailable() {
         val mapped = keystoreFailure("message", GeneralSecurityException("boom"))
-        assertEquals(VaultException::class, mapped::class)
+        assertEquals(VaultKeystoreUnavailableException::class, mapped::class)
     }
 }

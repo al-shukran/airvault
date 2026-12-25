@@ -11,11 +11,13 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeystoreUnavailableException
 import app.lensly.core.vault.VaultKeys
 import app.lensly.core.vault.VaultLayout
 import java.io.File
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
@@ -35,6 +37,7 @@ class UnlockOutcomeTest {
     private val keys = MemoryKeystore()
     private var hardwareFails = false
     private var deviceLocked = false
+    private var headerFaults = 0
     private var lockTheHolderOnTheNextKey = false
     private lateinit var vault: Vault
     private lateinit var gate: VaultGate
@@ -43,7 +46,9 @@ class UnlockOutcomeTest {
     fun setUp() {
         val failing = object : VaultKeys by keys {
             override fun headerMac(message: ByteArray): ByteArray =
-                if (deviceLocked) throw VaultDeviceLockedException() else keys.headerMac(message)
+                if (deviceLocked) throw VaultDeviceLockedException()
+                else if (headerFaults > 0) { headerFaults--; throw java.security.KeyStoreException("the Keystore restarted") }
+                else keys.headerMac(message)
 
             override fun hardwareKey(): SecretKey {
                 if (hardwareFails) throw VaultException("The Keystore refused the hardware key.")
@@ -70,6 +75,19 @@ class UnlockOutcomeTest {
         deviceLocked = true
 
         assertEquals(GateOutcome.DeviceLocked, runBlocking { unlockWith(gate, APP.toCharArray()) })
+    }
+
+    /** #610: a transient Keystore fault keeps the vault and surfaces a distinct "try again" state, never an erase or a wrong password. */
+    @Test
+    fun aTransientKeystoreFaultKeepsTheVaultAndSurfacesTryAgain() {
+        headerFaults = 2
+
+        assertEquals(GateOutcome.KeystoreUnavailable, runBlocking { unlockWith(gate, APP.toCharArray()) })
+        assertTrue(vault.exists(), "a transient fault is no verdict on the header")
+        assertEquals(0, vault.failureCountForTesting())
+        // The same password opens the vault once the Keystore answers again.
+        assertEquals(GateOutcome.Opened, runBlocking { unlockWith(gate, APP.toCharArray()) })
+        gate.lock()
     }
 
     @Test

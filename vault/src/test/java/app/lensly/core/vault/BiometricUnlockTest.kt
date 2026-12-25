@@ -846,6 +846,7 @@ class BiometricUnlockTest {
                 }
                 BiometricOutcome.Declined -> fail("[${point.name}] the prompt passes, so the outcome is not Declined")
                 BiometricOutcome.DeviceLocked -> fail("[${point.name}] no key is refused")
+                BiometricOutcome.KeystoreUnavailable -> fail("[${point.name}] the Keystore does not throw")
             }
             assertTrue(run.biometric.opened.none { it.contentEquals(run.oldSealed) }, "[${point.name}] the key sealed before the promotion is never opened")
             assertEquals(failures, run.vault.failureCountForTesting(), "[${point.name}] no wrong try is counted")

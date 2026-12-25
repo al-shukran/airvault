@@ -15,8 +15,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * Keystore errors on the Failure Delay state. On the load path, an error makes the copy unverified, so the state locks at the
- * strictest cap and no exception escapes. On the success save, a correct password still unlocks.
+ * Keystore errors on the Failure Delay state. On the load path, a transient Keystore exception is no verdict on the copies: after one
+ * retry it is thrown as [VaultKeystoreUnavailableException], and the copies are neither locked nor rewritten. On the success save, a
+ * correct password still unlocks.
  */
 class FailureStoreKeystoreErrorTest {
     @get:Rule
@@ -53,36 +54,37 @@ class FailureStoreKeystoreErrorTest {
     }
 
     @Test
-    fun aKeyReadFailureOnLoadLocksAtTheStrictestCapWithoutAnException() {
+    fun aKeyReadFailureOnLoadSurfacesUnavailableWithoutLockingOrSaving() {
         val dir = File(tmp.root, "vault")
         val store = FailureStore(dir, flaky)
         store.initialize(clock)
         store.recordFailure(store.load(clock), clock)
-        // Past the learning period, so the one-hour cap is the strictest one in force.
+        val primaryBefore = dir.primary().readBytes()
+        val backupBefore = dir.backup().readBytes()
+        // Past the learning period, so the strictest cap would be in force if a lock were made.
         clock.advance(FailureDelay.LEARNING_PERIOD_MS)
 
         flaky.failReads = true
-        val locked = FailureStore(dir, flaky).load(clock)
-        assertEquals(FailureStore.TAMPER_FAILURES, locked.failures)
-        assertEquals(FailureDelay.MAX_CAP_MS, locked.capMs)
-        val delay = FailureDelay(FakeClock.START_WALL, FailureDelay.configuredCapFor(locked))
-        clock.advance(FailureDelay.MAX_CAP_MS - 1)
-        assertTrue(delay.isBlocked(locked, clock))
-        clock.advance(1)
-        assertFalse(delay.isBlocked(locked, clock))
+        assertFailsWith<VaultKeystoreUnavailableException> { FailureStore(dir, flaky).load(clock) }
+        assertTrue(primaryBefore.contentEquals(dir.primary().readBytes()), "the primary copy was rewritten")
+        assertTrue(backupBefore.contentEquals(dir.backup().readBytes()), "the backup copy was rewritten")
+
+        // Once the Keystore answers, the state still holds the count it had, with no lock.
+        flaky.failReads = false
+        val kept = FailureStore(dir, flaky).load(clock)
+        assertEquals(1, kept.failures)
+        assertEquals(null, kept.capMs)
     }
 
     @Test
-    fun aLoadThatCannotReadOrMakeAKeyStillLocksAtTheStrictestCap() {
+    fun aLoadThatCannotReadOrMakeAKeySurfacesUnavailable() {
         val dir = File(tmp.root, "vault")
         FailureStore(dir, flaky).initialize(clock)
         flaky.failReads = true
         flaky.refuseNewKeys = true
 
-        // Nothing can be verified or saved, so the lockout applies to this load at the strictest cap.
-        val locked = FailureStore(dir, flaky).load(clock)
-        assertEquals(FailureStore.TAMPER_FAILURES, locked.failures)
-        assertEquals(FailureDelay.MAX_CAP_MS, locked.capMs)
+        // Nothing can be verified or saved, and a failed read is no verdict on the copies: the load throws unavailable.
+        assertFailsWith<VaultKeystoreUnavailableException> { FailureStore(dir, flaky).load(clock) }
     }
 
     @Test
@@ -130,43 +132,39 @@ class FailureStoreKeystoreErrorTest {
     }
 
     @Test
-    fun aKeyThatCannotBeReadAfterItsLockIsSavedDoesNotLockForever() {
+    fun aReadFaultDoesNotSaveALockThatOutlivesIt() {
         val dir = File(tmp.root, "vault")
         FailureStore(dir, flaky).initialize(clock)
-        // Past the learning period, so the strictest cap is the one that applies.
+        // Past the learning period, so the strictest cap would be the one that applies.
         clock.advance(FailureDelay.LEARNING_PERIOD_MS)
-        // The Keystore can make keys but cannot read them. The copies cannot be verified, so the lock is saved, and it stays saved.
+        // The Keystore can make keys but cannot read them: the check throws unavailable and saves no lock.
         flaky.failReads = true
-        assertTrue(FailureStore(dir, flaky).checkDelay(clock, FakeClock.START_WALL).blocked)
-        // Checks inside the hour are still blocked, and none of them starts another hour.
-        clock.advance(FailureDelay.MAX_CAP_MS - 1)
-        assertTrue(FailureStore(dir, flaky).checkDelay(clock, FakeClock.START_WALL).blocked)
-        clock.advance(1)
-        // The hour has run out. The owner is not held for good, even though the Keystore still cannot read the key.
+        assertFailsWith<VaultKeystoreUnavailableException> { FailureStore(dir, flaky).checkDelay(clock, FakeClock.START_WALL) }
+
+        flaky.failReads = false
         assertFalse(FailureStore(dir, flaky).checkDelay(clock, FakeClock.START_WALL).blocked)
+        assertEquals(0, FailureStore(dir, flaky).load(clock).failures)
     }
 
     @Test
-    fun anIOExceptionFromTheKeystoreNeverEscapesTheDelayCheck() {
+    fun anIOExceptionFromTheKeystoreSurfacesUnavailableAndTheResetStaysInMemory() {
         val dir = File(tmp.root, "vault")
         val io = IoFailingKeystore(keys)
         val store = FailureStore(dir, io)
         store.initialize(clock)
-        store.recordFailure(store.load(clock), clock)
+        val healthy = store.recordFailure(store.load(clock), clock)
 
         clock.advance(FailureDelay.LEARNING_PERIOD_MS)
         io.failing = true
-        // Every call returns: the check blocks the attempt, and a lock that cannot be saved is held in memory. A try whose count cannot
-        // be saved throws, and the vault refuses that try. A reset that cannot be saved is kept in memory. Nothing else is thrown.
-        val check = FailureStore(dir, io).checkDelay(clock, FakeClock.START_WALL)
-        assertTrue(check.blocked)
-        assertTrue(FailureStore(dir, io).checkDelay(clock, FakeClock.START_WALL).blocked)
+        // A transient Keystore failure while a copy is read is no verdict: the check throws unavailable instead of locking the vault.
+        // A try whose count cannot be saved still throws, and a reset that cannot be saved is kept in memory and never throws.
+        assertFailsWith<VaultKeystoreUnavailableException> { FailureStore(dir, io).checkDelay(clock, FakeClock.START_WALL) }
+        assertFailsWith<VaultException> { FailureStore(dir, io).recordFailure(healthy, clock) }
+        assertEquals(0, FailureStore(dir, io).recordSuccess(healthy, clock).failures)
 
-        clock.advance(FailureDelay.MAX_CAP_MS)
+        io.failing = false
         val passed = FailureStore(dir, io).checkDelay(clock, FakeClock.START_WALL)
         assertFalse(passed.blocked)
-        assertFailsWith<VaultException> { FailureStore(dir, io).recordFailure(passed.state, clock) }
-        assertEquals(0, FailureStore(dir, io).recordSuccess(passed.state, clock).failures)
     }
 
     @Test
@@ -201,15 +199,23 @@ class FailureStoreKeystoreErrorTest {
     }
 
     @Test
-    fun aKeyReadFailureOnTheLoadPathErasesTheVaultWithoutAnError() {
+    fun aKeyReadFailureOnTheLoadPathKeepsTheVaultAndSurfacesUnavailable() {
         val layout = VaultLayout(File(tmp.root, "vault"))
         val vault = Vault(layout, flaky, clock, KDF, readBootCount = { 7 })
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         clock.advance(FailureDelay.LEARNING_PERIOD_MS)
 
-        // The state cannot be verified, so no copy counts and the attempt erases the vault. No error escapes.
+        // A transient Keystore read fault is no verdict on the state: the right password is not judged, nothing is counted, and the vault stays.
         flaky.failReads = true
-        assertEquals(UnlockResult.Erased, runBlocking { vault.unlock(APP.toCharArray()) })
+        assertFailsWith<VaultKeystoreUnavailableException> { runBlocking { vault.unlock(APP.toCharArray()) } }
+        assertTrue(layout.exists())
+
+        // Once the Keystore answers again, nothing was counted and the right password opens it.
+        flaky.failReads = false
+        assertEquals(0, vault.failureCountForTesting())
+        val result = runBlocking { vault.unlock(APP.toCharArray()) }
+        assertTrue(result is UnlockResult.Unlocked, "Expected Unlocked but was $result")
+        (result as UnlockResult.Unlocked).session.close()
     }
 
     /** A keystore whose Delay State key calls throw an IOException, as a Keystore service that has died can. */

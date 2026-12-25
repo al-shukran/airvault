@@ -42,6 +42,7 @@ import app.lensly.core.vault.VAULT_DAMAGED
 import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeystoreUnavailableException
 import app.lensly.core.vault.VaultKeystore
 import app.lensly.ui.flow.PasswordCheck
 import app.lensly.ui.flow.PasswordCheckWork
@@ -78,6 +79,9 @@ object GateRoutes {
     /** The Keystore refuses the vault's keys until the phone is unlocked with its PIN, pattern or password. */
     const val DEVICE_LOCKED = "device-locked"
 
+    /** The Keystore threw a temporary fault, so nothing was checked or erased; the owner can try again. */
+    const val KEYSTORE_UNAVAILABLE = "keystore-unavailable"
+
     /** Shown once the vault is open, before home, when a lock cut a Duress setup short (#3820). */
     const val DURESS_UNFINISHED = "duress-unfinished"
 
@@ -92,6 +96,7 @@ object GateRoutes {
 }
 
 internal const val DEVICE_LOCKED_DETAIL = "Lock the phone, unlock it with its PIN, pattern or password, then try again."
+internal const val KEYSTORE_UNAVAILABLE_DETAIL = "The phone's key service did not answer. Try again."
 
 private const val NO_SCREEN_LOCK_DETAIL =
     "Set a screen lock first. The vault is tied to it, so the vault cannot be created without one."
@@ -220,6 +225,9 @@ fun NavGraphBuilder.hiddenArea(
         notice(GateRoutes.DEVICE_LOCKED, navController, gate) {
             gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
         }
+        notice(GateRoutes.KEYSTORE_UNAVAILABLE, navController, gate) {
+            gateLook.Unavailable(detail = KEYSTORE_UNAVAILABLE_DETAIL, onClose = { leaveHidden(navController, gate) })
+        }
         notice(GateRoutes.DAMAGED, navController, gate) {
             gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
         }
@@ -300,7 +308,7 @@ fun NavHostController.openHidden(route: String) {
  * stays counted. [Cancelled] counts nothing: a creation whose device check was not passed, or a vault locked while the unlock ran. After
  * either one nothing is opened, and the owner can try again.
  */
-enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, Declined, DeviceLocked }
+enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, Declined, DeviceLocked, KeystoreUnavailable }
 
 /**
  * Leaves the App Password step after a [createVault] that opened nothing. A vault that was created stays, so the step is never shown again
@@ -317,6 +325,7 @@ fun NavHostController.leaveCreate(gate: VaultGate, outcome: GateOutcome): Boolea
                 ?.let { ViewModelProvider.create(it)[GateWork::class].run { outcome } }
         }
         GateOutcome.DeviceLocked -> openHidden(GateRoutes.DEVICE_LOCKED)
+        GateOutcome.KeystoreUnavailable -> openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
         else -> openHidden(GateRoutes.UNAVAILABLE)
     }
     return true
@@ -529,6 +538,7 @@ private fun UnlockRoute(
             GateOutcome.Erased -> leaveHidden(navController, gate)
             GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
             GateOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
+            GateOutcome.KeystoreUnavailable -> navController.openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
         }
         work.routed()
     }
@@ -552,6 +562,7 @@ private fun UnlockRoute(
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
                     BiometricOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
+                    BiometricOutcome.KeystoreUnavailable -> navController.openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
                 }
             } finally {
                 asking = false
@@ -681,6 +692,8 @@ suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try
     GateOutcome.Cancelled
 } catch (e: VaultDeviceLockedException) {
     GateOutcome.DeviceLocked
+} catch (e: VaultKeystoreUnavailableException) {
+    GateOutcome.KeystoreUnavailable
 } catch (e: VaultException) {
     GateOutcome.Unavailable
 } finally {
@@ -712,6 +725,8 @@ internal suspend fun unlockWith(gate: VaultGate, password: CharArray, epoch: Lon
         GateOutcome.Declined
     } catch (e: VaultDeviceLockedException) {
         GateOutcome.DeviceLocked
+    } catch (e: VaultKeystoreUnavailableException) {
+        GateOutcome.KeystoreUnavailable
     } catch (e: VaultException) {
         GateOutcome.Unavailable
     }

@@ -439,6 +439,8 @@ class Vault constructor(
                     store.load(clock)
                 } catch (e: VaultDeviceLockedException) {
                     throw e
+                } catch (e: VaultKeystoreUnavailableException) {
+                    throw e
                 } catch (e: VaultException) {
                     null
                 } catch (e: IOException) {
@@ -482,6 +484,8 @@ class Vault constructor(
                         failureStore().load(clock)
                     } catch (e: VaultDeviceLockedException) {
                         throw e
+                    } catch (e: VaultKeystoreUnavailableException) {
+                        throw e
                     } catch (e: VaultException) {
                         null
                     } catch (e: IOException) {
@@ -491,6 +495,8 @@ class Vault constructor(
                     markerState(inPlaceDigest()) != PromotionMarker.NONE ||
                         keyFileTemps().any { markerState(VaultKeyFile.digestOf(it.readBytes())) != PromotionMarker.NONE }
                 } catch (e: VaultDeviceLockedException) {
+                    throw e
+                } catch (e: VaultKeystoreUnavailableException) {
                     throw e
                 } catch (e: VaultException) {
                     true
@@ -521,7 +527,11 @@ class Vault constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (!layout.exists()) return@withLock null
-                failureStore().load(clock).capMs
+                try {
+                    failureStore().load(clock).capMs
+                } catch (e: VaultKeystoreUnavailableException) {
+                    null
+                }
             }
         }
 
@@ -530,7 +540,11 @@ class Vault constructor(
         withContext(Dispatchers.IO) {
             mutex.withLock {
                 if (!layout.exists()) return@withLock FailureDelay.DEFAULT_WIPE_AFTER
-                failureStore().load(clock).wipeAfter
+                try {
+                    failureStore().load(clock).wipeAfter
+                } catch (e: VaultKeystoreUnavailableException) {
+                    FailureDelay.DEFAULT_WIPE_AFTER
+                }
             }
         }
 
@@ -545,6 +559,8 @@ class Vault constructor(
                 try {
                     FailureDelay.triesLeftToWarn(failureStore().load(clock))
                 } catch (e: VaultDeviceLockedException) {
+                    null
+                } catch (e: VaultKeystoreUnavailableException) {
                     null
                 }
             }
@@ -567,6 +583,8 @@ class Vault constructor(
                 try {
                     failureStore().remainingWaitMs(clock, header.createdAtWallMs)
                 } catch (e: VaultDeviceLockedException) {
+                    0L
+                } catch (e: VaultKeystoreUnavailableException) {
                     0L
                 }
             }
@@ -2623,8 +2641,10 @@ class Vault constructor(
 
     /**
      * The header in `header.bin`, when its MAC verifies under the header key. Null means unverifiable: the caller erases the vault, or refuses
-     * its change, before any password is checked. A header of another format version is unverifiable too, and so is one whose MAC hits a
-     * Keystore fault twice (see [headerMacForCheck]). A file that cannot be read throws [VaultException], as before.
+     * its change, before any password is checked. A header of another format version, a missing header key and a MAC mismatch are definitive
+     * verdicts, so the caller erases the vault. A transient Keystore exception is not a verdict: after one retry it throws
+     * [VaultKeystoreUnavailableException], so the vault is kept and the owner can try again (see [headerMacForCheck]). A locked device throws
+     * [VaultDeviceLockedException], which erases nothing either. A file that cannot be read throws [VaultException], as before.
      */
     private fun verifiedHeader(): VaultHeader? {
         val file = readVaultFile(layout.header)
@@ -2633,18 +2653,22 @@ class Vault constructor(
         } catch (e: VaultDeviceLockedException) {
             // Not a header that fails to verify: nothing is erased.
             throw e
+        } catch (e: VaultKeystoreUnavailableException) {
+            // A Keystore fault is no verdict on the header: the vault is kept and the try is not counted.
+            throw e
         } catch (e: VaultException) {
             null
         }
     }
 
     /**
-     * The header MAC for a check. A Keystore fault while the MAC is made is not a MAC that does not match, so the MAC is made once more before the
-     * fault counts. A MAC that does not match is not made again: [VaultHeader.decodeFile] rejects it at once.
+     * The header MAC for a check. A transient Keystore exception while the MAC is made is not a MAC that does not match, so the MAC is made
+     * once more before the fault surfaces as [VaultKeystoreUnavailableException]. A MAC that does not match is not made again:
+     * [VaultHeader.decodeFile] rejects it at once. A missing or invalidated header key is definitive and is not retried.
      */
     private fun headerMacForCheck(input: ByteArray): ByteArray = try {
         headerMacOf(input)
-    } catch (e: VaultException) {
+    } catch (e: VaultKeystoreUnavailableException) {
         headerMacOf(input)
     }
 
@@ -2732,7 +2756,7 @@ class Vault constructor(
         } catch (e: GeneralSecurityException) {
             throw keystoreFailure(message, e)
         } catch (e: ProviderException) {
-            throw VaultException(message, e)
+            throw VaultKeystoreUnavailableException(message, e)
         }
     }
 }

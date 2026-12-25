@@ -131,7 +131,7 @@ For most people, a hardware wallet is safer and simpler. AirVault is a poor fit 
 - face a capable adversary with physical access or forensic tools. This repository records no independent audit.
 
 > [!CAUTION]
-> **The app cannot bring back an erased vault.** Lensly erases the vault when it cannot verify the vault's state, for example after a storage or Keystore fault or a power cut. It does this before it checks your password. It also erases the vault after the number of wrong passwords you chose, or when the screen lock prompt on the last allowed try is cancelled or failed, whichever password was typed. Keep a separate recovery phrase for every wallet.
+> **The app cannot bring back an erased vault.** Lensly erases the vault when it cannot verify the vault's state, for example after a storage fault, a power cut, or when the vault's Keystore key is gone. It does this before it checks your password, so even the right password does not save a vault in that state. A Keystore fault can also be temporary: while the phone's key service is unavailable, Lensly refuses the try without checking your password, keeps the vault, and says the key service did not answer. Reboot the phone if you can, then try your right password again; the vault opens once the Keystore answers. Lensly also erases the vault after the number of wrong passwords you chose, or when the screen lock prompt on the last allowed try is cancelled or failed, whichever password was typed. Keep a separate recovery phrase for every wallet.
 
 Erasing a vault does not uninstall the app or remove every trace that the phone held one. [Limits and distribution](docs/limits-and-distribution.md) lists what survives an erase.
 
