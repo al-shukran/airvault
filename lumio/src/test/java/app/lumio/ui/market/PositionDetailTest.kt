@@ -193,7 +193,7 @@ class PositionDetailTest {
         compose.onNodeWithText("ETH · Long", ignoreCase = true).fetchSemanticsNode()
         compose.onNodeWithText("SOL · Short", ignoreCase = true).fetchSemanticsNode()
         says("Liquidation price")
-        says("Read from Hyperliquid · Updated 2 min ago")
+        says("Read from Hyperliquid · Ethereum account addresses sent to Hyperliquid · Updated 2 min ago")
     }
 
     @Test

@@ -23,6 +23,8 @@
     <string name="settings_sources_rpc_body">1RPC, PublicNode, dRPC, Alchemy, Tenderly, Chainlist, Solana and Algonode</string>
     <string name="settings_sources_prices_title">Prices</string>
     <string name="settings_sources_prices_body">DefiLlama</string>
+    <string name="settings_sources_trading_title">Trading Apps</string>
+    <string name="settings_sources_trading_body">Hyperliquid and Lighter</string>
     <string name="providers_privacy_heading">Explorers and Privacy</string>
     <string name="providers_privacy_body">Balance reads on EVM chains ask the first provider that answers. Routescan, Etherscan, Blockscout and 3xpl are explorers, and Blockchair serves Ethereum too. Every provider that is asked for a read sees the address it is asked about, and so does each RPC provider that a read reaches. Etherscan and Blockchair answer only with a key of your own. A chain whose RPC address you set in EVM settings is read from that address alone, so no public provider sees it.</string>
     <string name="providers_prefer_rpc_title">Prefer RPC over Explorers</string>

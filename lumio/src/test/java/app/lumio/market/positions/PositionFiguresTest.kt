@@ -225,6 +225,18 @@ class PositionFiguresTest {
     }
 
     @Test
+    fun theAddressDisclosureNamesEveryAppServerThatReceivesTheAddresses() {
+        val two = "Opening Explore sends every Ethereum account address to Hyperliquid and Lighter, so Lumio can read your positions there."
+        assertEquals(two, PositionFigures.addressDisclosure(listOf("Hyperliquid", "Lighter")))
+        assertEquals("Opening Explore sends every Ethereum account address to Hyperliquid, so Lumio can read your positions there.", PositionFigures.addressDisclosure(listOf("Hyperliquid")))
+        assertEquals("Opening Explore sends every Ethereum account address to Hyperliquid, Lighter and GMX, so Lumio can read your positions there.", PositionFigures.addressDisclosure(listOf("Hyperliquid", "Lighter", "GMX")))
+        assertEquals("", PositionFigures.addressDisclosure(emptyList()))
+        val loading = Positions(mapOf("Hyperliquid" to PositionState.Loading), reading = true)
+        assertEquals("$two Reading positions…", PositionFigures.note(loading, 0, listOf("Hyperliquid", "Lighter")))
+        assertEquals("Reading positions…", PositionFigures.note(loading, 0))
+    }
+
+    @Test
     fun theNoteSaysThatPositionsAreBeingReadAgain() {
         val states = mapOf("a" to has(supplied(1.0), failed = true), "b" to PositionState.Failed)
         assertEquals("Reading positions…", PositionFigures.note(Positions(states, reading = true), 0))

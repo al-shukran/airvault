@@ -43,6 +43,8 @@ import app.lumio.home.Masking
 import androidx.compose.ui.test.ComposeTimeoutException
 import app.lumio.data.config.DisplaySettings
 import app.lumio.data.config.DisplaySettingsStore
+import app.lumio.evm.EvmSettings
+import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.market.positions.positionAccounts
@@ -180,6 +182,36 @@ class ExploreMarketScreenTest {
         assertTrue(asked.isNotEmpty())
     }
 
+    /** The Explore note discloses, as Explore opens, that Hyperliquid and Lighter receive the wallet's Ethereum account addresses. */
+    @Test
+    fun theExploreNoteSaysThatOpeningExploreSendsAccountAddressesToHyperliquidAndLighter() {
+        openVault(wallet = true)
+        goOnline()
+        val asked = fakePerps()
+        showRoute(market = true)
+
+        val sentence = "Opening Explore sends every Ethereum account address to Hyperliquid and Lighter, so Lumio can read your positions there."
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(PairFixtures.evmAccounts(2).map { it.address }.toSet(), asked.toSet())
+    }
+
+    /** With Ethereum switched off no address is sent to Hyperliquid or Lighter, so the note does not say it was. */
+    @Test
+    fun theAddressDisclosureIsNotShownWithEthereumOff() {
+        openVault(wallet = true)
+        EvmSettingsStore.write(checkNotNull(app.vaultGate.openSession()), EvmSettings(enabled = EvmSettings.DEFAULT_ENABLED - 1L))
+        goOnline()
+        fakePerps()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("No position found in what Lumio reads.", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("Opening Explore sends", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
     @Test
     fun theRouteAsksNothingOfflineAndSaysThatPositionsWereNotRead() {
         val asked = fakeAave()
@@ -191,6 +223,7 @@ class ExploreMarketScreenTest {
         }
 
         assertEquals(emptyList<String>(), asked)
+        compose.onAllNodesWithText("Opening Explore sends", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -280,6 +313,25 @@ class ExploreMarketScreenTest {
                     }
                 },
             )
+        }
+        return asked
+    }
+
+    /** Makes Hyperliquid and Lighter the only readers, each finding nothing, and returns the addresses they were asked for. */
+    private fun fakePerps(): List<String> {
+        val asked = CopyOnWriteArrayList<String>()
+        app.positionReadersOf = {
+            listOf("Hyperliquid", "Lighter").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        asked += accounts.map { it.address }
+                        return PositionRead.Read(emptyList(), 1L)
+                    }
+                }
+            }
         }
         return asked
     }

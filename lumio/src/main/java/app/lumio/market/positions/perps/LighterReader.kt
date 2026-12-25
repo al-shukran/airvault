@@ -1,5 +1,6 @@
 package app.lumio.market.positions.perps
 
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
 import app.lumio.market.positions.PositionRead
@@ -25,18 +26,26 @@ private val POSITION = setOf(
  * public pool that the address runs is left out: its trades are made with the money of everyone who holds its shares.
  *
  * Source: https://apidocs.lighter.xyz/reference/account-1 and the OpenAPI file of https://github.com/elliottech/lighter-python
- * (`GET /api/v1/account`).
+ * (`GET /api/v1/account`). With Ethereum switched off in [settings], asked on each read, Lighter is not read and no address is sent.
  */
 internal class LighterReader(
     private val client: OkHttpClient,
+    private val settings: () -> EvmSettings,
     private val nowMs: () -> Long,
     private val url: String = "https://mainnet.zklighter.elliot.ai/api/v1/account",
 ) : PositionReader {
     override val app = "Lighter"
     override val family = ChainFamily.EVM
 
+    override fun switchedOff(): List<String> = listOfNotNull(ETHEREUM.name.takeIf { ETHEREUM.chainId !in settings().enabled })
+
     // One request at a time: Lighter limits how often an address may ask.
-    override suspend fun read(accounts: List<PositionAccount>): PositionRead = wholeRead(nowMs) { accounts.flatMap { positions(it) } }
+    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+        // No address leaves the phone for a network that is switched off.
+        val off = switchedOff()
+        if (off.isNotEmpty()) return PositionRead.NetworkOff(off)
+        return wholeRead(nowMs) { accounts.flatMap { positions(it) } }
+    }
 
     private suspend fun positions(account: PositionAccount): List<Position> {
         val target = url.toHttpUrl().newBuilder()

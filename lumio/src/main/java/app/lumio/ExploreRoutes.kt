@@ -37,6 +37,7 @@ import app.lumio.market.RecentSites
 import app.lumio.market.positions.PositionReader
 import app.lumio.market.positions.Positions
 import app.lumio.market.positions.positionAccounts
+import app.lumio.portfolio.ChainFamily
 import app.lumio.ui.shell.rememberOnline
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -144,6 +145,8 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
     }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     val positions = rememberPositions(navController, gate, selection, listVersion, readers)
+    val online = rememberOnline()
+    val addressReaders = rememberAddressReaders(navController, gate, selection, listVersion, readers, online)
     val hidden = !rememberDisplay(app).showAssets
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         ExploreMarketScreen(
@@ -166,6 +169,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
             onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
             onOpen = openSite,
+            addressReaders = addressReaders,
         )
     }
 }
@@ -206,6 +210,45 @@ private fun rememberOpenApp(navController: NavHostController, gate: VaultGate, s
 
 /** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
 private val POSITIONS_THREAD = Dispatchers.Default.limitedParallelism(1)
+
+/** The readers whose own server receives every Ethereum account's address when Explore opens: Hyperliquid and Lighter. */
+private val ADDRESS_READERS = listOf("Hyperliquid", "Lighter")
+
+/** Ethereum mainnet's chain ID: the network Hyperliquid and Lighter read, and whose switch stops their sends. */
+private const val ETHEREUM_CHAIN_ID = 1L
+
+/**
+ * The readers in [ADDRESS_READERS] that opening Explore sends the active wallet's Ethereum account addresses to, named as [ADDRESS_READERS]
+ * names them: empty while offline, on the testnet side, with Ethereum switched off, with no Ethereum account in the active wallet, or when the
+ * reader is not built. Every name returned receives the addresses, so the disclosure that names them is true whenever it shows.
+ */
+@Composable
+private fun rememberAddressReaders(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+    online: Boolean,
+): List<String> {
+    val session = gate.openSession()
+    val listed = pairedWalletsOrNull(navController, gate, listVersion)
+    val wallet = listed.orEmpty().active(selection) { it.id }
+    val sideRead = rememberSideRead(session, selection)
+    val settings by produceState<EvmSettings?>(initialValue = null, session) {
+        if (session != null) screenRead { EvmSettingsStore.read(session) }?.let { value = it }
+    }
+    val accounts = remember(wallet, sideRead, selection.mode) {
+        wallet?.takeIf { sideRead && selection.mode == NetworkMode.MAINNET }
+            ?.let(::positionAccounts)
+            ?.get(ChainFamily.EVM)
+            .orEmpty()
+    }
+    val built = readers.map { it.app }.toSet()
+    val senders = ADDRESS_READERS.filter { it in built }
+    val ethereumOn = settings?.enabled?.contains(ETHEREUM_CHAIN_ID) == true
+    return if (online && ethereumOn && accounts.isNotEmpty()) senders else emptyList()
+}
 
 /**
  * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes. The readers read mainnet,

@@ -80,7 +80,9 @@ fun PositionDetailScreen(
                 }
             }
             val age = if (state.readAgainFailed) asOf.replaceFirstChar { it.uppercase() } else updatedAgo(nowMs - state.atMs)
-            Note("Read from ${sourceOf(app)} · $age")
+            // The server readers received every Ethereum account's address to read these figures, so the note says so too.
+            val sent = if (app.name in ADDRESS_SOURCES) " · Ethereum account addresses sent to ${app.name}" else ""
+            Note("Read from ${sourceOf(app)}$sent · $age")
         }
         PositionState.Loading -> Note("Reading positions…")
         PositionState.Failed -> {
@@ -219,6 +221,9 @@ private fun sourceOf(app: MarketApp): String = when (app.name) {
     "GMX" -> "Arbitrum, Avalanche and MegaETH"
     else -> app.network
 }
+
+/** The apps whose own server receives every Ethereum account's address to read the figures. */
+private val ADDRESS_SOURCES = setOf("Hyperliquid", "Lighter")
 
 private val FOOT_SIDE = 18.dp
 private val LINE_PADDING = 11.dp
