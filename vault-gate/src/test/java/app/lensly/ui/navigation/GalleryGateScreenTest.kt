@@ -29,6 +29,7 @@ import java.io.File
 import java.security.KeyStoreException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -211,6 +212,36 @@ class GalleryGateScreenTest {
         // With a vault, the vault's own stretch runs, and the gate adds none.
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         assertEquals(0, timedTry(vault, WRONG).second)
+    }
+
+    /** Input is ignored until the device's first no-vault calibration is finished and saved. */
+    @Test
+    fun keysAreIgnoredUntilTheNoVaultCalibrationIsSaved() {
+        val calibrating = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val first = AtomicBoolean(true)
+        val vault = Vault(layout.value, keys, FakeClock(), null, argon2 = { _, _, _ ->
+            if (first.compareAndSet(true, false)) {
+                calibrating.countDown()
+                release.await(30, TimeUnit.SECONDS)
+            }
+            ByteArray(32)
+        })
+
+        compose.setContent { GalleryGate(gate = testVaultGate(vault), onBack = {}, onErased = {}) }
+        assertTrue(calibrating.await(30, TimeUnit.SECONDS))
+        compose.onNodeWithContentDescription("a").performClick()
+        compose.onNodeWithContentDescription("Done").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("1 characters entered").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Done").assertExists()
+
+        release.countDown()
+        compose.waitUntil(WAIT_MS) { KdfCalibration.readRecord(layout.value.calibrationFile) != null }
+        Thread.sleep(500)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("a").performClick()
+        compose.onNodeWithContentDescription("1 characters entered").assertExists()
     }
 
     /** A gallery try with no vault runs the placeholder with the parameters a vault created afterwards stores, once per stretch. */

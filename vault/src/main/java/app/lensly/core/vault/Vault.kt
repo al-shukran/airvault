@@ -789,7 +789,7 @@ class Vault constructor(
             val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
             val vaultKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
-                // The same parameters the cover gallery's no-vault stretch uses, calibrated once on this device.
+                // The same saved device parameters the cover gallery's no-vault stretch uses, calibrated once and reused.
                 val kdf = withContext(Dispatchers.Default) { placeholderKdfParams }
                 val softKey = withContext(Dispatchers.Default) { deriveStoredKey(password, salt, kdf, VAULT_FORMAT_VERSION) }
                 try {
@@ -811,8 +811,10 @@ class Vault constructor(
                             return CreateResult.DeviceUnsupported
                         }
                         writeAtomically(layout.vaultKey, keyFile)
-                        // The marker is random from the start, so a vault that never had a Duress Password holds one like any other.
+                        // The markers are random from the start, so a vault that never had a Duress Password holds them like any other.
                         overwritePromotionMarker()
+                        overwriteSetupMarker()
+                        overwriteRemovalMarker()
                         // The record folder starts with its full set of files, so a Decoy Vault never adds one.
                         writeRecordPlaceholders(vaultKey)
                         // The store starts with its full set of wallet folders, so it never shows an empty one.
@@ -981,11 +983,31 @@ class Vault constructor(
         syncMarkerFolder(layout.root)
     }
 
+    /** Writes [bytes] as [file], and makes the rename durable. */
+    private fun writeMarkerFile(file: File, bytes: ByteArray) {
+        writeAtomically(file, bytes)
+        syncDirectory(layout.root)
+    }
+
+    private fun randomMarker(): ByteArray = ByteArray(MARKER_BYTES).also { random.nextBytes(it) }
+
     /**
-     * Overwrites the marker with fresh random bytes, durably, so that no promotion is pending. A file that is only ever overwritten never
-     * shows whether a promotion happened. Throws when the write fails, and then the marker stays as it was.
+     * Overwrites the promotion marker with fresh random bytes, durably, so that no promotion is pending. A file that is only ever overwritten
+     * never shows whether a promotion happened. Throws when the write fails, and then the marker stays as it was.
      */
-    private fun overwritePromotionMarker() = writeMarker(ByteArray(MARKER_BYTES).also { random.nextBytes(it) })
+    private fun overwritePromotionMarker() = writeMarker(randomMarker())
+
+    /** Overwrites the setup marker with fresh random bytes, durably, so no setup is pending. */
+    private fun overwriteSetupMarker() = writeMarkerFile(layout.setupMarker, randomMarker())
+
+    /** Overwrites the removal marker with fresh random bytes, durably, so no removed-Duress cleanup is pending. */
+    private fun overwriteRemovalMarker() = writeMarkerFile(layout.removalMarker, randomMarker())
+
+    /** Writes the HMAC mark of a Duress Password setup that started from the `unlock.bin` with [oldDigest]. */
+    private fun writeSetupMarker(oldDigest: String) = writeMarkerFile(layout.setupMarker, markerMac("duress-setup", oldDigest))
+
+    /** Writes the HMAC mark of a removed Duress Password whose cleanup names the new `unlock.bin` with [newDigest]. */
+    private fun writeRemovalMarker(newDigest: String) = writeMarkerFile(layout.removalMarker, markerMac("duress-removed", newDigest))
 
     /**
      * Records in the marker that the promoted vault's records are claimed, durably, so no later unlock resets one. Returns false when the
@@ -1010,8 +1032,9 @@ class Vault constructor(
     }
 
     /**
-     * Overwrites the marker of a commit that did not happen. Nothing is removed: the `unlock.bin` in place is still the vault's. A failed
-     * overwrite is left to the next unlock, which finds the marker naming a temp file that is gone, and that matches nothing.
+     * Overwrites the marker of a promotion commit that did not happen. Nothing is removed: the `unlock.bin` in place is still the vault's.
+     * A failed overwrite is left to the next unlock, which finds the marker naming a temp file that is gone, and that matches nothing.
+     * The setup and removal markers have their own files, so this cannot clear a pending Duress cleanup.
      */
     private fun dropPromotionMarker() = bestEffort { overwritePromotionMarker() }
 
@@ -1029,9 +1052,9 @@ class Vault constructor(
         }
     }
 
-    /** True when the marker holds the cleanup mark of a removed Duress Password for the `unlock.bin` with [digest]. */
+    /** True when the removal marker holds the cleanup mark of a removed Duress Password for the `unlock.bin` with [digest]. */
     private fun removalMarkerMatches(digest: String): Boolean {
-        val marker = layout.promotionMarker
+        val marker = layout.removalMarker
         if (!marker.isFile) return false
         val expected = markerMac("duress-removed", digest)
         return MessageDigest.isEqual(readVaultFile(marker), expected)
@@ -1077,7 +1100,7 @@ class Vault constructor(
             try {
                 mutex.withLock {
                     if (layout.vaultKey.isFile && inPlaceDigest() == digest && removalMarkerMatches(digest)) {
-                        overwritePromotionMarker()
+                        overwriteRemovalMarker()
                     }
                 }
             } catch (e: CancellationException) {
@@ -1093,9 +1116,9 @@ class Vault constructor(
 
     private fun setupJournalFile(): File = File(layout.root, SETUP_JOURNAL_NAME)
 
-    /** True when the marker holds the setup mark for the `unlock.bin` with [digest]. */
+    /** True when the setup marker holds the setup mark for the `unlock.bin` with [digest]. */
     private fun setupMarkerMatches(digest: String): Boolean {
-        val marker = layout.promotionMarker
+        val marker = layout.setupMarker
         if (!marker.isFile) return false
         val expected = markerMac("duress-setup", digest)
         return MessageDigest.isEqual(readVaultFile(marker), expected)
@@ -1166,7 +1189,7 @@ class Vault constructor(
     /** Deletes the journal and clears the setup marker for [oldDigest], if it is still the setup marker. */
     private fun clearSetupState(vaultKey: ByteArray, oldDigest: String) {
         bestEffort { setupJournalFile().delete() }
-        bestEffort { if (setupMarkerMatches(oldDigest)) overwritePromotionMarker() }
+        bestEffort { if (setupMarkerMatches(oldDigest)) overwriteSetupMarker() }
         bestEffort { syncDirectory(layout.root) }
     }
 
@@ -1192,14 +1215,12 @@ class Vault constructor(
                 bestEffort { file.delete() }
                 return false
             }
-            if (!setupMarkerMatches(journal.oldDigest)) {
-                bestEffort { file.delete() }
-                return false
-            }
+            // The journal is authenticated under this vault's key, so its own digests decide the cleanup. A promotion marker that a failed
+            // Duress try overwrote, or any other marker change, does not discard a valid setup journal.
             val inPlace = inPlaceDigest()
             if (journal.newDigest != null && inPlace == journal.newDigest) {
                 withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
-            } else {
+            } else if (inPlace == journal.oldDigest) {
                 val existing = journal.candidates.filter { layout.walletDir(it).isDirectory }
                 if (existing.isNotEmpty()) {
                     val owned = session.listWallets().toSet()
@@ -1209,9 +1230,14 @@ class Vault constructor(
                         pad.trim()
                     }
                 }
+            } else {
+                // Neither the old file nor the digest this setup committed is in place. Keep the journal and fail closed, so no live
+                // decoy slot can be taken for a spare by a later step.
+                throw VaultException("The Duress setup journal does not match the vault key file in place.")
             }
             bestEffort { file.delete() }
-            bestEffort { overwritePromotionMarker() }
+            // The setup marker is its own file, so clearing it never needs a Keystore MAC and cannot fail on a Keystore fault.
+            bestEffort { overwriteSetupMarker() }
             bestEffort { syncDirectory(layout.root) }
             return true
         } finally {
@@ -1360,21 +1386,24 @@ class Vault constructor(
         // The same runs when the marker could not be read: a setup journal still has to leave the real vault's unused list before the
         // folders are padded, or a committed decoy wallet could be taken for a free slot. A throw closes the session before it surfaces.
         var removalPending = false
+        var removalChecked = false
         var setupRecovered = false
         if (state == null || state == PromotionMarker.NONE) {
             try {
+                // Check the removal marker first, before a setup recovery writes anything; a Keystore fault here fails closed with the
+                // setup journal still in place for the next unlock.
+                val inPlace = inPlaceDigest()
+                val removalMatches = removalMarkerMatches(inPlace)
+                removalChecked = true
                 setupRecovered = recoverDuressSetupLocked(session)
-                if (!setupRecovered) {
-                    val inPlace = inPlaceDigest()
-                    if (removalMarkerMatches(inPlace)) {
-                        removalPending = true
-                        if (finishPromotion) {
-                            val key = session.copyOfVaultKey()
-                            try {
-                                finishDuressRemovalCleanupLocked(session, key, inPlace)
-                            } finally {
-                                Arrays.fill(key, 0)
-                            }
+                if (removalMatches) {
+                    removalPending = true
+                    if (finishPromotion) {
+                        val key = session.copyOfVaultKey()
+                        try {
+                            finishDuressRemovalCleanupLocked(session, key, inPlace)
+                        } finally {
+                            Arrays.fill(key, 0)
                         }
                     }
                 }
@@ -1386,8 +1415,10 @@ class Vault constructor(
                 throw e
             }
         }
-        // Every unlock with no promotion or removal cleanup pending refreshes the marker, so its age says nothing about the last change.
-        if (state == PromotionMarker.NONE && !setupRecovered && !removalPending) bestEffort { overwritePromotionMarker() }
+        // Every unlock with no pending obligation refreshes the markers, so their age says nothing about the last change.
+        if (state == PromotionMarker.NONE) bestEffort { overwritePromotionMarker() }
+        if (!setupJournalFile().isFile) bestEffort { overwriteSetupMarker() }
+        if (removalChecked && !removalPending) bestEffort { overwriteRemovalMarker() }
         // The Review Record pool gets its first batch back when it is missing.
         bestEffort { session.ensureReviewPool() }
         // The wallet folders and the free-slot list are brought to the layout on every unlock.
@@ -2079,7 +2110,7 @@ class Vault constructor(
             try {
                 candidates += realPad.shareKeeping(decoyPad, WALLET_SLOT_STEP)
                 saveJournal()
-                writeMarker(markerMac("duress-setup", oldDigest))
+                writeSetupMarker(oldDigest)
             } catch (e: Exception) {
                 bestEffort { setupJournalFile().delete() }
                 if (e is VaultException) throw e
@@ -2318,19 +2349,28 @@ class Vault constructor(
         finishPendingPromotion(session)
         val vaultKey = session.copyOfVaultKey()
         try {
-            val contents = VaultKeyFile.decode(layout.vaultKey.readBytes(), readsLumio110)
+            val keyFile = layout.vaultKey.readBytes()
+            val oldDigest = VaultKeyFile.digestOf(keyFile)
+            val pendingRemoval = removalMarkerMatches(oldDigest)
+            val contents = VaultKeyFile.decode(keyFile, readsLumio110)
             val real = realSlotOf(contents, vaultKey)
             // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. The cleanup marker names
             // the new file before anything changes, so a kill after the commit resumes the purge and the dropped photo folder at the next
-            // unlock; a failure before the commit clears the marker and leaves the decoy as it was.
+            // unlock; a failure before the commit clears the marker it wrote and keeps any earlier removal obligation.
             var digest: String? = null
             try {
                 commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format, onDigest = { newDigest ->
-                    writeMarker(markerMac("duress-removed", newDigest))
+                    writeRemovalMarker(newDigest)
                     digest = newDigest
                 })
             } catch (e: Exception) {
-                bestEffort { overwritePromotionMarker() }
+                val written = digest
+                bestEffort {
+                    when {
+                        pendingRemoval -> writeRemovalMarker(oldDigest)
+                        written != null && removalMarkerMatches(written) -> overwriteRemovalMarker()
+                    }
+                }
                 if (e is IOException) throw VaultException("The vault key file could not be changed.", e)
                 throw e
             }
@@ -2343,12 +2383,13 @@ class Vault constructor(
     }
 
     /**
-     * The Argon2id parameters a vault created on this device stores, calibrated once: [kdfOverride] when a test sets one, else by
-     * [KdfCalibration] on [argon2] alone. A no-vault try and [create] both use the same cached parameters, so before setup a placeholder
-     * stretch has the size of the stretch a vault's wrong try would have.
+     * The Argon2id parameters a vault created on this device stores, calibrated once: [kdfOverride] when a test sets one, else the saved
+     * device [KdfCalibration] record, else a calibration by [KdfCalibration] on [argon2] alone that is saved for later processes. A no-vault
+     * try and [create] both use the saved parameters, so before setup a placeholder stretch has the size of a vault's wrong try and neither
+     * recalibrates with the load at the moment of the try.
      */
     private val placeholderKdfParams: KdfParams by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-        kdfOverride ?: KdfCalibration.calibrate { params ->
+        kdfOverride ?: KdfCalibration.readRecord(layout.calibrationFile) ?: KdfCalibration.calibrate { params ->
             val probe = CALIBRATION_PASSWORD.toCharArray()
             val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
             val started = System.nanoTime()
@@ -2357,15 +2398,24 @@ class Vault constructor(
             Arrays.fill(probe, '\u0000')
             Arrays.fill(out, 0)
             elapsedMs
+        }.also { params ->
+            bestEffort { KdfCalibration.writeRecord(layout.calibrationFile, params) }
         }
     }
 
     /**
-     * Calibrates [placeholderKdfParams] while no vault exists, so the first gallery try with no vault does not carry the calibration.
-     * Does nothing when a vault exists, and writes, reads and counts nothing.
+     * True when the no-vault placeholder parameters are fixed without a calibration: a test override. Otherwise the gate warms them off
+     * the main thread, loading the saved device record or calibrating once.
+     */
+    fun hasNoVaultCalibration(): Boolean = kdfOverride != null
+
+    /**
+     * Calibrates [placeholderKdfParams] while no vault exists, including a partial vault state, and saves the device calibration, so the
+     * first gallery try with no vault does not carry calibration and [create] uses the same parameters. Does nothing when a vault exists
+     * and counts nothing.
      */
     suspend fun warmNoVaultStretchKdf() = withContext(Dispatchers.Default) {
-        if (layout.isBeforeSetup()) placeholderKdfParams
+        if (!layout.exists()) placeholderKdfParams
     }
 
     /**
@@ -2647,7 +2697,10 @@ class Vault constructor(
      * holds a complete sealed key file. Only `.tmp` files of the known names go, never the files themselves. A failure is left to the next unlock.
      */
     private fun sweepRootTempsLocked() = bestEffort {
-        val targets = listOf(layout.vaultKey, layout.header, layout.promotionMarker, layout.wipeMarker, File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME))
+        val targets = listOf(
+            layout.vaultKey, layout.header, layout.promotionMarker, layout.setupMarker, layout.removalMarker, layout.wipeMarker,
+            File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME),
+        )
         val files = layout.root.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") }
         files.filter { file -> targets.any { file.name.startsWith("${it.name}.") } }
             .filterNot { file -> file.name.startsWith("${layout.vaultKey.name}.") && markerState(VaultKeyFile.digestOf(readVaultFile(file))) != PromotionMarker.NONE }

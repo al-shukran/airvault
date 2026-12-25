@@ -23,8 +23,8 @@ class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : 
 /**
  * The Keystore threw a transient error instead of giving a verdict on a key or a copy of the vault's state. When the fault comes before
  * the password check (while the header or the Failure Delay state is read), the vault was not erased and the try was not counted. A fault
- * later in the check counts the try as any cut-short check does, and the last-try rule still applies. The owner can try again once the
- * Keystore answers.
+ * later in the check counts the try as any cut-short check does, and on the last allowed try a hardware step that cannot finish still
+ * erases the vault, even with the right password. The owner can try again once the Keystore answers.
  */
 class VaultKeystoreUnavailableException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 

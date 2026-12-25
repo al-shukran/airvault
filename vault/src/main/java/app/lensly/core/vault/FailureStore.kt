@@ -414,15 +414,12 @@ internal class FailureStore(
     }
 
     /**
-     * The copy at [file] if it verifies under its own key, or null. A missing or unreadable file is not a copy. A version 7 copy, read only
-     * with [readsLumio110], has no reboot latch: the latch is derived from its times with [FailureDelay.rebootLatch] at [clock]'s time.
-     * Every other field keeps its value, and the next save writes the current version.
-     */
-    /**
      * One copy if it verifies under its own key, or null when the key is missing, the copy is absent, a version this build does not read,
      * its size or magic is wrong, or its MAC does not match: those are definitive verdicts. A Keystore exception while the key is read or
      * the MAC is made is not a verdict on the copy, so it is thrown as [VaultKeystoreUnavailableException] instead of being taken for a
-     * MAC mismatch; [readCopyRetrying] tries once more. A [VaultDeviceLockedException] always reaches the caller.
+     * MAC mismatch; [readCopyRetrying] tries once more. A [VaultDeviceLockedException] always reaches the caller. A version 7 copy, read
+     * only with [readsLumio110], has no reboot latch: the latch is derived from its times with [FailureDelay.rebootLatch] at [clock]'s
+     * time. Every other field keeps its value, and the next save writes the current version.
      */
     private fun readCopy(file: File, clock: Clock): FailureState? {
         val bytes = try {

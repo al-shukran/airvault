@@ -2,6 +2,7 @@ package app.lensly.core.vault
 
 import java.io.File
 import java.security.KeyStoreException
+import java.security.MessageDigest
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -219,6 +220,52 @@ class VaultDuressSetupKillTest {
         assertTrue(wallet != decoyWallet, "the real wallet does not take the committed decoy slot")
         assertTrue(decoyKeyFile.readBytes().contentEquals(decoyBytes), "the decoy wallet key file is unchanged")
         reopened.close()
+    }
+
+    @Test
+    fun aFailedDuressUnlockAfterAKillDoesNotDiscardTheCommittedSetupJournalAndKeepsTheDecoyWallet() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        val oldDigest = VaultKeyFile.digestOf(layout.vaultKey.readBytes())
+        val decoyWallet = killAfterCommit(real)
+        real.close()
+        val decoyDir = layout.walletDir(decoyWallet)
+        fun walletFiles(): Map<String, ByteArray> =
+            decoyDir.walkTopDown().filter { it.isFile }.associate { it.relativeTo(decoyDir).path to it.readBytes() }
+        val decoyFiles = walletFiles()
+        assertTrue(decoyFiles.isNotEmpty())
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile)
+
+        // The next Duress Password unlock fails before its promotion commit at the marker MAC and drops the promotion marker.
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        keys.markerFaults = Int.MAX_VALUE
+        val failed = try {
+            vault.unlock(DURESS.toCharArray())
+        } finally {
+            keys.markerFaults = 0
+        }
+        assertIs<UnlockResult.Rejected>(failed)
+        val expectedSetup = keys.slotMac("lensly-promote-v1|duress-setup|$oldDigest".toByteArray(Charsets.US_ASCII))
+        assertTrue(MessageDigest.isEqual(layout.setupMarker.readBytes(), expectedSetup), "dropPromotionMarker left the setup marker alone")
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile)
+        // A changed setup marker does not discard the valid journal either: its own digests decide.
+        layout.setupMarker.writeBytes(ByteArray(32))
+
+        // The App Password unlock removes the committed candidate slots before ensurePadded, so the decoy wallet is untouched.
+        val reopened = unlocked(APP)
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the committed setup journal is cleared")
+        assertEquals(0, stateOf(reopened).free, "no committed decoy slot is left in the real unused list")
+        val after = walletFiles()
+        assertEquals(decoyFiles.keys, after.keys, "the decoy wallet files are still there")
+        decoyFiles.forEach { (name, bytes) -> assertTrue(bytes.contentEquals(after.getValue(name)), "$name changed") }
+        reopened.close()
+
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        runBlocking { vault.awaitCleanup() }
+        assertEquals(listOf(decoyWallet), promoted.listWallets(), "the decoy wallet still opens under the Duress Password")
+        promoted.close()
     }
 
     /** Runs [Vault.setDuress] with the decoy populated, and kills it right after the commit before the real unused list is cleaned. */

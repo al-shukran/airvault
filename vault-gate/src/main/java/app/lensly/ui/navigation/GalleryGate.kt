@@ -50,11 +50,14 @@ import kotlinx.coroutines.withContext
  * declining it leaves the try counted, and on the last allowed try it erases the vault, whichever password was typed.
  *
  * With no vault, [Vault.unlock] refuses at once. The gate then runs the stretches that a wrong try on a vault runs (one, or two for a
- * password not in NFC): [Vault.spendNoVaultStretch] derives one placeholder with the Argon2id parameters a vault created on this device
- * would store, so the KDF work is the same and scales with CPU speed as a vault's stretch does (#3477). The placeholder input is not
- * secret, and no password is stretched. It then calls the device check key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try
- * on a vault uses the hardware key after its stretch. The password is not read, counted, saved or erased. A wrong try on a vault also
- * uses the slot, header and Delay State keys and the hardware step, which a try with no vault does not (known limits).
+ * password not in NFC): [Vault.spendNoVaultStretch] derives one placeholder with the device's saved Argon2id parameters, which vault
+ * creation also stores in the header, so neither path recalibrates with the load at the moment of the try and both do the same KDF work
+ * (#3477). The gate warms that calibration before it accepts a password; the first calibration on a new device happens there and is saved
+ * for later tries and vault creation. The placeholder input is not secret, and no password is stretched. It then calls the device check
+ * key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try on a vault uses the hardware key after its stretch. The password
+ * is not read, counted, saved or erased. A wrong try on a vault also uses the slot, header and Delay State keys and the hardware step,
+ * which a try with no vault does not; load that changes between two tries, or the Keystore work, can still change their times (known
+ * limits).
  */
 suspend fun galleryStoreFor(
     vault: Vault,
@@ -153,11 +156,15 @@ fun GalleryGate(
     val work = viewModel { GalleryWork() }
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
+    // False until the saved calibration is present or the first calibration has been made and saved. Input waits for it.
+    val warmed by produceState(vault.hasNoVaultCalibration(), vault) {
+        if (!value) {
+            withContext(Dispatchers.Default) { runCatching { vault.warmNoVaultStretchKdf() } }
+            value = true
+        }
+    }
     // Null until the device has answered.
     val noVault by produceState<Boolean?>(null, vault) {
-        // A try with no vault derives the Argon2id work a vault created on this device would store. Calibrate it while the owner is
-        // typing, so the first try also carries no calibration work of its own.
-        withContext(Dispatchers.Default) { runCatching { vault.warmNoVaultStretchKdf() } }
         value = withContext(Dispatchers.IO) { noVaultCanEverExist(vault) }
     }
 
@@ -190,17 +197,18 @@ fun GalleryGate(
                 busy = work.busy,
                 refused = work.refused,
                 // work.busy is read at the press, not from the last composition, so a key in the frame the check starts is held too.
+                // Input is ignored until the no-vault calibration is saved, so the first try cannot pay its calibration time.
                 onKey = { c ->
-                    if (!work.busy && buffer.append(c)) length = buffer.length
+                    if (warmed && !work.busy && buffer.append(c)) length = buffer.length
                 },
                 onBackspace = {
-                    if (!work.busy) {
+                    if (warmed && !work.busy) {
                         buffer.backspace()
                         length = buffer.length
                     }
                 },
                 onSubmit = submit@{
-                    if (work.busy || buffer.isEmpty()) return@submit
+                    if (!warmed || work.busy || buffer.isEmpty()) return@submit
                     val password = buffer.toCharArray()
                     buffer.clear()
                     length = 0
