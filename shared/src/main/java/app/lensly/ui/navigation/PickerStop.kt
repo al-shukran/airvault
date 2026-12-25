@@ -6,8 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 /**
  * The launches that the app makes itself. The system document picker runs in its own activity, so this app stops while it is
  * open. [arm] is called before such a launch, and the next stop it causes does not lock the vault, or the import could never
- * finish. [takeStop] is consulted on every stop and disarms at once, so any later stop locks as usual. [disarm] runs when the
- * launch returns, in case its stop was never seen.
+ * finish. Under a policy that locks on a stop, the App Password is asked again after it (see [LockRules.confirmAfterStop]). [takeStop] is
+ * consulted on every stop and disarms at once, so any later stop locks as usual. [disarm] runs when the launch returns, in case its stop
+ * was never seen.
  *
  * A launch counts as open from [arm] until [disarm], and a prompt that the system shows over the app, such as the camera
  * permission prompt, counts from [hold] until [release]. A scanner screen itself is not a launch: the idle lock runs while it is shown. An open launch keeps a policy's idle countdown waiting, see [LockRules]. The return of a launch is recorded as

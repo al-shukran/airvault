@@ -3,7 +3,6 @@ package app.lensly.ui.navigation
 import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -357,7 +356,8 @@ internal fun rememberWalletListing(
 /**
  * The catalog import. The owner picks a file with the system picker, which needs no permission and works offline. The
  * bytes are read with a size cap, checked against the release key and the baked catalog, and stored by
- * [RegistryHolder]. Reading and checking run off the main thread, and the sign flow sees an accepted package at once.
+ * [RegistryHolder]. Reading and checking run off the main thread, and the sign flow sees an accepted package at once. The App Password is asked
+ * on the way back from the picker, before the file is read (see [rememberPickerLauncher]).
  */
 @Composable
 private fun RegistryImportRoute(navController: NavHostController, gate: VaultGate) {
@@ -365,22 +365,16 @@ private fun RegistryImportRoute(navController: NavHostController, gate: VaultGat
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<ImportState>(ImportState.Idle) }
-    val chooseFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        PickerStop.disarm()
-        if (uri != null) {
-            state = ImportState.Checking
-            scope.launch {
-                state = withContext(Dispatchers.IO) { importPackage(context, uri) }
-            }
+    val chooseFile = rememberPickerLauncher(gate, ActivityResultContracts.OpenDocument()) { uri ->
+        state = ImportState.Checking
+        scope.launch {
+            state = withContext(Dispatchers.IO) { importPackage(context, uri) }
         }
     }
 
     RegistryImportScreen(
         state = state,
-        onChooseFile = {
-            PickerStop.arm()
-            chooseFile.launch(arrayOf("*/*"))
-        },
+        onChooseFile = { chooseFile(arrayOf("*/*")) },
         onBack = { navController.popBackStack() },
     )
 }

@@ -211,6 +211,9 @@ private fun OpenHiddenOnDebugLaunch(navController: NavHostController, request: I
  * The Hidden Area is entered from outside only through its gate. A move from outside it straight to another of its screens comes from a
  * screen that a lock has already left, still composed while it animates out: work that ends late, such as a device prompt, navigates from
  * there. Such a move is undone at once, so the lock ends on the cover (#3813).
+ *
+ * While the App Password is due again ([VaultGate.confirmDue]), [GateRoutes.CONFIRM_PASSWORD] is the only screen that may show. Arriving on any
+ * other one, the cover included, locks the vault and ends on the cover.
  */
 @Composable
 fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
@@ -219,7 +222,9 @@ fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
         val listener = NavController.OnDestinationChangedListener { _, destination, _ ->
             val entered = outside && destination.inHiddenGraph()
             outside = !destination.inHiddenGraph()
-            if (entered && destination.route != GateRoutes.GATE) leaveHidden(navController, gate)
+            val stale = entered && destination.route != GateRoutes.GATE
+            val unconfirmed = gate.confirmDue() && destination.route != GateRoutes.CONFIRM_PASSWORD
+            if (stale || unconfirmed) leaveHidden(navController, gate)
         }
         navController.addOnDestinationChangedListener(listener)
         onDispose { navController.removeOnDestinationChangedListener(listener) }
@@ -228,8 +233,9 @@ fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
 
 /**
  * When the policy locks on a stop ([LockPolicy.lockWhenBackgrounded]), leaving the foreground locks the vault and the back stack returns
- * to the camera, so the app reopens on the camera. Configuration changes such as rotation also stop the activity, so they are excluded,
- * and a stop that an own launch causes never locks.
+ * to the camera, so the app reopens on the camera. Configuration changes such as rotation also stop the activity, so they are excluded.
+ * A stop that an own launch causes does not lock. Under such a policy it puts the App Password step before the screen that made the launch,
+ * so every way back meets the step first (see [askAppPasswordAgain]).
  */
 @Composable
 fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: VaultGate, policy: LockPolicy = LockPolicy.LENSLY) {
@@ -239,10 +245,15 @@ fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: Vault
     DisposableEffect(lifecycleOwner, navController) {
         val observer = LifecycleEventObserver { _, event ->
             val rotating = context.findActivity()?.isChangingConfigurations == true
+            // The app shows again, so the launch is over, also when a recreated screen never hears its result.
+            if (event == Lifecycle.Event.ON_START && gate.confirmDue()) PickerStop.disarm()
             if (event == Lifecycle.Event.ON_STOP && !rotating) {
                 // The document picker and the other launches of the app stop it on purpose. Their stop does not lock the vault.
                 val causedByLaunch = PickerStop.takeStop()
-                if (LockRules.lockOnStop(current, causedByOwnLaunch = causedByLaunch)) leaveHidden(navController, gate)
+                when {
+                    LockRules.lockOnStop(current, causedByOwnLaunch = causedByLaunch) -> leaveHidden(navController, gate)
+                    LockRules.confirmAfterStop(current, causedByOwnLaunch = causedByLaunch) -> askAppPasswordAgain(navController, gate)
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

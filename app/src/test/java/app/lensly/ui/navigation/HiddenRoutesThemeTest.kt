@@ -107,6 +107,8 @@ class HiddenRoutesThemeTest {
         val routes = HiddenRoute::class.java.declaredFields
             .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java && it.name !in NOT_PAGES }
             .map { it.isAccessible = true; it.get(null) as String }
+            // The App Password asked again shows while the vault is open, as these pages do, and follows the system theme like them.
+            .plus(GateRoutes.CONFIRM_PASSWORD)
             .sorted()
         assertTrue(routes.size > 40, "only ${routes.size} routes found")
         var current by mutableStateOf("")

@@ -49,6 +49,11 @@ class GateScreenshotTest {
     }
 
     @Test
+    fun confirmPassword() = compose.clearAirSnapshot("lumio_confirm_password") {
+        ClearAirGateLook.ConfirmPassword(unlock(length = 6))
+    }
+
+    @Test
     fun unavailable() = compose.clearAirSnapshot("lumio_unavailable") {
         ClearAirGateLook.Unavailable(detail = null, onClose = {})
     }

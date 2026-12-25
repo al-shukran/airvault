@@ -94,6 +94,15 @@ class VaultGate private constructor(
     /** The attachment kept for the open session, or null while the vault is locked or the app keeps none. */
     fun sessionAttachment(): SessionAttachment? = holder.sessionAttachment()
 
+    /** Whether the App Password must be given again before a screen may use the open session, as [VaultHolder.confirmDue] says. */
+    fun confirmDue(): Boolean = holder.confirmDue()
+
+    /** Asks for the App Password again, as [VaultHolder.requireConfirm] does. False while the vault is locked. */
+    internal fun requireConfirm(): Boolean = holder.requireConfirm()
+
+    /** Ends what [requireConfirm] asked for, after an accepted App Password. False when a lock came first. */
+    internal fun confirmed(): Boolean = holder.confirmed()
+
     /** Marks the start of an unlock. Pass the value to [adopt]. */
     fun unlockEpoch(): Long = holder.unlockEpoch()
 
