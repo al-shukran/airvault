@@ -503,6 +503,41 @@ class WalletPad(
         }
     }
 
+    /**
+     * Takes one unused slot, readies it and has [writeKey] write the new wallet's key file into it, all under the pad's lock: a slot that has
+     * left the list and holds no key yet looks like an old wallet's folder, which the promotion cleanup of any open session would release
+     * (see [releaseOld]). With no unused slot, and when [oldFirst] says that old folders are left, one of them is released first, so the store
+     * does not grow. [oldFirst] is asked under the pad's lock, so no wallet of a later Decoy Vault is made between its answer and the release.
+     * Returns the id.
+     */
+    fun takeFor(oldFirst: () -> Boolean, writeKey: (String) -> Unit): String = locked {
+        if (freeSlots().isEmpty() && oldFirst()) {
+            layout.wallets.list().orEmpty().sorted().firstOrNull { isOld(it) }?.let { release(listOf(it)) }
+        }
+        val id = take() ?: UUID.randomUUID().toString()
+        clearForWallet(id)
+        writeKey(id)
+        id
+    }
+
+    /**
+     * Makes wallet folder [id] an unused slot of this vault when it is an old one (see [isOld]). The check runs under the pad's lock. The
+     * overwrite runs outside it, so nothing else waits for it, and [RELEASING] keeps every other session off the folder meanwhile.
+     */
+    fun releaseOld(id: String) {
+        if (!locked { isOld(id) && RELEASING.add(id) }) return
+        try {
+            WalletFolder.makeUnused(layout.walletDir(id), keys)
+            locked { write(freeSlots() + id) }
+        } finally {
+            locked { RELEASING.remove(id) }
+        }
+    }
+
+    /** True when folder [id] holds a key file that is not this vault's, and this vault does not list it as unused. A folder without a key file is still being written. */
+    private fun isOld(id: String): Boolean =
+        id !in RELEASING && layout.walletKeyFile(id).isFile && id !in freeSlots() && !ownsWallet(keys, layout, ownerKey, id)
+
     private inline fun <T> locked(block: () -> T): T = synchronized(LOCK, block)
 
     companion object {
@@ -512,6 +547,9 @@ class WalletPad(
          * file and the wallet folders it changes, so no other lock is taken inside it.
          */
         private val LOCK = Any()
+
+        /** The folders that a [releaseOld] is overwriting. Read and changed under [LOCK]. */
+        private val RELEASING = mutableSetOf<String>()
 
         /** Test hook: called inside [write], after the other section is read and before the file is written. */
         @Volatile
@@ -551,11 +589,20 @@ class VaultSession constructor(
     private var vaultKey: ByteArray? = vaultKey
 
     /**
-     * True while this session is the promoted vault of a Duress unlock whose cleanup has not finished (see [Vault.unlock]). The old
-     * vault's folders are still unreleased then, so a wallet takes one of them over before the store grows (see [createWallet]).
-     * Used by :vault.
+     * Answers whether this session is the promoted vault of a Duress unlock whose cleanup has not finished (see [Vault.unlock]). The old
+     * vault's folders are still unreleased then, so a wallet takes one of them over before the store grows (see [createWallet]). It is asked
+     * each time, since the cleanup of another session may finish the promotion. Used by :vault.
      */
-    @Volatile var promotionPending = false
+    @Volatile var promotionPending: () -> Boolean = { false }
+
+    /** What the app's hook returned for the last unlock by password when this session opened (see [Vault]). Used by :vault and Lumio. */
+    @Volatile var openMark = 0
+
+    /** Held by each step of the promotion cleanup, and taken by [stopCleanup]. A thread that holds the session's lock never takes it. */
+    private val cleanupLock = Any()
+
+    /** Set by [stopCleanup], so no further step of the promotion cleanup starts and [close] waits for at most one. */
+    @Volatile private var cleanupStopped = false
 
     /** The wallet ids this session owns, sorted, once a scan has checked every folder. Null until then, and after a wallet is created or deleted. */
     private var owned: List<String>? = null
@@ -583,27 +630,51 @@ class VaultSession constructor(
         val key = requireOpen()
         writes++
         owned = null
+        val writeKey = { id: String ->
+            val walletKey = ByteArray(WALLET_KEY_BYTES).also { SecureRandom().nextBytes(it) }
+            try {
+                WalletFolder.writeKeyFile(layout.walletDir(id), keys, key, id, walletKey)
+            } finally {
+                Arrays.fill(walletKey, 0)
+            }
+        }
         // The old vault's folders reach the free list only when the promotion cleanup releases them. A wallet made before that takes one over
         // instead of adding folders, which would show twice the usual count for the rest of the vault's life.
-        if (pad != null && promotionPending && layout.promotionMarker.exists() && pad.freeSlots().isEmpty()) releaseOneOldFolder(key, pad)
-        val unused = pad?.take()
-        val id = unused ?: UUID.randomUUID().toString()
-        val dir = layout.walletDir(id)
-        if (unused != null) pad.clearForWallet(id) else dir.mkdirs()
-        val walletKey = ByteArray(WALLET_KEY_BYTES).also { SecureRandom().nextBytes(it) }
-        try {
-            WalletFolder.writeKeyFile(dir, keys, key, id, walletKey)
-        } finally {
-            Arrays.fill(walletKey, 0)
-        }
-        id
+        pad?.takeFor(oldFirst = promotionPending, writeKey)
+            ?: UUID.randomUUID().toString().also {
+                layout.walletDir(it).mkdirs()
+                writeKey(it)
+            }
     }
 
-    /** Releases the first wallet folder that this vault does not own into its own free list, as the promotion cleanup would. */
-    private fun releaseOneOldFolder(key: ByteArray, pad: WalletPad) {
-        val id = layout.wallets.list().orEmpty().sorted().firstOrNull { layout.walletKeyFile(it).isFile && !ownsWallet(keys, layout, key, it) } ?: return
-        pad.release(listOf(id))
+    /**
+     * Runs one [step] of the promotion cleanup. [close] waits for the step under way and no step starts after it, so a closed session means
+     * that the cleanup has stopped writing. A step takes the session lock only for a read. So a call on this session waits for a step only when
+     * it needs what the step holds: a [createWallet] or a [putVaultRecord] may wait for one overwrite, with the session lock held.
+     *
+     * @throws VaultSessionClosed when the session is closed or closing, or after [stopCleanup].
+     * Used by :vault.
+     */
+    fun cleanupStep(step: () -> Unit): Unit = synchronized(cleanupLock) {
+        if (cleanupStopped) throw VaultSessionClosed()
+        step()
     }
+
+    /** Ends the promotion cleanup of this session: when it returns no step is under way, and none starts any more. Used by :vault. */
+    fun stopCleanup() {
+        cleanupStopped = true
+        synchronized(cleanupLock) {}
+    }
+
+    /**
+     * One step of the promotion cleanup: makes wallet folder [id] an unused slot of this vault, unless this vault owns it or lists it as
+     * unused (see [WalletPad.releaseOld]). It needs no session lock, since [close] zeroes the pad's keys only after the step.
+     * Used by :vault.
+     */
+    fun releaseOldFolder(id: String): Unit = cleanupStep { checkNotNull(pad) { "The session has no wallet pad." }.releaseOld(id) }
+
+    /** The last step of the promotion cleanup on the wallet folders, see [WalletPad.trim]. Used by :vault. */
+    fun trimPad(): Unit = cleanupStep { checkNotNull(pad) { "The session has no wallet pad." }.trim() }
 
     /**
      * Stores [bytes] as record [name] of wallet [walletId], replacing any earlier value. The name must be one a wallet folder holds, see
@@ -1011,8 +1082,12 @@ class VaultSession constructor(
         if (stored) PendingPhotoKey.discard(layout, keys) else PendingPhotoKey.erase(layout, keys)
     }
 
-    /** Zeroes the Vault Key and the pad key. Any later call on this session throws [VaultSessionClosed]. */
+    /**
+     * Zeroes the Vault Key and the pad key. Any later call on this session throws [VaultSessionClosed]. It waits for the step of the promotion
+     * cleanup that is under way (see [cleanupStep]), so do not call it while holding the session lock.
+     */
     fun close() {
+        stopCleanup()
         synchronized(this) {
             vaultKey?.let { Arrays.fill(it, 0) }
             vaultKey = null

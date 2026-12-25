@@ -214,10 +214,11 @@ class BrowserRulesTest {
     private inner class Phone {
         val folder = File(tmp.root, "app_webview")
         val pending = File(tmp.root, "pending")
+        val unchecked = File(tmp.root, "unchecked")
         var cleared = 0
 
         /** A process of Lumio on this phone: a restart is a new one. */
-        fun process() = WebsiteData(listOf(folder), pending) { cleared++ }
+        fun process() = WebsiteData(listOf(folder), pending, unchecked) { cleared++ }
 
         fun write() = File(folder.apply { mkdirs() }, "Cookies").writeText("session")
     }
@@ -289,6 +290,31 @@ class BrowserRulesTest {
         running.webViewMade()
         running.purge(cache(seed = 9))
         assertEquals(2, phone.cleared)
+    }
+
+    @Test
+    fun thePurgeOfAnEarlierUnlockLeavesTheMarkOfALaterOne() {
+        val phone = Phone()
+        phone.write()
+        val running = phone.process()
+        val earlier = running.markUnchecked()
+        val later = running.markUnchecked()
+        running.checked(earlier)
+        assertTrue(phone.unchecked.exists())
+        running.checked(later)
+        phone.process().deleteAtStart()
+        assertTrue(phone.folder.exists(), "Checked data stays.")
+    }
+
+    @Test
+    fun uncheckedDataThatARunningEngineHoldsGoesAtTheNextStart() {
+        val phone = Phone()
+        phone.write()
+        phone.process().apply { webViewMade() }.markUnchecked()
+        assertTrue(phone.folder.exists())
+        phone.process().deleteAtStart()
+        assertFalse(phone.folder.exists())
+        assertFalse(phone.unchecked.exists() || phone.pending.exists())
     }
 
     @Test
