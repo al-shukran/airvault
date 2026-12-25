@@ -16,6 +16,7 @@ object SecretStringScan {
         "StringBuilder" to Regex("""\b(StringBuilder|buildString)\b"""),
         "Mnemonic.of(" to Regex("""\bMnemonic\.of\("""),
         "Mnemonic.toSeed(" to Regex("""\bMnemonic\.toSeed\("""),
+        "MnemonicUtils.generateMnemonic(" to Regex("""\bMnemonicUtils\.generateMnemonic\("""),
         // deriveSeed() takes the default "" passphrase, a String; a literal or orEmpty() is a String too.
         "deriveSeed( with a String" to Regex("""\bderiveSeed\(\s*(\)|"|[^)]*\.orEmpty\(\))"""),
     )
