@@ -126,6 +126,7 @@ class PositionDetailTest {
     )
 
     private var detail by mutableStateOf<Pair<MarketApp, PositionState?>?>(null)
+    private var shownAddressReaders by mutableStateOf(emptyList<String>())
 
     private fun showDetail(
         name: String,
@@ -135,15 +136,17 @@ class PositionDetailTest {
         reading: Boolean = false,
         nowMs: Long = at + 120_000L,
         fontScale: Float = 1f,
+        addressReaders: List<String> = emptyList(),
     ) {
         detail = named(name) to state
+        shownAddressReaders = addressReaders
         compose.setContent {
             ClearAirTheme {
                 val density = LocalDensity.current.density
                 CompositionLocalProvider(LocalDensity provides Density(density, fontScale)) {
                     val (shown, shownState) = checkNotNull(detail)
                     RowStack(Modifier.verticalScroll(rememberScrollState())) {
-                        PositionDetailScreen(shown, shownState, hidden, offline, reading, nowMs, { retried++ }, ZoneId.of("UTC"))
+                        PositionDetailScreen(shown, shownState, hidden, offline, reading, nowMs, { retried++ }, ZoneId.of("UTC"), shownAddressReaders)
                         PositionDetailFooter(shown, onOpen = { opened += shown.name })
                     }
                 }
@@ -193,7 +196,7 @@ class PositionDetailTest {
         compose.onNodeWithText("ETH · Long", ignoreCase = true).fetchSemanticsNode()
         compose.onNodeWithText("SOL · Short", ignoreCase = true).fetchSemanticsNode()
         says("Liquidation price")
-        says("Read from Hyperliquid · Updated 2 min ago")
+        says("Read from Hyperliquid · Ethereum account addresses sent to Hyperliquid · Updated 2 min ago")
     }
 
     @Test
@@ -273,6 +276,30 @@ class PositionDetailTest {
             says(text)
             compose.onAllNodesWithText("$", substring = true).assertCountEquals(0)
         }
+    }
+
+    /** The address-send disclosure is on the body while a read starts and for each state with no figures, not only after a read. */
+    @Test
+    fun theAddressSendIsDisclosedWhileAReadStartsAndInEveryStartingState() {
+        val disclosure = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        showDetail("Hyperliquid", PositionState.Loading, addressReaders = listOf("Hyperliquid", "Lighter"))
+
+        says(disclosure)
+        says("Reading positions…")
+        listOf(PositionState.Failed, PositionState.None, null).forEach { state ->
+            show("Hyperliquid", state)
+            says(disclosure)
+        }
+        show("Hyperliquid", PositionState.Loading)
+        says(disclosure)
+    }
+
+    @Test
+    fun noAddressDisclosureShowsWhenNoReadersReceiveAddresses() {
+        showDetail("Hyperliquid", PositionState.Loading)
+
+        says("Reading positions…")
+        compose.onAllNodesWithText("To read positions, Lumio sends", substring = true, useUnmergedTree = true).assertCountEquals(0)
     }
 
     @Test
@@ -447,6 +474,53 @@ class PositionDetailTest {
 
         assertEquals(LumioRoute.EXPLORE_CATEGORY, nav.currentDestination?.route)
         sheetIsShown(false)
+    }
+
+    @Test
+    fun positionDetailsDisclosesTheAddressSendWhileItsReadStarts() {
+        val disclosure = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        val called = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val release = CountDownLatch(1)
+        val sent = java.util.concurrent.CopyOnWriteArrayList<String>()
+        app.positionReadersOf = {
+            listOf("Hyperliquid", "Lighter").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        called += accounts.map { it.address }
+                        check(release.await(10, TimeUnit.SECONDS))
+                        sent += accounts.map { it.address }
+                        return PositionRead.Read(emptyList(), 1L)
+                    }
+                }
+            }
+        }
+        openVault(side = null, display = null)
+        goOnline()
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ClearAirTheme {
+                val controller = rememberNavController().also { nav = it }
+                NavHost(navController = controller, startDestination = LumioRoute.position("Hyperliquid")) {
+                    marketRoutes(navController = controller, gate = app.vaultGate, selection = NetworkSelection(), listVersion = 0, onLock = {})
+                }
+            }
+        }
+        var frames = 0
+        while (compose.onAllNodesWithText(disclosure, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the disclosure did not appear", frames++ < 200)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        says("Reading positions…")
+        assertEquals("no reader may be called before the disclosure is shown", emptyList<String>(), called)
+        assertEquals(emptyList<String>(), sent)
+        compose.mainClock.autoAdvance = true
+        release.countDown()
+        compose.waitUntil(timeoutMillis = 10_000) { sent.size == 2 }
+        says(disclosure)
     }
 
     @Test

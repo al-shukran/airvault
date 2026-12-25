@@ -58,6 +58,8 @@ class CategoryPositionsTest {
         positions: Positions,
         category: MarketCategory = MarketCategory.LEND_AND_BORROW,
         hidden: Boolean = false,
+        addressReaders: List<String> = emptyList(),
+        initialChip: MarketChip = MarketChip.ALL,
     ) {
         shown = positions
         compose.setContent {
@@ -66,7 +68,7 @@ class CategoryPositionsTest {
                     CategoryScreen(
                         apps = MarketApps.ALL,
                         category = category,
-                        initialChip = MarketChip.ALL,
+                        initialChip = initialChip,
                         registry = app.registry,
                         positions = shown,
                         hidden = hidden,
@@ -74,6 +76,7 @@ class CategoryPositionsTest {
                         onOpen = { opened += it.name },
                         nowMs = at + 120_000L,
                         zone = ZoneId.of("UTC"),
+                        addressReaders = addressReaders,
                     )
                 }
             }
@@ -107,6 +110,29 @@ class CategoryPositionsTest {
         says("$", times = 0)
         says("No position found", times = 0)
         says("app.aave.com")
+    }
+
+    @Test
+    fun aStartingReadDisclosesTheAddressSendBeforeTheFigures() {
+        show(
+            Positions(mapOf("Aave" to PositionState.Loading), reading = true),
+            addressReaders = listOf("Hyperliquid", "Lighter"),
+        )
+
+        says("To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter. Reading positions…")
+    }
+
+    @Test
+    fun aChipWithNoAppStillShowsTheAddressDisclosure() {
+        show(
+            Positions(mapOf("Hyperliquid" to PositionState.Loading)),
+            category = MarketCategory.RESTAKING,
+            initialChip = MarketChip.SOLANA,
+            addressReaders = listOf("Hyperliquid", "Lighter"),
+        )
+
+        says("To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter.")
+        says("No Solana App")
     }
 
     @Test

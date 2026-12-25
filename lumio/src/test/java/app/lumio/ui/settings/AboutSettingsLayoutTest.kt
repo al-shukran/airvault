@@ -50,4 +50,11 @@ class AboutSettingsLayoutTest {
         val sources = compose.onNodeWithText("Data Sources", ignoreCase = true).fetchSemanticsNode().positionInRoot
         assertTrue(sources.y > airGap.y, "Data Sources sits after the frame's last element")
     }
+
+    @Test
+    fun theDataSourcesListNamesHyperliquidAndLighter() {
+        showAbout()
+        compose.onNodeWithText("Trading Apps", useUnmergedTree = true).fetchSemanticsNode()
+        compose.onNodeWithText("Hyperliquid and Lighter", useUnmergedTree = true).fetchSemanticsNode()
+    }
 }

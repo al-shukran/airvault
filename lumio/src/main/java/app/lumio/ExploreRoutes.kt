@@ -37,6 +37,7 @@ import app.lumio.market.RecentSites
 import app.lumio.market.positions.PositionReader
 import app.lumio.market.positions.Positions
 import app.lumio.market.positions.positionAccounts
+import app.lumio.portfolio.ChainFamily
 import app.lumio.ui.shell.rememberOnline
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -49,6 +50,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.lumio.network.NetworkMode
@@ -143,7 +145,7 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
         if (vault != null && session != null) screenRead { RecentSites.entries(vault.cache, walletIdsOf(session)) }?.let { value = it }
     }
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
-    val positions = rememberPositions(navController, gate, selection, listVersion, readers)
+    val page = rememberPositionPage(navController, gate, selection, listVersion, readers)
     val hidden = !rememberDisplay(app).showAssets
     TabRoute(tab = LumioTab.EXPLORE, navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = onLock) {
         ExploreMarketScreen(
@@ -159,13 +161,15 @@ private fun ExploreMarketRoute(navController: NavHostController, gate: VaultGate
             },
             onNetwork = { navController.navigate(LumioRoute.EXPLORE_NETWORK) },
             onArticle = { id -> navController.navigate(LumioRoute.article(id)) },
-            positions = positions,
+            positions = page.positions,
             readerApps = readers.map { it.app }.toSet(),
             hidden = hidden,
             positionsRead = selection.mode == NetworkMode.MAINNET,
             onCategory = { category, chip -> navController.navigate(LumioRoute.category(category, chip)) },
             onMore = { chip -> navController.navigate(LumioRoute.more(chip)) },
             onOpen = openSite,
+            addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }
@@ -207,39 +211,91 @@ private fun rememberOpenApp(navController: NavHostController, gate: VaultGate, s
 /** The one thread that a position board is called from. It is not the main thread, since its readers read the vault's settings. */
 private val POSITIONS_THREAD = Dispatchers.Default.limitedParallelism(1)
 
+/** The readers whose own server receives every Ethereum account's address when a position read runs: Hyperliquid and Lighter. */
+private val ADDRESS_READERS = listOf("Hyperliquid", "Lighter")
+
+/** Ethereum mainnet's chain ID: the network Hyperliquid and Lighter read, and whose switch stops their sends. */
+private const val ETHEREUM_CHAIN_ID = 1L
+
+/** One page's position read: the [positions] shown, the readers whose servers receive every Ethereum account address for the read
+ * ([addressReaders]), and [onAddressDisclosureShown], which the screen calls once the disclosure line is in the composition. */
+private class PositionPage(
+    val positions: Positions,
+    val addressReaders: List<String>,
+    val onAddressDisclosureShown: () -> Unit,
+)
+
 /**
- * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes. The readers read mainnet,
- * so the testnet side asks nothing and shows no figure. Figures of another wallet are never returned: each set of accounts has its own board.
+ * The positions of all accounts of the current wallet, read each time the page opens and when the connection comes or goes, and the readers whose
+ * servers receive every Ethereum account address for that read. One load of the wallets, the side and the EVM settings decides both the read and
+ * the disclosure: the read starts only once they have loaded, and when addresses will be sent, one frame after the disclosure is composed so the
+ * note naming the receivers can be seen before any address leaves the phone. The readers read mainnet, so the testnet side asks nothing and shows
+ * no figure. Figures of another wallet are never returned: each set of accounts has its own board.
  */
 @Composable
-private fun rememberPositions(
+private fun rememberPositionPage(
     navController: NavHostController,
     gate: VaultGate,
     selection: NetworkSelection,
     listVersion: Int,
     readers: List<PositionReader>,
     attempt: Int = 0,
-): Positions {
+): PositionPage {
     val vault = (LocalContext.current.applicationContext as LumioApp).lumioVault()
     val session = gate.openSession()
     val listed = pairedWalletsOrNull(navController, gate, listVersion)
     val wallet = listed.orEmpty().active(selection) { it.id }
     val sideRead = rememberSideRead(session, selection)
+    val online = rememberOnline()
+    val settings by produceState<EvmSettings?>(initialValue = null, session) {
+        if (session != null) screenRead { EvmSettingsStore.read(session) }?.let { value = it }
+    }
     val accounts = remember(wallet, sideRead, selection.mode) {
         wallet?.takeIf { sideRead && selection.mode == NetworkMode.MAINNET }?.let(::positionAccounts)
     }
     val board = remember(vault, accounts) { if (accounts == null) null else vault?.positionBoard(accounts, readers) }
-    val online = rememberOnline()
-    // A new attempt reads again, as Retry asks.
-    LaunchedEffect(board, online, attempt) {
-        if (board != null && accounts != null) screenRead(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
+    val built = readers.map { it.app }.toSet()
+    val ethereumAccounts = accounts?.get(ChainFamily.EVM).orEmpty()
+    val ethereumOn = settings?.enabled?.contains(ETHEREUM_CHAIN_ID) == true
+    val disclosureShown = remember(session) { mutableStateOf(false) }
+    // Every condition that decides whether addresses go out also decides the note that names the receivers, read once here for both.
+    val addressReaders = if (
+        session != null && online && sideRead && selection.mode == NetworkMode.MAINNET && ethereumOn && ethereumAccounts.isNotEmpty()
+    ) {
+        ADDRESS_READERS.filter { it in built }
+    } else {
+        emptyList()
+    }
+    val inputsLoaded = session != null && listed != null && sideRead && settings != null
+    val mayRead = inputsLoaded && (addressReaders.isEmpty() || disclosureShown.value)
+    // A new attempt reads again, as Retry asks. When addresses will be sent, the read waits for the screen state that composes the disclosure,
+    // then one frame, so the note naming the receivers is on screen before any address leaves the phone.
+    LaunchedEffect(board, online, attempt, mayRead, addressReaders) {
+        if (mayRead && board != null && accounts != null) {
+            if (addressReaders.isNotEmpty()) withFrameNanos { }
+            screenRead(POSITIONS_THREAD) { board.read(accounts, offline = !online) }
+        }
     }
     // Keyed, so the first frame of another board does not show the last one's figures. The key is never null: a null key here makes the page
     // lose its saved state, such as the chip and the typed text, when a screen pushed over it closes.
     // With no board yet, a reader's app is being read while the paired wallets are still being read (#4258). Otherwise nothing is read, and each app says so.
     val reading = listed == null && session != null && selection.mode == NetworkMode.MAINNET
-    return if (board == null) Positions(readers.associate { it.app to if (reading) PositionState.Loading else PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
+    val positions = if (board == null) Positions(readers.associate { it.app to if (reading) PositionState.Loading else PositionState.NotRead }) else key(board) { board.positions.collectAsState().value }
+    return PositionPage(positions, addressReaders, onAddressDisclosureShown = { disclosureShown.value = true })
 }
+
+/** The page's position read while a session is open; without one nothing is read and the page stays where it is. */
+@Composable
+private fun rememberPage(
+    navController: NavHostController,
+    gate: VaultGate,
+    selection: NetworkSelection,
+    listVersion: Int,
+    readers: List<PositionReader>,
+    attempt: Int,
+): PositionPage =
+    if (gate.openSession() == null) PositionPage(Positions(), emptyList(), {}) else rememberPositionPage(navController, gate, selection, listVersion, readers, attempt)
+
 
 /** The marketplace's pages under the Explore tab: a category page and the More page, each opened on the chip it was chosen with, and Position Details. */
 internal fun NavGraphBuilder.marketRoutes(
@@ -288,18 +344,6 @@ internal fun NavGraphBuilder.marketRoutes(
     }
 }
 
-/** The positions of a category page or of Position Details, where a session is open. Without one nothing is read, and the page stays where it is. */
-@Composable
-private fun rememberPagePositions(
-    navController: NavHostController,
-    gate: VaultGate,
-    selection: NetworkSelection,
-    listVersion: Int,
-    readers: List<PositionReader>,
-    attempt: Int,
-): Positions =
-    if (gate.openSession() == null) Positions() else rememberPositions(navController, gate, selection, listVersion, readers, attempt)
-
 /**
  * A marketplace category page, opened on [chip], under a page header and without the tab bar. A category with positions reads them as the page
  * opens, and holds the options sheet of its rows. [onOpen] opens an app.
@@ -323,8 +367,9 @@ internal fun CategoryRoute(
     session ?: return
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
-    val positions =
-        if (category in WITH_POSITIONS) rememberPagePositions(navController, gate, selection, listVersion, readers, attempt) else Positions()
+    val page =
+        if (category in WITH_POSITIONS) rememberPage(navController, gate, selection, listVersion, readers, attempt) else PositionPage(Positions(), emptyList(), {})
+    val positions = page.positions
     val hidden = !rememberDisplay(app).showAssets
     val apps = MarketApps.listed(BuildConfig.DEBUG)
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -363,6 +408,8 @@ internal fun CategoryRoute(
             onOpen = onOpen,
             onOptions = { optionsFor = it.name },
             onDetails = details,
+            addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }
@@ -392,7 +439,7 @@ internal fun PositionRoute(
     if (listed == null) return
     val readers = remember(session) { session?.let(app.positionReadersOf).orEmpty() }
     var attempt by remember { mutableIntStateOf(0) }
-    val positions = rememberPagePositions(navController, gate, selection, listVersion, readers, attempt)
+    val page = rememberPage(navController, gate, selection, listVersion, readers, attempt)
     val hidden = !rememberDisplay(app).showAssets
     SettingsFrame(
         title = listed.name,
@@ -404,12 +451,14 @@ internal fun PositionRoute(
     ) {
         PositionDetailScreen(
             app = listed,
-            state = positions.of(listed.name),
+            state = page.positions.of(listed.name),
             hidden = hidden,
-            offline = positions.offline,
-            reading = positions.reading,
+            offline = page.positions.offline,
+            reading = page.positions.reading,
             nowMs = WallClock.nowMs(),
             onRetry = { attempt++ },
+            addressReaders = page.addressReaders,
+            onAddressDisclosureShown = page.onAddressDisclosureShown,
         )
     }
 }

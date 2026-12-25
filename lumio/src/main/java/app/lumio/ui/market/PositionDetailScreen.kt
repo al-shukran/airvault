@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.FirstBaseline
@@ -42,10 +43,10 @@ import app.lumio.ui.wallets.updatedAgo
 import java.time.ZoneId
 
 /**
- * The body of Position Details: [app], then for each account that holds something in it the account, the network and each figure, and where and when
- * they were read. Earlier figures say their time, with Retry unless [offline]; "Reading again…" stands there while [reading]. A state with no
- * figures says what it is, never an amount. A null [state] is one not yet asked for, and shows the app alone. At a large font the note of the footer
- * ends this body.
+ * The body of Position Details: [app], then, while a read starts and names [addressReaders] whose servers receive the addresses, the disclosure of
+ * that send, then for each account that holds something in it the account, the network and each figure, and where and when they were read. Earlier
+ * figures say their time, with Retry unless [offline]; "Reading again…" stands there while [reading]. A state with no figures says what it is, never
+ * an amount. A null [state] is one not yet asked for, and shows the app alone. At a large font the note of the footer ends this body.
  */
 @Composable
 fun PositionDetailScreen(
@@ -57,8 +58,15 @@ fun PositionDetailScreen(
     nowMs: Long,
     onRetry: () -> Unit,
     zone: ZoneId = ZoneId.systemDefault(),
+    addressReaders: List<String> = emptyList(),
+    onAddressDisclosureShown: () -> Unit = {},
 ) {
     AppHead(app, detail = app.domain)
+    val disclosure = PositionFigures.addressDisclosure(addressReaders)
+    if (disclosure.isNotEmpty()) {
+        SideEffect { onAddressDisclosureShown() }
+        Note(disclosure)
+    }
     when (state) {
         is PositionState.Has -> {
             val fiat = LocalFiat.current
@@ -80,7 +88,9 @@ fun PositionDetailScreen(
                 }
             }
             val age = if (state.readAgainFailed) asOf.replaceFirstChar { it.uppercase() } else updatedAgo(nowMs - state.atMs)
-            Note("Read from ${sourceOf(app)} · $age")
+            // The server readers received every Ethereum account's address to read these figures, so the note says so too.
+            val sent = if (app.name in ADDRESS_SOURCES) " · Ethereum account addresses sent to ${app.name}" else ""
+            Note("Read from ${sourceOf(app)}$sent · $age")
         }
         PositionState.Loading -> Note("Reading positions…")
         PositionState.Failed -> {
@@ -219,6 +229,9 @@ private fun sourceOf(app: MarketApp): String = when (app.name) {
     "GMX" -> "Arbitrum, Avalanche and MegaETH"
     else -> app.network
 }
+
+/** The apps whose own server receives every Ethereum account's address to read the figures. */
+private val ADDRESS_SOURCES = setOf("Hyperliquid", "Lighter")
 
 private val FOOT_SIDE = 18.dp
 private val LINE_PADDING = 11.dp

@@ -289,6 +289,7 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
             ClearAirRow(title = stringResource(R.string.settings_sources_explorers_title), description = stringResource(R.string.settings_sources_explorers_body))
             ClearAirRow(title = stringResource(R.string.settings_sources_rpc_title), description = stringResource(R.string.settings_sources_rpc_body))
             ClearAirRow(title = stringResource(R.string.settings_sources_prices_title), description = stringResource(R.string.settings_sources_prices_body))
+            ClearAirRow(title = stringResource(R.string.settings_sources_trading_title), description = stringResource(R.string.settings_sources_trading_body))
             ClearAirNote(text = stringResource(R.string.settings_sources_thanks), modifier = Modifier.padding(top = ClearAirSpacing.xs))
         }
     }

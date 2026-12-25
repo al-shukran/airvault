@@ -68,6 +68,7 @@ class PerpsReadTest {
     private fun hyperliquid(
         subAccounts: JsonElement = recorded.getValue("subAccounts"),
         perpDexs: JsonElement = recorded.getValue("perpDexs"),
+        settings: EvmSettings = ON,
         state: (user: String, dex: String) -> Reply = { _, dex -> Reply(recorded.getValue("states").jsonObject.getValue(dex).toString()) },
     ) = HyperliquidReader(
         client { _, sent ->
@@ -78,6 +79,7 @@ class PerpsReadTest {
                 else -> state(body.getValue("user").text(), body.getValue("dex").text())
             }
         },
+        { settings },
         { AT },
     )
 
@@ -178,8 +180,9 @@ class PerpsReadTest {
     private val accounts = resource("lighter.json")
     private val notFound = Reply(resource("lighter-not-found.json").toString(), 400)
 
-    private fun lighter(answer: Reply = Reply(accounts.toString()), second: Reply = notFound) = LighterReader(
+    private fun lighter(answer: Reply = Reply(accounts.toString()), second: Reply = notFound, settings: EvmSettings = ON) = LighterReader(
         client { request, _ -> if (request.url.queryParameter("value") == lighterTrader.address) answer else second },
+        { settings },
         { AT },
     )
 
@@ -452,6 +455,32 @@ class PerpsReadTest {
     // The marketplace
 
     @Test
+    fun hyperliquidAndLighterAreNotAskedWithEthereumOff() {
+        val before = asked.size
+        val refusing = client { _, _ -> Reply("", 500) }
+        var settings = ON
+        val readers = perpsReaders(true, refusing, contracts(), { settings }).filter { it.app == "Hyperliquid" || it.app == "Lighter" }
+        assertEquals(listOf("Hyperliquid", "Lighter"), readers.map { it.app })
+        settings = EvmSettings(enabled = ON.enabled - 1L)
+        for (reader in readers) {
+            assertEquals(reader.app, PositionRead.NetworkOff(listOf("Ethereum")), read(reader, trader))
+            assertEquals(reader.app, listOf("Ethereum"), reader.switchedOff())
+        }
+        assertEquals(0, asked.size - before)
+        // On again, each asks: the switch is read on every read, not kept by the reader.
+        settings = ON
+        for (reader in readers) {
+            assertTrue(reader.app, read(reader, trader) !is PositionRead.NetworkOff)
+        }
+        assertTrue(asked.size > before)
+        // Off once more: no further request is sent.
+        val askedOn = asked.size
+        settings = EvmSettings(enabled = ON.enabled - 1L)
+        for (reader in readers) assertEquals(reader.app, PositionRead.NetworkOff(listOf("Ethereum")), read(reader, trader))
+        assertEquals(askedOn, asked.size)
+    }
+
+    @Test
     fun withTheMarketplaceOffNothingIsAsked() {
         val none = client { _, _ -> error("Asked.") }
         val contracts = object : ContractReads {
@@ -466,7 +495,7 @@ class PerpsReadTest {
 
     private companion object {
         const val AT = 1_797_254_000_000L
-        val ON = EvmSettings(enabled = setOf(42_161L, 43_114L, 4_326L))
+        val ON = EvmSettings(enabled = setOf(1L, 42_161L, 43_114L, 4_326L))
         val NO_POSITIONS = "0x" + "20".padStart(64, '0') + "0".repeat(64)
     }
 }

@@ -1,0 +1,1 @@
+Lumio now says before reading positions that it sends every Ethereum account address to Hyperliquid and Lighter, lists both under Trading Apps in Settings, and stops sending them when Ethereum is switched off.
