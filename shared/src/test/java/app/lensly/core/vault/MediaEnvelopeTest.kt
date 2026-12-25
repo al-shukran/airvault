@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.security.SecureRandom
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -177,6 +178,29 @@ class MediaEnvelopeTest {
         val plain = "plain photo bytes, not for the folder".toByteArray()
 
         assertFalse(sealed(plain).holds(plain))
+    }
+
+    @Test
+    fun refusesARepeatedFileKeyAndNoncePrefix() {
+        val fixed = object : SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) = bytes.fill(0x42)
+        }
+        val first = ByteArrayOutputStream()
+        MediaEnvelope.seal(publicKey, ByteArrayInputStream("first".toByteArray()), first, fixed)
+        open(first.toByteArray()).use { assertContentEquals("first".toByteArray(), it.readAll()) }
+
+        val refused = ByteArrayOutputStream()
+        assertFailsWith<NonceReuseException> {
+            MediaEnvelope.seal(publicKey, ByteArrayInputStream("second".toByteArray()), refused, fixed)
+        }
+        assertEquals(0, refused.size(), "nothing is written before the refusal")
+
+        // A different vault key derives a different file key, so the same fixed random bytes are allowed.
+        val otherPrivate = MediaEnvelope.newPrivateKey()
+        val other = ByteArrayOutputStream()
+        val otherPublic = MediaEnvelope.publicKeyOf(otherPrivate)
+        MediaEnvelope.seal(otherPublic, ByteArrayInputStream("third".toByteArray()), other, fixed)
+        open(other.toByteArray(), otherPrivate).use { assertContentEquals("third".toByteArray(), it.readAll()) }
     }
 
     private fun ByteArray.holds(part: ByteArray): Boolean =
