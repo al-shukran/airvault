@@ -132,6 +132,44 @@ class CommentPickerReturnTest {
         assertEquals(PAGE, route())
     }
 
+    /** One picker at a time, whichever row is tapped: a second one would stack over the first. */
+    @Test
+    fun byDefault_aSecondTapOpensNoSecondPicker() {
+        show(LockSettings().autoLock)
+        compose.onNodeWithText(IMPORT).performClick()
+        compose.onNodeWithText(EXPORT).performClick()
+        useThePicker(IMPORT, Intent.ACTION_OPEN_DOCUMENT, picked = FILE)
+
+        assertNull(shadowOf(compose.activity).nextStartedActivity, "one picker opens")
+        assertEquals(0, PickerStop.openCount)
+        awaitUntil { showing(IMPORT_USED) }
+        assertTrue(showing(IMPORT_USED), "the picked file is used")
+    }
+
+    /** With the app still in view beside the picker, a tap can open a second one. The cancel of the first then follows the file of the second. */
+    @Test
+    fun byDefault_aCancelAfterAPickedFileDoesNotDropIt() {
+        show(LockSettings().autoLock)
+        compose.onNodeWithText(IMPORT).performClick()
+        settle()
+        compose.runOnIdle {
+            event(Lifecycle.Event.ON_STOP)
+            event(Lifecycle.Event.ON_START)
+            event(Lifecycle.Event.ON_RESUME)
+        }
+        compose.onNodeWithText(IMPORT).performClick()
+        settle()
+        compose.runOnIdle {
+            val shadow = shadowOf(compose.activity)
+            val asked = shadow.nextStartedActivity
+            shadow.receiveResult(asked, Activity.RESULT_OK, Intent().setData(FILE))
+            shadow.receiveResult(asked, Activity.RESULT_CANCELED, null)
+        }
+
+        awaitUntil { showing(IMPORT_USED) }
+        assertTrue(showing(IMPORT_USED), "the picked file is used")
+    }
+
     private fun assertAsksBeforeTheFileIsUsed(row: String, action: String, used: String) {
         useThePicker(row, action, picked = FILE)
 

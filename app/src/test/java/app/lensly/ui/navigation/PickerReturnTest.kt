@@ -146,6 +146,26 @@ class PickerReturnTest {
         assertEquals(1, reads, "the picked file is read once")
     }
 
+    /** Two pickers would stack, and the cancel of the lower one would come after the file of the upper one. */
+    @Test
+    fun aDoubleTapOpensOnePickerAndItsFileIsRead() {
+        choose()
+        choose()
+        assertEquals(1, PickerStop.openCount)
+        comeBack(picked = file)
+        assertNull(shadowOf(compose.activity).nextStartedActivity, "one picker opens")
+
+        assertAsked()
+        enter(APP)
+        awaitUntil { reads > 0 && route() == HiddenRoute.CATALOG }
+        assertEquals(1, reads)
+
+        // The guard ends with the picker: the next tap opens one again.
+        awaitUntil { showing(CHOOSE) }
+        choose()
+        assertNotNull(shadowOf(compose.activity).nextStartedActivity)
+    }
+
     @Test
     fun aWrongPasswordStaysAndReadsNothing() {
         choose()

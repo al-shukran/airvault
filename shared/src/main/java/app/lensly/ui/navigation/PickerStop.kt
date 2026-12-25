@@ -25,11 +25,16 @@ object PickerStop {
     /** The clock time of the last return of a launch, or 0 before the first. */
     val lastReturnMs: Long get() = returnedAt
 
-    /** Called before a launch that stops the app. The next stop it causes does not lock the vault. */
+    /**
+     * Called before a launch that stops the app. The next stop it causes does not lock the vault. False, and nothing changes, while an earlier
+     * launch is still on its way to that stop: a second tap in that time must not open a second picker over the first.
+     */
     @Synchronized
-    fun arm() {
+    fun arm(): Boolean {
+        if (armed) return false
         armed = true
         openLaunches.intValue++
+        return true
     }
 
     /** Called when the launch returns. A return counts as activity, at [now]. */
