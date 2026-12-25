@@ -2595,10 +2595,12 @@ expect_pass "the repository FS documents" "$claims"
 # --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
 manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none.
-    # APP_DEBUG_COMPONENTS and LUMIO_DEBUG_COMPONENTS, when set, are one component element put in the :app and :lumio debug manifest (#4175, #4243).
+    # APP_DEBUG_COMPONENTS, LUMIO_DEBUG_COMPONENTS, APP_RELEASE_COMPONENTS and LUMIO_RELEASE_COMPONENTS, when set, are one component element put in
+    # the matching merged manifest (#4175, #4243, #4326).
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
-    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
+    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" \
+        "$root/scripts/ci/exported-components.txt" "$work/mf/scripts/ci/"
     printf '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/gradlew-args"\nexit 0\n' >"$work/mf/gradlew"
     chmod +x "$work/mf/gradlew"
     local module variant task extra backup components
@@ -2609,7 +2611,9 @@ manifest_tree() {
             extra=""
             components=""
             [ "$module" = app ] && [ "$variant" = debug ] && components="${APP_DEBUG_COMPONENTS:-}"
-    [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
+            [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
+            [ "$module" = app ] && [ "$variant" = release ] && components="${APP_RELEASE_COMPONENTS:-}"
+            [ "$module" = lumio ] && [ "$variant" = release ] && components="${LUMIO_RELEASE_COMPONENTS:-}"
             if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
                 extra="<uses-permission android:name=\"$1\"/>"
             fi
@@ -2668,6 +2672,29 @@ LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:ex
 expect_pass "a DUMP-guarded debug entry of :lumio" "$manifest_guard"
 LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
 expect_fail "a debug entry of :lumio that does not name DUMP" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+
+# The release manifests export only the components on the allow-list in exported-components.txt (#4326).
+APP_RELEASE_COMPONENTS='<activity android:name="app.lensly.MainActivity" android:exported="true"/><receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>' \
+    manifest_tree none "$off" "$off" "$off"
+expect_pass "the allow-listed components in the :app release manifest" "$manifest_guard"
+LUMIO_RELEASE_COMPONENTS='<activity android:name="app.lumio.MainActivity" android:exported="true"/><receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>' \
+    manifest_tree none "$off" "$off" "$off"
+expect_pass "the allow-listed components in the :lumio release manifest" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.UnlistedActivity" android:exported="true"/>' \
+    APP_RELEASE_COMPONENTS='<activity android:name="app.lensly.UnlistedActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "an exported activity not on the allow-list in the :app release manifest" app.lensly.UnlistedActivity "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.UnlistedActivity" android:exported="true"/>' \
+    LUMIO_RELEASE_COMPONENTS='<activity android:name="app.lumio.UnlistedActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "an exported activity not on the allow-list in the :lumio release manifest" app.lumio.UnlistedActivity "$manifest_guard"
+APP_RELEASE_COMPONENTS='<activity android:name="app.lumio.MainActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "a component allow-listed only for :lumio in the :app release manifest" app.lumio.MainActivity "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+rm "$work/mf/scripts/ci/exported-components.txt"
+expect_fail "a missing exported components allow-list" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+printf 'app app.lensly.UnlistedActivity\n' >>"$work/mf/scripts/ci/exported-components.txt"
+expect_fail "an exported components allow-list entry without a reason" "$manifest_guard"
 manifest_tree none "$off" "$off" "$off"
 
 # --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).
