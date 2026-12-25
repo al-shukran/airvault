@@ -223,6 +223,10 @@ class Vault constructor(
     /** Runs right after a promotion's commit, before the sealed key of biometric unlock is sealed again. Tests swap it to die there. */
     internal var promotionCommitted: () -> Unit = {}
 
+    /** Runs after [removeDuress] commits its new `unlock.bin`, before its cleanup. Tests swap it to model a kill there. */
+    @Volatile
+    internal var duressRemovalCommittedForTesting: (() -> Unit)? = null
+
     /**
      * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
      * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
@@ -259,6 +263,10 @@ class Vault constructor(
     @Volatile
     private var markClear: Job? = null
 
+    /** The job that clears the cleanup marker of a removed Duress Password once its photo folder is dropped (see [scheduleRemovalMarkerClear]). */
+    @Volatile
+    private var removalClear: Job? = null
+
     /**
      * Waits for the photo copies that [setDuress] and [removeDuress] queue, and for the clearing of the mark that says they are pending.
      * They end by themselves, so the app never calls this; a caller that reads the photo folders right after one of them does, such as a
@@ -267,6 +275,7 @@ class Vault constructor(
     suspend fun awaitPhotoCopies() {
         withContext(Dispatchers.IO) { while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {} }
         markClear?.join()
+        removalClear?.join()
     }
 
     /** True once a vault has been created and not wiped. An erase under way counts as a wipe (see [VaultLayout.exists]). */
@@ -1004,6 +1013,65 @@ class Vault constructor(
     private fun markerMac(label: String, digest: String): ByteArray =
         keystore(MARKER_UNCHECKED) { keys.slotMac("lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII)) }
 
+    /** True when the marker holds the cleanup mark of a removed Duress Password for the `unlock.bin` with [digest]. */
+    private fun removalMarkerMatches(digest: String): Boolean {
+        val marker = layout.promotionMarker
+        if (!marker.isFile) return false
+        val expected = markerMac("duress-removed", digest)
+        return MessageDigest.isEqual(readVaultFile(marker), expected)
+    }
+
+    /**
+     * Finishes the cleanup that [removeDuressLocked] started after its commit, or resumes it at the next unlock: the old decoy's pending
+     * photo mark goes, its wallet folders go back to the real vault's unused slots and its record files become spares, and its photo folder
+     * is dropped. [purgeUnowned] and [dropSidePhotos] are each safe to run again. The marker is cleared only once the dropped side's photo
+     * run ends, so a kill during the run resumes the drop at the next unlock; a failure leaves the marker for the next unlock.
+     */
+    private fun finishDuressRemovalCleanupLocked(session: VaultSession, vaultKey: ByteArray, digest: String) {
+        var failed = false
+        try {
+            if (hasPhotoCopiesMark(session)) session.setPhotoCopiesPending(null)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+        try {
+            purgeUnowned(listOf(vaultKey), session.side)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            failed = true
+        }
+        if (failed) return
+        try {
+            dropSidePhotos(layout, 1 - session.side, keys, onEnd = { completed ->
+                if (completed) scheduleRemovalMarkerClear(digest)
+            })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The marker stays, and the next unlock purges again.
+        }
+    }
+
+    /** Clears the removed-Duress marker in the background after [dropSidePhotos] ended, if [digest] is still the `unlock.bin` in place. */
+    private fun scheduleRemovalMarkerClear(digest: String) {
+        removalClear = cleanupScope.launch {
+            try {
+                mutex.withLock {
+                    if (layout.vaultKey.isFile && inPlaceDigest() == digest && removalMarkerMatches(digest)) {
+                        overwritePromotionMarker()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The marker stays, and the next unlock runs the cleanup again.
+            }
+        }
+    }
+
     /**
      * What the marker says about the `unlock.bin` with [digest]: a promotion pending for it, a pending promotion that is claimed, or
      * neither. A missing marker says neither. The comparison is constant time.
@@ -1140,8 +1208,25 @@ class Vault constructor(
             eraseLocked()
             return null
         }
-        // Every unlock with no promotion pending refreshes the marker, so its age says nothing about the last promotion. A pending one is kept.
-        if (state == PromotionMarker.NONE) bestEffort { overwritePromotionMarker() }
+        // A removed Duress Password whose cleanup did not end leaves its marker naming the new `unlock.bin`: run the cleanup before
+        // anything touches the folders, and keep it until the photo folder is dropped too (see [finishDuressRemovalCleanupLocked]).
+        var removalPending = false
+        if (state == PromotionMarker.NONE) {
+            val inPlace = inPlaceDigest()
+            if (removalMarkerMatches(inPlace)) {
+                removalPending = true
+                if (finishPromotion) {
+                    val key = session.copyOfVaultKey()
+                    try {
+                        finishDuressRemovalCleanupLocked(session, key, inPlace)
+                    } finally {
+                        Arrays.fill(key, 0)
+                    }
+                }
+            }
+        }
+        // Every unlock with no promotion or removal cleanup pending refreshes the marker, so its age says nothing about the last change.
+        if (state == PromotionMarker.NONE && !removalPending) bestEffort { overwritePromotionMarker() }
         // The Review Record pool gets its first batch back when it is missing.
         bestEffort { session.ensureReviewPool() }
         // The wallet folders and the free-slot list are brought to the layout on every unlock.
@@ -2018,21 +2103,23 @@ class Vault constructor(
         try {
             val contents = VaultKeyFile.decode(layout.vaultKey.readBytes(), readsLumio110)
             val real = realSlotOf(contents, vaultKey)
-            // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. Its files
-            // are purged after that, so a failure before the write leaves the decoy as it was.
+            // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. The cleanup marker names
+            // the new file before anything changes, so a kill after the commit resumes the purge and the dropped photo folder at the next
+            // unlock; a failure before the commit clears the marker and leaves the decoy as it was.
+            var digest: String? = null
             try {
-                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format)
-            } catch (e: IOException) {
-                throw VaultException("The vault key file could not be changed.", e)
+                commitKeyFile(listOf(contents.slots[real], VaultKeyFile.randomSlot(random)), contents.format, onDigest = { newDigest ->
+                    writeMarker(markerMac("duress-removed", newDigest))
+                    digest = newDigest
+                })
+            } catch (e: Exception) {
+                bestEffort { overwritePromotionMarker() }
+                if (e is IOException) throw VaultException("The vault key file could not be changed.", e)
+                throw e
             }
             duressUnfinished = false
-            // The slot is already replaced, so a purge that fails leaves the old decoy's files for a later purge.
-            // No copy is pending for a decoy that is gone.
-            bestEffort { session.setPhotoCopiesPending(null) }
-            bestEffort {
-                purgeUnowned(listOf(vaultKey), session.side)
-                dropSidePhotos(layout, 1 - session.side, keys)
-            }
+            duressRemovalCommittedForTesting?.invoke()
+            finishDuressRemovalCleanupLocked(session, vaultKey, checkNotNull(digest))
         } finally {
             Arrays.fill(vaultKey, 0)
         }
