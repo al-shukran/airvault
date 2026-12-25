@@ -29,6 +29,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /**
  * The wiring of [CoverNavHost] itself around Lensly's hidden graph, as [LenslyNavHost] builds it. [PickerReturnTest] covers the ways back with the
@@ -55,6 +56,52 @@ class PickerHostTest {
 
     @Test
     fun aPickersStopAsksForTheAppPasswordAndAMoveToAnotherScreenLocks() {
+        showTheCatalog()
+        compose.runOnIdle {
+            PickerStop.arm()
+            event(Lifecycle.Event.ON_STOP)
+        }
+        assertEquals(GateRoutes.CONFIRM_PASSWORD, route(), "the host asks after the picker's stop")
+        assertNotNull(app.vaultGate.openSession())
+
+        compose.runOnUiThread {
+            event(Lifecycle.Event.ON_START)
+            event(Lifecycle.Event.ON_RESUME)
+            nav.navigate(HiddenRoute.HOME)
+            assertEquals(LenslyRoute.CAMERA, route(), "the host lets no other screen show before the password")
+            assertNull(app.vaultGate.openSession())
+        }
+        compose.waitForIdle()
+    }
+
+    /** A rotation stops the old activity while it changes configuration, so its stop alone is not the picker's stop. */
+    @Test
+    fun aRotationBeforeTheHostStopStillAsksForTheAppPassword() {
+        showTheCatalog()
+        compose.runOnIdle {
+            PickerStop.arm()
+            ReflectionHelpers.setField(compose.activity, "mChangingConfigurations", true)
+            event(Lifecycle.Event.ON_PAUSE)
+            event(Lifecycle.Event.ON_STOP)
+            ReflectionHelpers.setField(compose.activity, "mChangingConfigurations", false)
+            event(Lifecycle.Event.ON_START)
+            event(Lifecycle.Event.ON_RESUME)
+        }
+        compose.waitForIdle()
+        assertEquals(GateRoutes.CONFIRM_PASSWORD, route(), "the host asks although a rotation hid the picker's stop")
+        assertNotNull(app.vaultGate.openSession())
+        assertEquals(0, PickerStop.openCount, "the launch is over once the app shows again")
+
+        compose.runOnUiThread {
+            nav.navigate(HiddenRoute.HOME)
+            assertEquals(LenslyRoute.CAMERA, route(), "the host lets no other screen show before the password")
+            assertNull(app.vaultGate.openSession())
+        }
+        compose.waitForIdle()
+    }
+
+    /** Opens the vault and the catalog import, which is where Lensly launches its file picker. */
+    private fun showTheCatalog() {
         PickerStop.reset()
         val vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
         runBlocking {
@@ -70,22 +117,6 @@ class PickerHostTest {
             nav.navigate(HiddenRoute.CATALOG)
         }
         compose.runOnIdle { assertEquals(HiddenRoute.CATALOG, route()) }
-
-        compose.runOnIdle {
-            PickerStop.arm()
-            event(Lifecycle.Event.ON_STOP)
-        }
-        assertEquals(GateRoutes.CONFIRM_PASSWORD, route(), "the host asks after the picker's stop")
-        assertNotNull(app.vaultGate.openSession())
-
-        compose.runOnUiThread {
-            event(Lifecycle.Event.ON_START)
-            event(Lifecycle.Event.ON_RESUME)
-            nav.navigate(HiddenRoute.HOME)
-        }
-        compose.waitForIdle()
-        assertEquals(LenslyRoute.CAMERA, route(), "the host lets no other screen show before the password")
-        assertNull(app.vaultGate.openSession())
     }
 
     private fun route(): String? = nav.currentBackStackEntry?.destination?.route

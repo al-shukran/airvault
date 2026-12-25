@@ -59,7 +59,7 @@ object PickerStop {
         }
     }
 
-    /** True once after [arm], for the stop that the launch causes. */
+    /** True once after [arm], for the stop that the launch causes, or when the launch returns still armed because a rotation hid that stop. */
     @Synchronized
     fun takeStop(): Boolean = armed.also { armed = false }
 

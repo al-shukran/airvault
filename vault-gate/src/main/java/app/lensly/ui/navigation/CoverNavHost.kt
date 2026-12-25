@@ -235,7 +235,8 @@ fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
  * When the policy locks on a stop ([LockPolicy.lockWhenBackgrounded]), leaving the foreground locks the vault and the back stack returns
  * to the camera, so the app reopens on the camera. Configuration changes such as rotation also stop the activity, so they are excluded.
  * A stop that an own launch causes does not lock. Under such a policy it puts the App Password step before the screen that made the launch,
- * so every way back meets the step first (see [askAppPasswordAgain]).
+ * so every way back meets the step first (see [askAppPasswordAgain]). A rotation can hide that stop, so a launch that is still armed when
+ * the app shows again is due as the stop it missed.
  */
 @Composable
 fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: VaultGate, policy: LockPolicy = LockPolicy.LENSLY) {
@@ -245,8 +246,17 @@ fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: Vault
     DisposableEffect(lifecycleOwner, navController) {
         val observer = LifecycleEventObserver { _, event ->
             val rotating = context.findActivity()?.isChangingConfigurations == true
-            // The app shows again, so the launch is over, also when a recreated screen never hears its result.
-            if (event == Lifecycle.Event.ON_START && gate.confirmDue()) PickerStop.disarm()
+            if (event == Lifecycle.Event.ON_START) {
+                if (gate.confirmDue()) {
+                    // The app shows again, so the launch is over, also when a recreated screen never hears its result.
+                    PickerStop.disarm()
+                } else if (PickerStop.takeStop()) {
+                    // A rotation skipped the launch's own stop, so it is still armed when the app shows again. Its return ends the launch,
+                    // and under a policy that locks on a stop the App Password is asked as after any own launch.
+                    PickerStop.disarm()
+                    if (LockRules.confirmAfterStop(current, causedByOwnLaunch = true)) askAppPasswordAgain(navController, gate)
+                }
+            }
             if (event == Lifecycle.Event.ON_STOP && !rotating) {
                 // The document picker and the other launches of the app stop it on purpose. Their stop does not lock the vault.
                 val causedByLaunch = PickerStop.takeStop()
