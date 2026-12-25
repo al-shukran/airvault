@@ -17,6 +17,7 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.LockPolicy
 import app.lumio.approvals.SpenderNames
 import app.lumio.btc.networkId
 import app.lumio.btc.publicElectrumFor
@@ -91,13 +92,25 @@ import okhttp3.OkHttpClient
  * one scan queue and one scan runner, all shared by every screen.
  */
 class LumioApp : Application(), VaultApplication {
-    /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. */
-    private val lumioGate: LumioGate by lazy { LumioGate(this, onErased = ::onVaultErased, beforeOpen = ::beforeVaultOpens, attach = ::openVault, purge = ::purgeUnkept) }
+    /** The vault. Reset Lumio wipes it (see [eraseLumio]), and every other call reaches it through [vaultGate]. The open session's idle deadline follows the saved Auto-Lock choice (#4325). */
+    private val lumioGate: LumioGate by lazy {
+        LumioGate(
+            this,
+            onErased = ::onVaultErased,
+            beforeOpen = ::beforeVaultOpens,
+            attach = ::openVault,
+            purge = ::purgeUnkept,
+            idlePolicy = ::idlePolicy,
+        )
+    }
     override val vaultGate: VaultGate by lazy { lumioGate.gate }
     override val entryGestureHolder: EntryGestureHolder by lazy { EntryGestureHolder(EntryGestureStore.open(this)) }
 
     /** The lock choices of Settings → Security. They sit outside the vault, because the cover reads them before the vault opens. */
     val lockSettings: LockSettingsStore by lazy { LockSettingsStore.open(this) }
+
+    /** The gate's idle deadline policy: the saved Auto-Lock choice, read on every check so a change applies to the session already open (#4325). */
+    internal fun idlePolicy(): LockPolicy = lockSettings.load().policy
 
     /** Opt-in biometric unlock. It is on while its sealed Vault Key is in the vault's folder. */
     val biometricUnlock: GateBiometric by lazy { GateBiometric(this) }

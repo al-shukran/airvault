@@ -1,9 +1,12 @@
 package app.lensly.app
 
+import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.VaultLayout
 import androidx.compose.runtime.snapshots.Snapshot
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.LockPolicy
+import app.lensly.ui.navigation.PickerStop
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -37,7 +40,7 @@ class VaultHolderTest {
     @Test
     fun lockWipesTheAttachmentBeforeItClosesTheSession() {
         val events = mutableListOf<String>()
-        val holder = VaultHolder { Probe(it, events, ::isOpen) }
+        val holder = VaultHolder(clock = FakeClock()) { Probe(it, events, ::isOpen) }
         val session = open(3)
         holder.adopt(session, holder.unlockEpoch())
 
@@ -52,7 +55,7 @@ class VaultHolderTest {
     @Test
     fun adoptWipesTheOldAttachmentBeforeItClosesTheOldSession() {
         val events = mutableListOf<String>()
-        val holder = VaultHolder { Probe(it, events, ::isOpen) }
+        val holder = VaultHolder(clock = FakeClock()) { Probe(it, events, ::isOpen) }
         val old = open(3)
         holder.adopt(old, holder.unlockEpoch())
         val oldAttachment = holder.sessionAttachment()
@@ -69,7 +72,7 @@ class VaultHolderTest {
 
     @Test
     fun aLockWhoseWipeFailsStillClosesTheSession() {
-        val holder = VaultHolder {
+        val holder = VaultHolder(clock = FakeClock()) {
             object : SessionAttachment {
                 override fun wipe() = error("wipe failed")
             }
@@ -86,7 +89,7 @@ class VaultHolderTest {
     /** The need for the App Password belongs to one open session: a lock and a new session end it, and a locked vault never has it. */
     @Test
     fun theConfirmationEndsWithItsSession() {
-        val holder = VaultHolder()
+        val holder = VaultHolder(clock = FakeClock())
         assertFalse(holder.requireConfirm(), "a locked vault has nothing to confirm")
         assertFalse(holder.confirmDue())
 
@@ -112,7 +115,7 @@ class VaultHolderTest {
     fun anAdoptWhoseAttachFailsLeavesTheVaultLocked() {
         val events = mutableListOf<String>()
         var fails = false
-        val holder = VaultHolder { if (fails) error("attach failed") else Probe(it, events, ::isOpen) }
+        val holder = VaultHolder(clock = FakeClock()) { if (fails) error("attach failed") else Probe(it, events, ::isOpen) }
         val old = open(3)
         holder.adopt(old, holder.unlockEpoch())
         val next = open(5)
@@ -133,7 +136,7 @@ class VaultHolderTest {
      */
     @Test
     fun anAdoptWhoseAttachFailsHandsTheSessionToTheRefusedHandler() {
-        val holder = VaultHolder { error("attach failed") }
+        val holder = VaultHolder(clock = FakeClock()) { error("attach failed") }
         val next = open(5)
         val refused = mutableListOf<VaultSession>()
 
@@ -150,7 +153,7 @@ class VaultHolderTest {
      */
     @Test
     fun anAdoptAndALockReachEveryReaderOfTheSession() {
-        val holder = VaultHolder { object : SessionAttachment {} }
+        val holder = VaultHolder(clock = FakeClock()) { object : SessionAttachment {} }
         val readers = mapOf<String, () -> Any?>("openSession" to holder::openSession, "sessionAttachment" to holder::sessionAttachment)
         val changes = mapOf("adopt" to { holder.adopt(open(3), holder.unlockEpoch()); Unit }, "lock" to holder::lock)
         val written = mutableSetOf<Any>()
@@ -163,6 +166,153 @@ class VaultHolderTest {
                 Snapshot.sendApplyNotifications()
                 for ((reader, seen) in reads) assertTrue(seen.any { it in written }, "A reader of $reader hears of the $change.")
             }
+        } finally {
+            observer.dispose()
+        }
+    }
+
+    /** #4325: the acceptance case. The clock moves past the idle timeout without the cover's timer running; the next read finds no session. */
+    @Test
+    fun aSessionPastTheIdleDeadlineIsLockedOnItsNextRead() {
+        val clock = FakeClock()
+        val events = mutableListOf<String>()
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock, attach = { Probe(it, events, ::isOpen) })
+        val session = open(3)
+        assertTrue(holder.adopt(session, holder.unlockEpoch()))
+
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs + 1L)
+
+        assertNull(holder.openSession(), "the idle deadline passed without the timer running")
+        assertFailsWith<IllegalStateException>("the Vault Key is zeroed") { session.deriveKey("probe") }
+        assertNull(holder.sessionAttachment(), "the attachment is gone too")
+        assertEquals(listOf("wiped while open"), events, "the attachment is wiped once, while the session is still open")
+        holder.lock()
+        assertEquals(listOf("wiped while open"), events, "a second lock does nothing")
+    }
+
+    /** #4325: [VaultHolder.sessionAttachment] is also a reader that checks the idle deadline. */
+    @Test
+    fun sessionAttachmentPastTheIdleDeadlineIsNullAndLocksTheSession() {
+        val clock = FakeClock()
+        val events = mutableListOf<String>()
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock, attach = { Probe(it, events, ::isOpen) })
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs + 1L)
+
+        assertNull(holder.sessionAttachment(), "the attachment is not handed out after the idle deadline")
+        assertNull(holder.openSession())
+        assertFalse(isOpen(session))
+        assertEquals(listOf("wiped while open"), events)
+    }
+
+    /** A touch reported by the cover restarts the same countdown that the cover's timer runs. */
+    @Test
+    fun aTouchRestartsTheIdleDeadline() {
+        val clock = FakeClock()
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock)
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs - 1_000L)
+        holder.noteActivity(clock.elapsedMillis())
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs - 1L)
+        assertSame(session, holder.openSession(), "the touch restarted the countdown")
+
+        clock.advance(1L)
+        assertNull(holder.openSession(), "a full idle timeout after the last touch locks")
+    }
+
+    /** Activity at or after the deadline does not revive the session: the deadline is checked before it restarts the countdown. */
+    @Test
+    fun aTouchAfterTheIdleDeadlineDoesNotReviveTheSession() {
+        val clock = FakeClock()
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock)
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs + 1L)
+        holder.noteActivity(clock.elapsedMillis())
+
+        assertNull(holder.openSession(), "the deadline passed before the touch")
+        assertFalse(isOpen(session))
+    }
+
+    /** Reading the session is not activity: a caller that polls it must not keep it open forever. */
+    @Test
+    fun readingTheSessionDoesNotRestartItsIdleDeadline() {
+        val clock = FakeClock()
+        val attachment = object : SessionAttachment {}
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock, attach = { attachment })
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs - 1L)
+        assertSame(session, holder.openSession())
+        assertSame(attachment, holder.sessionAttachment())
+
+        clock.advance(1L)
+        assertNull(holder.openSession())
+        assertNull(holder.sessionAttachment())
+    }
+
+    /** The deadline reads the app's policy each time, so a changed Auto-Lock choice applies to the session already open. */
+    @Test
+    fun theIdleDeadlineUsesThePolicyItIsGiven() {
+        val clock = FakeClock()
+        var policy = LockPolicy(idleTimeoutMs = 30 * 60_000L, lockWhenBackgrounded = false, ownLaunchesKeepUnlocked = false)
+        val holder = VaultHolder(idlePolicy = { policy }, clock = clock)
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+
+        clock.advance(2 * 60_000L)
+        assertSame(session, holder.openSession(), "before the thirty minute deadline")
+
+        policy = policy.copy(idleTimeoutMs = 60_000L)
+        assertNull(holder.openSession(), "the shorter choice applies at once")
+    }
+
+    /** Under Lumio's policy an open own launch pauses the deadline, and its return counts as activity. */
+    @Test
+    fun anOpenOwnLaunchPausesTheLumioDeadlineAndItsReturnCountsAsActivity() {
+        PickerStop.reset()
+        try {
+            val clock = FakeClock()
+            val policy = LockPolicy(idleTimeoutMs = 30 * 60_000L, lockWhenBackgrounded = false, ownLaunchesKeepUnlocked = true)
+            val holder = VaultHolder(idlePolicy = { policy }, clock = clock)
+            val session = open(3)
+            holder.adopt(session, holder.unlockEpoch())
+
+            PickerStop.arm()
+            clock.advance(40 * 60_000L)
+            assertSame(session, holder.openSession(), "the deadline waits while a launch is open")
+
+            PickerStop.disarm(clock.elapsedMillis())
+            clock.advance(29 * 60_000L)
+            assertSame(session, holder.openSession(), "the return restarted the thirty minutes")
+
+            clock.advance(60_000L + 1L)
+            assertNull(holder.openSession())
+        } finally {
+            PickerStop.reset()
+        }
+    }
+
+    /** The lock a read finds at the idle deadline is a normal lock, so snapshot readers of the session hear of it. */
+    @Test
+    fun anIdleExpiryReachesEveryReaderOfTheSession() {
+        val clock = FakeClock()
+        val holder = VaultHolder(idlePolicy = { LockPolicy.LENSLY }, clock = clock, attach = { object : SessionAttachment {} })
+        holder.adopt(open(3), holder.unlockEpoch())
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs + 1L)
+        val written = mutableSetOf<Any>()
+        val observer = Snapshot.registerApplyObserver { changed, _ -> written.addAll(changed) }
+        try {
+            val reads = mutableSetOf<Any>()
+            Snapshot.observe(readObserver = { reads += it }) { assertNull(holder.openSession()) }
+            Snapshot.sendApplyNotifications()
+            assertTrue(reads.any { it in written }, "the lock that the read found is applied as a change to the session state")
         } finally {
             observer.dispose()
         }
