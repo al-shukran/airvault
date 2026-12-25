@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -33,6 +34,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -145,6 +147,48 @@ class CreateDeclinedPromptTest {
         awaitUntil { route() != LenslyRoute.CAMERA && route() != GateRoutes.GATE }
 
         assertEquals(GateRoutes.UNLOCK, route(), "the App Password is asked for")
+        assertEquals(1, creations)
+    }
+
+    @Test
+    fun aStopDuringCreationWithTheDeviceCheckNeededAgainCountsNoTry() {
+        val creating = CountDownLatch(1)
+        val hold = CountDownLatch(1)
+        onKeyBeforeTheVault = {
+            creating.countDown()
+            hold.await(60, TimeUnit.SECONDS)
+        }
+        onKeyAfterCreation = { memory.hardwareAuthRequired = true }
+
+        createFromTheFirstPage()
+        awaitUntil { creating.count == 0L }
+        assertEquals(0L, creating.count, "the vault is being created")
+        val work = ViewModelProvider.create(nav.getBackStackEntry(CREATE).viewModelStore, object : ViewModelProvider.Factory {})
+            .get(GateWork::class)
+        // A stopped app draws no frames, so the screen that was left stays until the app is resumed.
+        compose.mainClock.autoAdvance = false
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        hold.countDown()
+        val deadline = System.currentTimeMillis() + 30_000
+        while (work.outcome == null && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+
+        assertEquals(GateOutcome.Cancelled, work.outcome, "a lock during creation cancels the unlock without a try")
+        assertTrue(vault.exists(), "the vault was created")
+        assertNull(gate.openSession(), "the new vault stays locked")
+        assertEquals(0, vault.failureCountForTesting(), "no try is counted")
+        assertEquals(0L, runBlocking { gate.waitRemainingMs() }, "no Failure Delay starts")
+
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.mainClock.autoAdvance = true
+        awaitUntil { route() == LenslyRoute.CAMERA }
+        compose.runOnIdle { nav.navigate(LenslyRoute.HIDDEN) }
+        awaitUntil { route() != LenslyRoute.CAMERA && route() != GateRoutes.GATE }
+
+        assertEquals(GateRoutes.UNLOCK, route(), "the App Password is asked for")
+        assertFalse(showing(DEVICE_CHECK_NOTICE), "no declined device check is announced")
         assertEquals(1, creations)
     }
 

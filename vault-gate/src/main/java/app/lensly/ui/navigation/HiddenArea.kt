@@ -665,12 +665,15 @@ private fun ConfirmPasswordRoute(navController: NavHostController, gate: VaultGa
 /**
  * Creates the vault with [password], then opens it with the same password. [app.lensly.core.vault.Vault.create]
  * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path. A lock during the creation keeps the new
- * vault locked. The caller routes any outcome but [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
+ * vault locked and gives [GateOutcome.Cancelled] before the unlock runs, so no try is counted and no Failure Delay starts. The caller
+ * routes any outcome but [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
  */
 suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try {
     val epoch = gate.unlockEpoch()
     if (gate.vault.create(password.copyOf()) != CreateResult.Created) {
         GateOutcome.Unavailable
+    } else if (gate.unlockEpoch() != epoch) {
+        GateOutcome.Cancelled
     } else {
         when (val outcome = unlockWith(gate, password, epoch)) {
             GateOutcome.Rejected -> GateOutcome.Unavailable
