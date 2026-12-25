@@ -6,6 +6,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -19,6 +23,7 @@ import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lensly.ui.theme.LumenTheme
 import kotlin.math.abs
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -125,11 +130,16 @@ class SecureKeyboardTest {
     private fun centreOf(description: String): Offset =
         compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot.center
 
-    /** The centre of cell [index] of the open strip of [count] alternates, in window pixels. */
-    private fun alternateCentre(index: Int, count: Int): Offset {
-        val strip = compose.onNodeWithTag(KEY_ALTERNATES_TAG).fetchSemanticsNode().boundsInRoot
-        val cell = strip.width / count
-        return Offset(strip.left + (index + 0.5f) * cell, strip.center.y)
+    /** The centre of cell [index] of the open strip of [count] alternates above [key], in window pixels. */
+    private fun alternateCentre(index: Int, count: Int, key: String = "e"): Offset {
+        // The open strip's node spans the keyboard, so its cell centres come from the held key's face geometry.
+        val touch = touchBounds(key)
+        val cell = with(compose.density) { ALTERNATE_CELL.toPx() }
+        val keyboard = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val left = alternateStripLeft(touch.center.x, count * cell, keyboard.width)
+        // A top-row key's face is one half row gap in from its touch bounds, and the strip sits one cell above the face.
+        val top = touch.top + with(compose.density) { (ROW_GAP / 2).toPx() } - cell
+        return Offset(left + (index + 0.5f) * cell, top + cell / 2f)
     }
 
     /** Runs one frame, so a state change recomposes, then lets the pending work finish. The test clock is paused, so no frame runs by itself. */
@@ -316,7 +326,7 @@ class SecureKeyboardTest {
 
         compose.onRoot().performTouchInput { down(centreOf("E")) }
         advanceTo(ALTERNATES_LONG_PRESS_MS + 20)
-        compose.onRoot().performTouchInput { moveTo(alternateCentre(0, 7)) }
+        compose.onRoot().performTouchInput { moveTo(alternateCentre(0, 7, "E")) }
         compose.onRoot().performTouchInput { up() }
         settle()
 
@@ -501,5 +511,59 @@ class SecureKeyboardTest {
         settle()
 
         assertEquals("1", typed.toString())
+    }
+
+    /**
+     * The key preview stays out of the accessibility tree: no separate popup window is added, and its node is hidden from
+     * accessibility with the keyboard's fixed bounds, the same for every held key, so a held key cannot be read from its bounds.
+     */
+    @Test
+    fun holdingAKeyLeavesNoKeyPositionedPreviewNodeInTheAccessibilityTree() {
+        keyboardWithTyped(StringBuilder())
+        val keyboard = compose.onRoot().fetchSemanticsNode().boundsInRoot
+
+        for (key in listOf("q", "a", "p", "m")) {
+            compose.onNodeWithContentDescription(key).performTouchInput { down(center) }
+            settle()
+            assertEquals(1, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size, "holding $key adds no separate popup window")
+            val preview = compose.onNodeWithTag(KEY_PREVIEW_TAG).fetchSemanticsNode()
+            assertTrue(preview.config.contains(SemanticsProperties.HideFromAccessibility), "the preview of $key is hidden from accessibility")
+            assertEquals(keyboard, preview.boundsInRoot, "the preview node of $key keeps the keyboard's bounds, not the key's position")
+            assertNull(preview.config.getOrNull(SemanticsProperties.Text), "the preview of $key exposes no character text")
+            compose.onNodeWithContentDescription(key).performTouchInput { up() }
+            settle()
+            compose.onNodeWithTag(KEY_PREVIEW_TAG).assertDoesNotExist()
+        }
+    }
+
+    /**
+     * The alternates strip stays out of the accessibility tree in the same way: its node is hidden, its bounds are the keyboard's
+     * fixed bounds and not the strip's position or width, and no accent character reaches accessibility.
+     */
+    @Test
+    fun holdingAKeyWithAlternatesLeavesNoKeyPositionedStripNodeInTheAccessibilityTree() {
+        keyboardWithTyped(StringBuilder())
+        val keyboard = compose.onRoot().fetchSemanticsNode().boundsInRoot
+
+        for (key in listOf("e", "y", "z", "a")) {
+            compose.onNodeWithContentDescription(key).performTouchInput { down(center) }
+            advanceBy(ALTERNATES_LONG_PRESS_MS + 20)
+            compose.waitForIdle()
+            assertEquals(1, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size, "holding $key adds no extra window")
+            val strip = compose.onNodeWithTag(KEY_ALTERNATES_TAG).fetchSemanticsNode()
+            assertTrue(strip.config.contains(SemanticsProperties.HideFromAccessibility), "the alternates strip of $key is hidden from accessibility")
+            assertEquals(keyboard, strip.boundsInRoot, "the strip node of $key keeps the keyboard's bounds, not the key's position or strip width")
+            assertNull(strip.config.getOrNull(SemanticsProperties.Text), "the strip of $key exposes no accent text")
+            for (accent in ALTERNATES.getValue(key.first())) {
+                assertEquals(
+                    0,
+                    compose.onAllNodes(hasText(accent.toString())).fetchSemanticsNodes().size,
+                    "the strip of $key exposes $accent to accessibility",
+                )
+            }
+            compose.onNodeWithContentDescription(key).performTouchInput { up() }
+            settle()
+            compose.onNodeWithTag(KEY_ALTERNATES_TAG).assertDoesNotExist()
+        }
     }
 }

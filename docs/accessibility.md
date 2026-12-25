@@ -29,7 +29,12 @@ screen recordings of these screens are blocked by FLAG_SECURE on release builds 
 
 - Every recovery word on the display screen is hidden from accessibility. The node speaks `Word N of 24` instead
   (`MnemonicDisplayScreen`, `ShowSecretScreen`, through `hiddenFromAccessibility`).
-- Every filled word slot on the restore screen is hidden the same way (`WordSlot`).
+- Every filled word slot on the restore screen is hidden the same way (`WordSlot`), and its hidden row spans the slot's content
+  width whatever the word's length, so it does not reveal the letter count.
+- The in-app keyboard's key preview and accent-alternates strip are hidden from accessibility and keep the keyboard's fixed
+  bounds, so neither their characters nor which key is held is readable. They keep their look and sit over the held key in
+  left-to-right and right-to-left layouts. The strip's cells stay in left-to-right order in both layouts, so the highlighted
+  accent matches the finger or the Left/Right arrow keys.
 - No screen in the wallet flow merges the phrase into one spoken node. Nothing there uses `mergeDescendants`, so the
   phrase is never read as a block.
 
