@@ -5,8 +5,8 @@
 # SHA-256 digest line from apksigner's free-form signer text: a certificate subject (DN) can contain raw newlines and inject fake
 # digest lines there (GHSA-4f29-vvrj-jc8w).
 #
-# Requires the v2 and v3 schemes, no v3.1 key-rotation lineage, one signer and exactly one PEM certificate block. Then it compares
-# the digest with the tagged app's pinned EXPECTED_CERT_SHA256_LENSLY or EXPECTED_CERT_SHA256_LUMIO and fails on any difference.
+# Requires the v2 and v3 schemes, no v3.1 or v3.2 rotation/hybrid signing, one signer and exactly one PEM certificate block. Then it
+# compares the digest with the tagged app's pinned EXPECTED_CERT_SHA256_LENSLY or EXPECTED_CERT_SHA256_LUMIO and fails on any difference.
 #
 # Usage: scripts/ci/check-release-cert.sh <app> <apk> < apksigner-verify-output
 set -euo pipefail
@@ -31,6 +31,10 @@ if [ "$v3" != "Verified using v3 scheme (APK Signature Scheme v3): true" ]; then
 fi
 if grep -Eq '^Verified using v3\.1 scheme .*: true$' <<<"$header"; then
     echo "::error::$apk uses APK Signature Scheme v3.1 key rotation; a release must be signed directly by its pinned certificate." >&2
+    exit 1
+fi
+if grep -Eq '^Verified using v3\.2 scheme .*: true$' <<<"$header"; then
+    echo "::error::$apk uses APK Signature Scheme v3.2 key rotation or hybrid signing; a release must be signed directly by its pinned certificate." >&2
     exit 1
 fi
 signers=$(grep -E '^Number of signers: ' <<<"$header" || true)

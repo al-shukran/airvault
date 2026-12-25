@@ -2720,8 +2720,9 @@ expect_pass "the v1 rule under design/" bash "$compose_guard"
 # with stub build tools, in a tree that holds the real Lumio allow-list and check-release-cert.sh. A Lumio APK may request only the
 # allow-listed permissions; a Lensly APK may not request INTERNET. The single DER certificate hash must equal the app's pinned
 # digest. The verify fixtures are real build-tools 37.0.0 apksigner outputs for the published Lensly/Lumio APKs, a throwaway key, a
-# rotated APK with two keys, a two-signer APK and a rotated APK whose crafted DN injects the pinned digest line, stored
-# gzip-compressed so the secret scan does not flag their public key digest lines and decoded here into the temp work tree.
+# rotated APK with two keys, a two-signer APK and a rotated APK whose crafted DN injects the pinned digest line, plus synthetic
+# v3.2-scheme, two-signer-count and extra-PEM-block outputs, stored gzip-compressed so the secret scan does not flag their public
+# key digest lines and decoded here into the temp work tree.
 verify_step=$work/verify-step.sh
 cert_step='.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions")'
 yq -r "$cert_step | .run" "$root/.github/workflows/release.yml" >"$verify_step"
@@ -2797,8 +2798,18 @@ grep -q 'not the pinned lumio signing certificate' <<<"$output" || fail "the Lum
 output=$(verify_apk lensly "" "$fixtures/rotated.verify.txt") && fail "a v3.1 rotated APK was accepted"
 grep -q 'v3.1 key rotation' <<<"$output" || fail "the rotated-APK rejection does not name v3.1 key rotation: $output"
 output=$(verify_apk lensly "" "$fixtures/multi-signer.verify.txt") && fail "a multiple-signer APK was accepted"
+grep -q 'not signed with the v3 scheme' <<<"$output" || fail "the real two-signer APK rejection does not name the missing v3 scheme: $output"
 output=$(verify_apk lensly "" "$fixtures/injected-dn.verify.txt") \
     && fail "a rotated APK whose crafted DN injects the pinned Lensly digest line was accepted"
+grep -q 'v3.1 key rotation' <<<"$output" || fail "the injected-DN APK rejection does not name v3.1 key rotation: $output"
+output=$(verify_apk lensly "" "$fixtures/v3.2.verify.txt") && fail "a v3.2 rotation or hybrid APK was accepted"
+grep -q 'v3.2 key rotation or hybrid signing' <<<"$output" || fail "the v3.2 APK rejection does not name v3.2: $output"
+output=$(verify_apk lensly "" "$fixtures/multi-signer-count.verify.txt") \
+    && fail "an APK reporting two signers with v2, v3 and one PEM block was accepted"
+grep -q 'no single signer' <<<"$output" || fail "the two-signer count rejection does not name the signer-count check: $output"
+output=$(verify_apk lensly "" "$fixtures/extra-cert-block.verify.txt") \
+    && fail "an APK with two PEM certificate blocks and one signer count was accepted"
+grep -q 'not one' <<<"$output" || fail "the extra-certificate-block rejection does not name the block-count check: $output"
 [ -s "$work/github-env" ] && fail "a rejected APK wrote to GITHUB_ENV: $(cat "$work/github-env")"
 sed 's/^Verified using v3\.1 scheme .*: false$/Verified using v3.1 scheme (APK Signature Scheme v3.1): true/' \
     "$fixtures/lensly-v2.0.1.verify.txt" >"$work/rotated-pinned.verify.txt"

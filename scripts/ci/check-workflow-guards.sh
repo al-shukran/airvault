@@ -544,8 +544,11 @@ def check_cert_pin(jobs):
     rotated = fixtures.get("rotated.verify.txt")
     multi = fixtures.get("multi-signer.verify.txt")
     injected = fixtures.get("injected-dn.verify.txt")
-    if not all((lensly, lumio, other, rotated, multi, injected)):
-        errors.append("scripts/ci/fixtures/release-certs must hold the gzip-compressed build-tools 37 lensly, lumio, other, rotated, multi-signer and injected-dn verify outputs")
+    v32 = fixtures.get("v3.2.verify.txt")
+    signer_count = fixtures.get("multi-signer-count.verify.txt")
+    extra_pem = fixtures.get("extra-cert-block.verify.txt")
+    if not all((lensly, lumio, other, rotated, multi, injected, v32, signer_count, extra_pem)):
+        errors.append("scripts/ci/fixtures/release-certs must hold the gzip-compressed build-tools 37 lensly, lumio, other, rotated, multi-signer and injected-dn outputs plus the synthetic v3.2, signer-count and extra-certificate-block outputs")
         return
     last_diff = pins["lensly"][:-1] + ("3" if pins["lensly"][-1] != "3" else "4")
     with tempfile.TemporaryDirectory() as tmp:
@@ -594,10 +597,10 @@ def check_cert_pin(jobs):
             return proc.returncode, env_file.read_text(), proc.stdout + proc.stderr
 
         full_cases = [
-            ("the pinned Lensly certificate", "lensly", lensly, None, True),
-            ("the crafted DN injection on a rotated APK", "lensly", injected, None, False),
+            ("the pinned Lensly certificate", "lensly", lensly, None, True, ""),
+            ("the crafted DN injection on a rotated APK", "lensly", injected, None, False, "v3.1 key rotation"),
         ]
-        for label, app, text, overrides, should_pass in full_cases:
+        for label, app, text, overrides, should_pass, expected_error in full_cases:
             rc, recorded, output = run_step(app, text, overrides)
             if rc is None:
                 errors.append("release.yml publish step %r did not end within 30 s" % VERIFY_STEP)
@@ -606,6 +609,8 @@ def check_cert_pin(jobs):
                 errors.append("release.yml publish step %r failed for %s (exit %d, GITHUB_ENV %r): %s" % (VERIFY_STEP, label, rc, recorded, output.strip()[-300:]))
             elif not should_pass and rc == 0:
                 errors.append("release.yml publish step %r accepted %s: a crafted certificate subject DN or a rotated APK must fail" % (VERIFY_STEP, label))
+            elif not should_pass and expected_error not in output:
+                errors.append("release.yml publish step %r rejected %s for another reason than %r: %s" % (VERIFY_STEP, label, expected_error, output.strip()[-300:]))
             elif not should_pass and "CERT_SHA256=" in recorded:
                 errors.append("release.yml publish step %r wrote CERT_SHA256 for %s" % (VERIFY_STEP, label))
 
@@ -621,23 +626,29 @@ def check_cert_pin(jobs):
                 return None
 
         script_cases = [
-            ("the pinned Lumio certificate", "lumio", lumio, None, True),
-            ("another single certificate as Lensly", "lensly", other, None, False),
-            ("another single certificate as Lumio in the build-tools 37 output format", "lumio", other, None, False),
-            ("a v3.1 rotated APK with two attacker certificates", "lensly", rotated, None, False),
-            ("a multiple-signer APK", "lensly", multi, None, False),
-            ("the Lensly pin with its last hex character changed", "lensly", lensly, {"EXPECTED_CERT_SHA256_LENSLY": last_diff}, False),
-            ("a 63-character Lensly pin truncated from the end", "lensly", lensly, {"EXPECTED_CERT_SHA256_LENSLY": pins["lensly"][:-1]}, False),
+            ("the pinned Lumio certificate", "lumio", lumio, None, True, ""),
+            ("another single certificate as Lensly", "lensly", other, None, False, "not the pinned lensly signing certificate"),
+            ("another single certificate as Lumio in the build-tools 37 output format", "lumio", other, None, False, "not the pinned lumio signing certificate"),
+            ("a v3.1 rotated APK with two attacker certificates", "lensly", rotated, None, False, "v3.1 key rotation"),
+            ("a v3.2 rotation or hybrid APK", "lensly", v32, None, False, "v3.2 key rotation or hybrid signing"),
+            ("a real two-signer APK without v3", "lensly", multi, None, False, "not signed with the v3 scheme"),
+            ("a two-signer count with v2, v3 and one PEM block", "lensly", signer_count, None, False, "no single signer"),
+            ("two PEM certificate blocks with one signer count", "lensly", extra_pem, None, False, "not one"),
+            ("the Lensly pin with its last hex character changed", "lensly", lensly, {"EXPECTED_CERT_SHA256_LENSLY": last_diff}, False, "not the pinned lensly signing certificate"),
+            ("a 63-character Lensly pin truncated from the end", "lensly", lensly, {"EXPECTED_CERT_SHA256_LENSLY": pins["lensly"][:-1]}, False, "not the pinned lensly signing certificate"),
         ]
-        for label, app, text, overrides, should_pass in script_cases:
+        for label, app, text, overrides, should_pass, expected_error in script_cases:
             proc = run_script(app, text, overrides)
             if proc is None:
                 errors.append("%s did not end within 30 s" % CERT_SCRIPT)
                 return
+            output = proc.stdout + proc.stderr
             if should_pass and (proc.returncode != 0 or proc.stdout.strip() != pins[app]):
-                errors.append("%s failed for %s: %s" % (CERT_SCRIPT, label, (proc.stdout + proc.stderr).strip()[-300:]))
+                errors.append("%s failed for %s: %s" % (CERT_SCRIPT, label, output.strip()[-300:]))
             elif not should_pass and proc.returncode == 0:
                 errors.append("%s accepted %s: it must fail on another certificate, rotation, multiple signers or a pin that only shares a prefix" % (CERT_SCRIPT, label))
+            elif not should_pass and expected_error not in output:
+                errors.append("%s rejected %s for another reason than %r: %s" % (CERT_SCRIPT, label, expected_error, output.strip()[-300:]))
 
 
 def check_ndk(jobs):
