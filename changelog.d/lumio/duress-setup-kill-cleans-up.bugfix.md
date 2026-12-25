@@ -1,0 +1,1 @@
+If the app is killed while a Duress Password is being set, the next unlock now turns the unfinished new Decoy Vault's folders back into unused slots and keeps an older Duress Password and its decoy working.

@@ -5,6 +5,10 @@ import android.provider.Settings
 import app.lensly.shared.BuildConfig
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.isEmulator
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -17,6 +21,7 @@ import java.security.MessageDigest
 import java.security.ProviderException
 import java.security.SecureRandom
 import java.util.Arrays
+import java.util.UUID
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -1072,6 +1077,137 @@ class Vault constructor(
         }
     }
 
+    /** The durable record of an in-progress Duress Password setup that lets the next unlock clean a killed setup (see [installDecoy]). */
+    private class SetupJournal(val oldDigest: String, val newDigest: String?, val candidates: Set<String>)
+
+    private fun setupJournalFile(): File = File(layout.root, SETUP_JOURNAL_NAME)
+
+    /** True when the marker holds the setup mark for the `unlock.bin` with [digest]. */
+    private fun setupMarkerMatches(digest: String): Boolean {
+        val marker = layout.promotionMarker
+        if (!marker.isFile) return false
+        val expected = markerMac("duress-setup", digest)
+        return MessageDigest.isEqual(readVaultFile(marker), expected)
+    }
+
+    private fun writeSetupJournal(vaultKey: ByteArray, journal: SetupJournal) {
+        val plain = ByteArrayOutputStream()
+        DataOutputStream(plain).use { out ->
+            out.write(SETUP_JOURNAL_MAGIC)
+            out.writeByte(SETUP_JOURNAL_VERSION.toInt())
+            out.writeUTF(journal.oldDigest)
+            out.writeBoolean(journal.newDigest != null)
+            if (journal.newDigest != null) out.writeUTF(journal.newDigest)
+            out.writeInt(journal.candidates.size)
+            journal.candidates.sorted().forEach { out.writeUTF(it) }
+        }
+        val bytes = try {
+            Aead.seal(vaultKey, SETUP_JOURNAL_AAD, plain.toByteArray())
+        } finally {
+            plain.reset()
+        }
+        layout.root.mkdirs()
+        writeAtomically(setupJournalFile(), bytes)
+        bestEffort { syncDirectory(layout.root) }
+    }
+
+    /** The journal sealed under [vaultKey], or null when the file is missing or does not open under this vault's key. */
+    private fun readSetupJournal(vaultKey: ByteArray): SetupJournal? {
+        val file = setupJournalFile()
+        if (!file.isFile) return null
+        val bytes = try {
+            file.readBytes()
+        } catch (e: IOException) {
+            throw VaultException("The Duress setup journal could not be read.", e)
+        }
+        val plain = try {
+            Aead.open(vaultKey, SETUP_JOURNAL_AAD, bytes)
+        } catch (e: AEADBadTagException) {
+            return null
+        } catch (e: GeneralSecurityException) {
+            return null
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+        return try {
+            DataInputStream(ByteArrayInputStream(plain)).use { input ->
+                val magic = ByteArray(SETUP_JOURNAL_MAGIC.size).also { input.readFully(it) }
+                if (!magic.contentEquals(SETUP_JOURNAL_MAGIC) || input.readByte() != SETUP_JOURNAL_VERSION) return null
+                val oldDigest = input.readUTF()
+                val newDigest = if (input.readBoolean()) input.readUTF() else null
+                val count = input.readInt()
+                if (oldDigest.length != 64 || (newDigest != null && newDigest.length != 64) || count !in 0..PAD_CAPACITY_LIMIT) return null
+                val candidates = linkedSetOf<String>()
+                repeat(count) {
+                    val id = input.readUTF()
+                    if (id.length != WALLET_ID_LENGTH) return null
+                    candidates += id
+                }
+                SetupJournal(oldDigest, newDigest, candidates)
+            }
+        } catch (e: IOException) {
+            null
+        } finally {
+            plain.fill(0)
+        }
+    }
+
+    /** Deletes the journal and clears the setup marker for [oldDigest], if it is still the setup marker. */
+    private fun clearSetupState(vaultKey: ByteArray, oldDigest: String) {
+        bestEffort { setupJournalFile().delete() }
+        bestEffort { if (setupMarkerMatches(oldDigest)) overwritePromotionMarker() }
+        bestEffort { syncDirectory(layout.root) }
+    }
+
+    /**
+     * Finishes or undoes a Duress Password setup that a kill cut short, before the wallet folders are brought to the layout. The journal
+     * names every slot the new decoy could have written (all of them were kept in the real vault's unused list), its old [unlock.bin]
+     * digest and, once a commit began, the new one. If the file in place is the new one the setup committed: the whole candidate list
+     * leaves the real vault's unused list, so none of the decoy's live wallets is treated as a spare, and the unused slots stay with the
+     * committed decoy until it is promoted or removed. Otherwise the setup did not commit: every candidate folder becomes an unused slot
+     * again and the store is trimmed to its size. The marker and journal go last. Returns true when a setup marker was active.
+     *
+     * An old live Decoy Vault is not touched: its slots are not in the real vault's unused list or the journal. The journal is sealed
+     * with the vault key, so a stale one under an earlier key is discarded.
+     */
+    private fun recoverDuressSetupLocked(session: VaultSession): Boolean {
+        val file = setupJournalFile()
+        if (!file.isFile) return false
+        val vaultKey = session.copyOfVaultKey()
+        try {
+            val journal = readSetupJournal(vaultKey)
+            if (journal == null) {
+                // A journal sealed under another vault key (a promotion since it was written) or a damaged one: it can direct no cleanup.
+                bestEffort { file.delete() }
+                return false
+            }
+            if (!setupMarkerMatches(journal.oldDigest)) {
+                bestEffort { file.delete() }
+                return false
+            }
+            val inPlace = inPlaceDigest()
+            if (journal.newDigest != null && inPlace == journal.newDigest) {
+                withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
+            } else {
+                val existing = journal.candidates.filter { layout.walletDir(it).isDirectory }
+                if (existing.isNotEmpty()) {
+                    val owned = session.listWallets().toSet()
+                    val release = existing.filter { it !in owned }
+                    withPadOf(vaultKey, session.side) { pad ->
+                        if (release.isNotEmpty()) pad.release(release)
+                        pad.trim()
+                    }
+                }
+            }
+            bestEffort { file.delete() }
+            bestEffort { overwritePromotionMarker() }
+            bestEffort { syncDirectory(layout.root) }
+            return true
+        } finally {
+            Arrays.fill(vaultKey, 0)
+        }
+    }
+
     /**
      * What the marker says about the `unlock.bin` with [digest]: a promotion pending for it, a pending promotion that is claimed, or
      * neither. A missing marker says neither. The comparison is constant time.
@@ -1209,24 +1345,28 @@ class Vault constructor(
             return null
         }
         // A removed Duress Password whose cleanup did not end leaves its marker naming the new `unlock.bin`: run the cleanup before
-        // anything touches the folders, and keep it until the photo folder is dropped too (see [finishDuressRemovalCleanupLocked]).
+        // anything touches the folders, and keep the marker until the photo folder is dropped too (see [finishDuressRemovalCleanupLocked]).
         var removalPending = false
+        var setupRecovered = false
         if (state == PromotionMarker.NONE) {
-            val inPlace = inPlaceDigest()
-            if (removalMarkerMatches(inPlace)) {
-                removalPending = true
-                if (finishPromotion) {
-                    val key = session.copyOfVaultKey()
-                    try {
-                        finishDuressRemovalCleanupLocked(session, key, inPlace)
-                    } finally {
-                        Arrays.fill(key, 0)
+            setupRecovered = recoverDuressSetupLocked(session)
+            if (!setupRecovered) {
+                val inPlace = inPlaceDigest()
+                if (removalMarkerMatches(inPlace)) {
+                    removalPending = true
+                    if (finishPromotion) {
+                        val key = session.copyOfVaultKey()
+                        try {
+                            finishDuressRemovalCleanupLocked(session, key, inPlace)
+                        } finally {
+                            Arrays.fill(key, 0)
+                        }
                     }
                 }
             }
         }
         // Every unlock with no promotion or removal cleanup pending refreshes the marker, so its age says nothing about the last change.
-        if (state == PromotionMarker.NONE && !removalPending) bestEffort { overwritePromotionMarker() }
+        if (state == PromotionMarker.NONE && !setupRecovered && !removalPending) bestEffort { overwritePromotionMarker() }
         // The Review Record pool gets its first batch back when it is missing.
         bestEffort { session.ensureReviewPool() }
         // The wallet folders and the free-slot list are brought to the layout on every unlock.
@@ -1890,151 +2030,206 @@ class Vault constructor(
         populate: (VaultSession) -> Unit,
         fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
-        // The new decoy starts with unused slots lent from the real vault, so populating it does not grow the store.
+        // The new decoy starts with unused slots shared from the real vault, and every slot it may use (shared or grown) stays in the real
+        // vault's unused list and in a sealed setup journal until the commit removes all of them. A kill before the commit therefore leaves
+        // the journal and the list to turn the new folders back into unused slots; the journal is sealed under the real vault key, so it
+        // never needs the old decoy's key and leaves an older live Decoy Vault alone.
         val decoySide = 1 - side
-        withPadOf(vaultKey, side) { real -> withPadOf(decoyKey, decoySide) { real.lend(it, WALLET_SLOT_STEP) } }
-        val decoy = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide, pad = WalletPad(layout, keys, decoyKey, decoySide))
+        val oldDigest = VaultKeyFile.digestOf(readVaultFile(layout.vaultKey))
+        val candidates = linkedSetOf<String>()
+        var newDigest: String? = null
+        val realPad = WalletPad(layout, keys, vaultKey.copyOf(), side)
+        fun saveJournal() = writeSetupJournal(vaultKey, SetupJournal(oldDigest, newDigest, candidates.toSet()))
+        fun clearSetup() = clearSetupState(vaultKey, oldDigest)
+        fun abandon() {
+            discard(decoyKey, decoySide, realPad)
+            clearSetup()
+        }
         try {
-            populate(decoy)
-            if (decoy.listWallets().isEmpty()) {
-                withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-                return DuressResult.DecoyEmpty
-            }
-        } catch (e: VaultDeviceLockedException) {
-            // A lock is no failed setup: the caller leaves as for any lock (#3820).
-            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-            throw e
-        } catch (e: Exception) {
-            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-            return DuressResult.Failed
-        } finally {
-            decoy.close()
-        }
-
-        val committed = try {
-            val decoySlot = withHardwareAuth {
-                sealCheckedSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, decoyKey, VaultRole.decoy(decoySide), contents.format)
-            }
-            commitKeyFile(listOf(contents.slots[real], decoySlot), contents.format)
-            true
-        } catch (e: VaultDeviceLockedException) {
-            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-            throw e
-        } catch (e: VaultAuthRequiredException) {
-            // Only the seal and its check ask for a device authentication, and they run before the commit, so no slot was written (#4341).
-            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-            return DuressResult.Declined
-        } catch (e: VaultException) {
-            false
-        } catch (e: IOException) {
-            false
-        }
-        if (!committed) {
-            withPadOf(vaultKey, side) { discard(decoyKey, decoySide, it) }
-            return DuressResult.Failed
-        }
-        // The decoy takes the spare record files over only now, so a try that fails touches no record file of the old decoy, and writing a
-        // record never adds one. They start with no value under its key, except a record of [VaultRecordNames.KEPT_WHEN_UNREADABLE], which keeps the
-        // spare's random bytes until [fillRecords] writes it. No unlock can repeat this (it holds one key, and the spares are
-        // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
-        // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
-        var setupFails = false
-        try {
+            val decoyPad = WalletPad(layout, keys, decoyKey, decoySide, growSlots = { count ->
+                val added = List(count) { UUID.randomUUID().toString() }.toCollection(linkedSetOf())
+                candidates += added
+                // Record the slots before they exist: the journal first, then the real vault's unused list, then the folders.
+                saveJournal()
+                realPad.reserveFree(added)
+                added.forEach { id -> WalletFolder.makeUnused(layout.walletDir(id), keys) }
+                added
+            })
             try {
-                claimSpareRecords(vaultKey, decoyKey)
-                resetDecoyRecords(decoyKey)
-                val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
-                try {
-                    fillRecords(filling)
-                } finally {
-                    filling.close()
+                candidates += realPad.shareKeeping(decoyPad, WALLET_SLOT_STEP)
+                saveJournal()
+                writeMarker(markerMac("duress-setup", oldDigest))
+            } catch (e: Exception) {
+                bestEffort { setupJournalFile().delete() }
+                if (e is VaultException) throw e
+                throw VaultException("The Duress setup could not be recorded.", e)
+            }
+            val decoy = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide, pad = decoyPad)
+            try {
+                populate(decoy)
+                if (decoy.listWallets().isEmpty()) {
+                    abandon()
+                    return DuressResult.DecoyEmpty
                 }
             } catch (e: VaultDeviceLockedException) {
-                // The catch below drops the decoy and passes the lock on (#3820).
+                // A lock is no failed setup: the caller leaves as for any lock (#3820).
+                abandon()
                 throw e
             } catch (e: Exception) {
-                return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                abandon()
+                return DuressResult.Failed
+            } finally {
+                decoy.close()
             }
-            // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's
-            // files for a later one.
-            bestEffort {
-                // The slots that the decoy did not use go back to the real vault, so none is free in both lists and the real vault keeps its spares.
-                withPadOf(decoyKey, decoySide) { spare -> withPadOf(vaultKey, side) { spare.lend(it, Int.MAX_VALUE) } }
-                purgeUnowned(listOf(vaultKey, decoyKey), side)
-                // The old decoy's photos go too, and the new decoy side holds a twin of each photo. The decoy's own photo key is made now, not
-                // at its first unlock, which is the promotion: a cover photo saved from here on is then readable by the decoy after it.
-                // Without that key the decoy could never open its photos, so the setup fails without one.
-                val decoySession = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
-                val photoKey: ByteArray? = try {
-                    decoySession.ensurePhotoKeyRecord()
-                } catch (e: IOException) {
-                    null
-                } catch (e: GeneralSecurityException) {
-                    null
-                } catch (e: VaultException) {
-                    null
-                } finally {
-                    decoySession.close()
+
+            val committed = try {
+                val decoySlot = withHardwareAuth {
+                    sealCheckedSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, decoyKey, VaultRole.decoy(decoySide), contents.format)
                 }
-                // The photos taken so far are sealed on the decoy side to a key nobody holds. They are sealed again to the decoy's key from
-                // the real side's copy, which the real photo key opens now, while this session is the real vault's.
-                val realSession = VaultSession(layout, keys, vaultKey.copyOf(), side = side)
-                // The copies are only in the sealer's queue, which a kill empties. The real vault holds a mark first, which the last copy clears
-                // and the next unlock finds (see [resumePhotoCopies]). Without a mark the setup waits for the copies, as it would for a file it
-                // must not lose. The mark of an earlier Duress Password must not outlive this decoy, so when the new mark is not written, that
-                // one is cleared first, and when it cannot be cleared the setup fails. A real photo key that cannot be read, whatever the
-                // failure, fails the setup too: the copies could not be made. The mark step runs after the read for every outcome of it.
-                var marked = false
-                // The copy of the real photo key is zeroed on every exit of this step, whatever it throws, unless [dropSidePhotos] has taken it over.
-                var realPhotoKey: ByteArray? = null
+                commitKeyFile(listOf(contents.slots[real], decoySlot), contents.format, onDigest = { digest ->
+                    newDigest = digest
+                    saveJournal()
+                })
+                true
+            } catch (e: VaultDeviceLockedException) {
+                abandon()
+                throw e
+            } catch (e: VaultAuthRequiredException) {
+                // Only the seal and its check ask for a device authentication, and they run before the commit, so no slot was written (#4341).
+                abandon()
+                return DuressResult.Declined
+            } catch (e: VaultException) {
+                false
+            } catch (e: IOException) {
+                false
+            }
+            if (!committed) {
+                abandon()
+                return DuressResult.Failed
+            }
+            // The new decoy is committed. Its slots were kept in the real vault's unused list as a recovery record: remove all of them before
+            // anything reads the list, or its live wallets would be taken for unused slots. The unused ones go back below.
+            try {
+                realPad.removeFree(candidates)
+            } catch (e: Exception) {
+                // Leave the journal and marker so the next unlock finishes this; drop the committed decoy like a failed claim.
+                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                clearSetup()
+                return dropped
+            }
+            // The decoy takes the spare record files over only now, so a try that fails touches no record file of the old decoy, and writing a
+            // record never adds one. They start with no value under its key, except a record of [VaultRecordNames.KEPT_WHEN_UNREADABLE], which keeps the
+            // spare's random bytes until [fillRecords] writes it. No unlock can repeat this (it holds one key, and the spares are
+            // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
+            // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
+            var setupFails = false
+            try {
                 try {
+                    claimSpareRecords(vaultKey, decoyKey)
+                    resetDecoyRecords(decoyKey)
+                    val filling = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
                     try {
-                        realPhotoKey = try {
-                            realSession.photoPrivateKey()?.tracked()
-                        } catch (e: Exception) {
-                            setupFails = true
-                            null
-                        }
-                        marked = realPhotoKey != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
-                        if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                        fillRecords(filling)
                     } finally {
-                        realSession.close()
+                        filling.close()
                     }
-                    // No copy is queued when the setup fails: the decoy is dropped below.
-                    if (photoKey == null || setupFails) {
-                        setupFails = true
-                        return@bestEffort
-                    }
-                    val copyKey = realPhotoKey
-                    realPhotoKey = null
-                    try {
-                        dropSidePhotos(layout, decoySide, keys, photoKey, copyKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
-                    } catch (e: RejectedExecutionException) {
-                        // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
-                        // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
-                        if (!marked) setupFails = true
-                    }
-                    if (copyKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
-                } finally {
-                    realPhotoKey?.fill(0)
+                } catch (e: VaultDeviceLockedException) {
+                    // The catch below drops the decoy and passes the lock on (#3820).
+                    throw e
+                } catch (e: Exception) {
+                    val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                    clearSetup()
+                    return dropped
                 }
+                // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's
+                // files for a later one.
+                bestEffort {
+                    // The slots that the decoy did not use go back to the real vault, so none is free in both lists and the real vault keeps its spares.
+                    withPadOf(decoyKey, decoySide) { spare -> withPadOf(vaultKey, side) { spare.lend(it, Int.MAX_VALUE) } }
+                    purgeUnowned(listOf(vaultKey, decoyKey), side)
+                    // The old decoy's photos go too, and the new decoy side holds a twin of each photo. The decoy's own photo key is made now, not
+                    // at its first unlock, which is the promotion: a cover photo saved from here on is then readable by the decoy after it.
+                    // Without that key the decoy could never open its photos, so the setup fails without one.
+                    val decoySession = VaultSession(layout, keys, decoyKey.copyOf(), side = decoySide)
+                    val photoKey: ByteArray? = try {
+                        decoySession.ensurePhotoKeyRecord()
+                    } catch (e: IOException) {
+                        null
+                    } catch (e: GeneralSecurityException) {
+                        null
+                    } catch (e: VaultException) {
+                        null
+                    } finally {
+                        decoySession.close()
+                    }
+                    // The photos taken so far are sealed on the decoy side to a key nobody holds. They are sealed again to the decoy's key from
+                    // the real side's copy, which the real photo key opens now, while this session is the real vault's.
+                    val realSession = VaultSession(layout, keys, vaultKey.copyOf(), side = side)
+                    // The copies are only in the sealer's queue, which a kill empties. The real vault holds a mark first, which the last copy clears
+                    // and the next unlock finds (see [resumePhotoCopies]). Without a mark the setup waits for the copies, as it would for a file it
+                    // must not lose. The mark of an earlier Duress Password must not outlive this decoy, so when the new mark is not written, that
+                    // one is cleared first, and when it cannot be cleared the setup fails. A real photo key that cannot be read, whatever the
+                    // failure, fails the setup too: the copies could not be made. The mark step runs after the read for every outcome of it.
+                    var marked = false
+                    // The copy of the real photo key is zeroed on every exit of this step, whatever it throws, unless [dropSidePhotos] has taken it over.
+                    var realPhotoKey: ByteArray? = null
+                    try {
+                        try {
+                            realPhotoKey = try {
+                                realSession.photoPrivateKey()?.tracked()
+                            } catch (e: Exception) {
+                                setupFails = true
+                                null
+                            }
+                            marked = realPhotoKey != null && photoKey != null && setPhotoCopiesMark(realSession, photoKey)
+                            if (!marked && hasPhotoCopiesMark(realSession) && !setPhotoCopiesMark(realSession, null)) setupFails = true
+                        } finally {
+                            realSession.close()
+                        }
+                        // No copy is queued when the setup fails: the decoy is dropped below.
+                        if (photoKey == null || setupFails) {
+                            setupFails = true
+                            return@bestEffort
+                        }
+                        val copyKey = realPhotoKey
+                        realPhotoKey = null
+                        try {
+                            dropSidePhotos(layout, decoySide, keys, photoKey, copyKey, if (marked) clearMarkAfter(vaultKey.copyOf().tracked(), side, photoKey) else { _ -> })
+                        } catch (e: RejectedExecutionException) {
+                            // The sealer refused the run, so no copy is made now, and the keys are zeroed. With a mark, the next unlock of the real vault
+                            // makes the copies, so the decoy is kept. Without one, nothing would ever make them, so the setup fails.
+                            if (!marked) setupFails = true
+                        }
+                        if (copyKey != null && !marked) while (photoCopiesRunning.get() > 0) PhotoStore.whileNoSaveRuns {}
+                    } finally {
+                        realPhotoKey?.fill(0)
+                    }
+                }
+            } catch (e: Throwable) {
+                // A setup that ends with an exception (an Error included, which the claim's catch lets through) must not keep the decoy it
+                // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
+                // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
+                val dropped = try {
+                    dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                } catch (drop: Throwable) {
+                    e.addSuppressed(drop)
+                    null
+                }
+                clearSetup()
+                if (dropped == DuressResult.Erased) return DuressResult.Erased
+                throw e
             }
-        } catch (e: Throwable) {
-            // A setup that ends with an exception (an Error included, which the claim's catch lets through) must not keep the decoy it
-            // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
-            // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
-            val dropped = try {
-                dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
-            } catch (drop: Throwable) {
-                e.addSuppressed(drop)
-                null
+            if (setupFails) {
+                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
+                clearSetup()
+                return dropped
             }
-            if (dropped == DuressResult.Erased) return DuressResult.Erased
-            throw e
+            clearSetup()
+            duressUnfinished = false
+            return DuressResult.Enabled
+        } finally {
+            realPad.close()
         }
-        if (setupFails) return dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format)
-        duressUnfinished = false
-        return DuressResult.Enabled
     }
 
     /**
@@ -2823,6 +3018,12 @@ class Vault constructor(
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
         const val NO_VAULT_STRETCH_INPUT = "lensly.gallery.no-vault"
+        const val SETUP_JOURNAL_NAME = "setup.bin"
+        const val WALLET_ID_LENGTH = 36
+        const val PAD_CAPACITY_LIMIT = 2048
+        val SETUP_JOURNAL_MAGIC = "LNSJ".toByteArray(Charsets.US_ASCII)
+        const val SETUP_JOURNAL_VERSION: Byte = 1
+        val SETUP_JOURNAL_AAD = "lensly.vault.duress-setup.v1".toByteArray(Charsets.US_ASCII)
 
         /** The uses of the hardware key in one [hardwareStep]: the unwrap, the seal of the real slot, and the check of that seal. */
         const val HARDWARE_STEP_USES = 3

@@ -1,0 +1,203 @@
+package app.lensly.core.vault
+
+import java.io.File
+import javax.crypto.SecretKey
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * A kill inside [Vault.setDuress] before its commit leaves the new decoy's folders recorded in the real vault's sealed setup journal and
+ * unused list, so the next unlock turns them back into unused slots and trims the store, without touching an older live Decoy Vault
+ * (#66-C). The Duress Password that was being set opens nothing.
+ */
+class VaultDuressSetupKillTest {
+    @get:Rule
+    val tmp = TemporaryFolder()
+
+    private val clock = FakeClock()
+    private val inner = MemoryKeystore()
+    private val keys = KillKeys(inner)
+    private lateinit var layout: VaultLayout
+    private lateinit var vault: Vault
+
+    private class Kill : Error("process killed")
+
+    private class KillKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
+        var killHardwareKey = false
+
+        override fun hardwareKey(): SecretKey {
+            if (killHardwareKey) {
+                killHardwareKey = false
+                throw Kill()
+            }
+            return inner.hardwareKey()
+        }
+    }
+
+    @Before
+    fun setUp() {
+        layout = VaultLayout(File(tmp.root, "vault"), File(tmp.root, "photos"))
+        vault = Vault(layout, keys, clock, KDF)
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+    }
+
+    @Test
+    fun aKillInPopulateWith16RealWalletsReturnsTheStoreTo16FoldersAtTheNextUnlock() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        repeat(WALLET_SLOT_STEP) { real.createWallet() }
+        val killed = killInPopulate(real)
+        assertTrue(killed)
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the setup journal records the new decoy's slots")
+        assertEquals(WALLET_SLOT_STEP * 2, folderCount(), "the store grew for the unfinished decoy")
+        real.close()
+
+        restartAndUnlock(APP).use { reopened ->
+            val state = stateOf(reopened)
+            assertEquals(WALLET_SLOT_STEP, state.folders, "folders")
+            assertEquals(WALLET_SLOT_STEP, state.own, "own")
+            assertEquals(0, state.free, "free")
+            assertEquals(0, state.neither, "neither owned nor free")
+            assertEquals(WALLET_SLOT_STEP, keys.folderKeyIds().size, "folder keys")
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the setup journal is gone")
+        }
+        assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS.toCharArray()) })
+    }
+
+    @Test
+    fun aKillInPopulateWith3RealWalletsReturnsTheStoreTo16FoldersAtTheNextUnlock() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        repeat(3) { real.createWallet() }
+        assertTrue(killInPopulate(real))
+        real.close()
+
+        restartAndUnlock(APP).use { reopened ->
+            val state = stateOf(reopened)
+            assertEquals(WALLET_SLOT_STEP, state.folders)
+            assertEquals(3, state.own)
+            assertEquals(WALLET_SLOT_STEP - 3, state.free)
+            assertEquals(0, state.neither)
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists())
+        }
+        assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS.toCharArray()) })
+    }
+
+    @Test
+    fun aKillAtTheSealBeforeTheCommitReturnsTheStoreTo16FoldersAtTheNextUnlock() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        repeat(WALLET_SLOT_STEP) { real.createWallet() }
+        keys.killHardwareKey = true
+        val died = try {
+            vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() }
+            false
+        } catch (e: Kill) {
+            true
+        }
+        assertTrue(died)
+        real.close()
+
+        restartAndUnlock(APP).use { reopened ->
+            val state = stateOf(reopened)
+            assertEquals(WALLET_SLOT_STEP, state.folders)
+            assertEquals(WALLET_SLOT_STEP, state.own)
+            assertEquals(0, state.free)
+            assertEquals(0, state.neither)
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists())
+        }
+        assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS.toCharArray()) })
+    }
+
+    @Test
+    fun aKillInAFailedReplacementLeavesTheOlderDuressPasswordAndItsDecoyWorking() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        repeat(3) { real.createWallet() }
+        var oldDecoyWallet = ""
+        assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { oldDecoyWallet = it.createWallet() })
+        vault.awaitPhotoCopies()
+
+        assertTrue(killInPopulate(real, password = DURESS_TWO))
+        real.close()
+
+        val reopened = restartAndUnlock(APP)
+        val state = stateOf(reopened)
+        assertEquals(WALLET_SLOT_STEP, state.folders)
+        assertEquals(3, state.own)
+        assertEquals(WALLET_SLOT_STEP - 3 - 1, state.free)
+        // One folder is the older live decoy's wallet, which must not be owned by the real vault nor listed as a real spare.
+        assertEquals(1, state.neither)
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists())
+        reopened.close()
+
+        // The older Duress Password still promotes its own decoy and lists its wallet.
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        runBlocking { vault.awaitCleanup() }
+        assertEquals(listOf(oldDecoyWallet), promoted.listWallets())
+        promoted.close()
+        // The failed new Duress Password opens nothing.
+        assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS_TWO.toCharArray()) })
+    }
+
+    /** Runs [Vault.setDuress] and kills it inside populate after the decoy holds a wallet. */
+    private suspend fun killInPopulate(session: VaultSession, password: String = DURESS): Boolean =
+        try {
+            vault.setDuress(session, password.toCharArray()) { decoy ->
+                decoy.createWallet()
+                throw Kill()
+            }
+            false
+        } catch (e: Kill) {
+            true
+        }
+
+    private fun restartAndUnlock(password: String): VaultSession {
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val result = runBlocking { vault.unlock(password.toCharArray()) }
+        assertTrue(result is UnlockResult.Unlocked, "Expected Unlocked but was $result")
+        return (result as UnlockResult.Unlocked).session
+    }
+
+    private fun unlocked(password: String): VaultSession {
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val result = runBlocking { vault.unlock(password.toCharArray()) }
+        assertTrue(result is UnlockResult.Unlocked, "Expected Unlocked but was $result")
+        return (result as UnlockResult.Unlocked).session
+    }
+
+    private data class State(val folders: Int, val own: Int, val free: Int, val neither: Int)
+
+    private fun stateOf(session: VaultSession): State {
+        val dirs = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.toSet()
+        val own = session.listWallets().toSet()
+        val key = session.copyOfVaultKey()
+        val pad = WalletPad(layout, keys, key, session.side)
+        val free = pad.freeSlots()
+        pad.close()
+        key.fill(0)
+        return State(dirs.size, own.size, free.size, (dirs - own - free).size)
+    }
+
+    private fun VaultSession.use(block: (VaultSession) -> Unit) = try {
+        block(this)
+    } finally {
+        close()
+    }
+
+    private fun folderCount(): Int = layout.wallets.listFiles().orEmpty().count { it.isDirectory }
+
+    private companion object {
+        const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val DURESS = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"
+        const val DURESS_TWO = "Zt4&Mv8!Cn1%Bx6^Lk2Ra"
+        const val SETUP_JOURNAL = "setup.bin"
+        val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
+    }
+}
