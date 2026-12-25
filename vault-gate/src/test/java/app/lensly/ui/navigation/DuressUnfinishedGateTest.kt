@@ -199,7 +199,7 @@ class DuressUnfinishedGateTest {
         cutSetupShort()
         deleteKeysFails = true
 
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         assertFalse(vault.exists())
         assertFalse(gate.duressUnfinished)

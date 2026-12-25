@@ -169,7 +169,7 @@ class VaultDeviceAuthTest {
         assertTrue(runBlocking { vault.deviceCheck() })
         assertTrue(keys.deviceCheckKeyPresent)
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(keys.deviceCheckKeyPresent)
     }
@@ -453,8 +453,8 @@ class KeystoreFailureTest {
     }
 
     @Test
-    fun anyOtherKeystoreErrorIsPlainVaultDamage() {
+    fun anyOtherKeystoreErrorIsTransientKeystoreUnavailable() {
         val mapped = keystoreFailure("message", GeneralSecurityException("boom"))
-        assertEquals(VaultException::class, mapped::class)
+        assertEquals(VaultKeystoreUnavailableException::class, mapped::class)
     }
 }

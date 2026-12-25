@@ -246,6 +246,11 @@ class WalletPad(
     vaultKey: ByteArray,
     /** The section this vault writes: its side, 0 or 1 (see [VaultRole]). */
     private val section: Int,
+    /**
+     * Makes [count] new unused folders and returns their ids, for a pad used while a Duress Password is being set. The caller records
+     * them before they hold a wallet so a kill before the commit can clean them up. Null uses the store's own unused folders.
+     */
+    private val growSlots: ((Int) -> Set<String>)? = null,
 ) {
     private val random = SecureRandom()
     private val file = File(layout.root, WALLET_PAD_FILE_NAME)
@@ -396,18 +401,43 @@ class WalletPad(
         write(freeSlots() + ids)
     }
 
+    /**
+     * Gives up to [count] unused slots of this section to [other] like [lend], but keeps them in this vault's own unused list too. The
+     * Duress setup uses it so the real vault's list records every slot the new decoy may use until its commit removes them; a kill before
+     * the commit then leaves the list to clean up. Returns the ids given.
+     */
+    fun shareKeeping(other: WalletPad, count: Int): Set<String> = locked {
+        val free = freeSlots()
+        val live = mutableSetOf<String>()
+        val given = notOwned(free, count, live, mutableSetOf()).toSet()
+        if (live.isNotEmpty()) write(free - live)
+        if (given.isNotEmpty()) other.receive(given)
+        given
+    }
+
     /** Makes the store hold [target] folders, adding unused ones to this vault's list. */
     fun padTo(target: Int): Unit = locked {
         val dirs = folderDirs()
         if (dirs.size >= target) return
         val free = freeSlots()
-        val added = mutableSetOf<String>()
-        repeat(target - dirs.size) {
-            val id = UUID.randomUUID().toString()
-            WalletFolder.makeUnused(layout.walletDir(id), keys)
-            added += id
+        val added = growSlots?.invoke(target - dirs.size) ?: mutableSetOf<String>().also { fresh ->
+            repeat(target - dirs.size) {
+                val id = UUID.randomUUID().toString()
+                WalletFolder.makeUnused(layout.walletDir(id), keys)
+                fresh += id
+            }
         }
         write(free + added)
+    }
+
+    /** Adds [ids] to this vault's unused list before their folders exist, so a setup growth records them first. */
+    fun reserveFree(ids: Set<String>): Unit = locked {
+        if (ids.isNotEmpty()) writeIds(freeSlots() + ids, allowMissing = true)
+    }
+
+    /** Removes [ids] from this vault's unused list. A missing id is ignored. */
+    fun removeFree(ids: Set<String>): Unit = locked {
+        if (ids.isNotEmpty()) write(freeSlots() - ids)
     }
 
     /**
@@ -479,9 +509,11 @@ class WalletPad(
      * Seals [free] as this vault's unused-slot list and writes the file with the other section kept byte for byte. The file has a
      * fixed size, so a write never changes what the storage shows about the store.
      */
-    internal fun write(free: Set<String>): Unit = locked {
+    internal fun write(free: Set<String>): Unit = locked { writeIds(free, allowMissing = false) }
+
+    private fun writeIds(free: Set<String>, allowMissing: Boolean) {
         val dirs = folderDirs().map { it.name }.toSet()
-        val ids = free.filter { it in dirs }.sorted().take(PAD_CAPACITY)
+        val ids = free.filter { allowMissing || it in dirs }.sorted().take(PAD_CAPACITY)
         val plain = ByteArray(PAD_PLAIN_BYTES)
         try {
             ByteBuffer.wrap(plain, 0, 4).putInt(ids.size)

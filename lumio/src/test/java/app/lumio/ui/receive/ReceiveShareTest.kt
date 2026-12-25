@@ -150,7 +150,7 @@ class ReceiveShareTest {
         val uri = share(FIRST)
 
         // The host has no Android Keystore, so the vault's own wipe can throw. The codes go all the same.
-        runCatching { app.eraseLumio() }
+        runCatching { runBlocking { app.eraseLumio() } }
 
         assertFalse(opens(uri))
     }

@@ -70,7 +70,7 @@ class WalletKeyShredTest {
         assertEquals(WALLET_SLOT_STEP, folderDirs().size)
         assertEquals(folderDirs().size, keys.folderKeyIds().size)
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertTrue(keys.folderKeyIds().isEmpty(), "Some folder keys survived the wipe.")
         assertFalse(layout.root.exists())

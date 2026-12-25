@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import java.io.File
 import java.security.ProviderException
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -66,13 +67,27 @@ class VaultHeaderBindingTest {
     }
 
     @Test
-    fun aKeystoreFaultWhileTheHeaderIsCheckedErasesTheVault() {
+    fun aPersistentKeystoreFaultWhileTheHeaderIsCheckedKeepsTheVaultAndSurfacesUnavailable() {
         val made = createdVault()
         val faulty = object : VaultKeys by made.keys {
             override fun headerMac(message: ByteArray): ByteArray = throw ProviderException("the header key cannot be used")
         }
 
-        assertEquals(UnlockResult.Erased, attempt(Vault(made.layout, faulty, clock, KDF), APP))
+        assertFailsWith<VaultKeystoreUnavailableException> { attempt(Vault(made.layout, faulty, clock, KDF), APP) }
+        assertTrue(made.layout.exists(), "a transient Keystore fault is no verdict on the header")
+        assertEquals(0, Vault(made.layout, made.keys, clock, KDF).failureCountForTesting(), "the try was not counted")
+        // Once the Keystore answers again, the right password opens the kept vault.
+        assertIs<UnlockResult.Unlocked>(attempt(Vault(made.layout, made.keys, clock, KDF), APP)).session.close()
+    }
+
+    @Test
+    fun aMissingHeaderKeyErasesTheVault() {
+        val made = createdVault()
+        val missing = object : VaultKeys by made.keys {
+            override fun headerMac(message: ByteArray): ByteArray = throw VaultKeyInvalidatedException("the header key is missing")
+        }
+
+        assertEquals(UnlockResult.Erased, attempt(Vault(made.layout, missing, clock, KDF), APP))
         assertFalse(made.layout.header.exists())
     }
 
@@ -98,14 +113,17 @@ class VaultHeaderBindingTest {
     }
 
     @Test
-    fun twoKeystoreFaultsWhileTheHeaderIsCheckedErasesTheVaultWithoutAThirdTry() {
+    fun twoKeystoreFaultsWhileTheHeaderIsCheckedKeepTheVaultWithoutAThirdTry() {
         val made = createdVault()
-        // A third MAC would succeed, so the erase shows that no third try was made.
+        // A third MAC would succeed, so the call count shows that no third try was made.
         val checks = HeaderMacFaults(made.keys, faults = 2)
 
-        assertEquals(UnlockResult.Erased, attempt(Vault(made.layout, checks, clock, KDF), APP))
+        assertFailsWith<VaultKeystoreUnavailableException> { attempt(Vault(made.layout, checks, clock, KDF), APP) }
         assertEquals(2, checks.calls)
-        assertFalse(made.layout.header.exists())
+        assertTrue(made.layout.exists(), "two transient faults are no verdict on the header")
+        assertTrue(made.layout.header.exists())
+        // A right password opens it once the Keystore answers again.
+        assertIs<UnlockResult.Unlocked>(attempt(Vault(made.layout, made.keys, clock, KDF), APP)).session.close()
     }
 
     @Test

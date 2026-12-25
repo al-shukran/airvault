@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -1042,12 +1043,16 @@ class VaultDuressPhotosTest {
         try {
             val setup = FutureTask { runCatching { runBlocking { vault.setDuress(session, DURESS.toCharArray()) { it.createWallet() } } } }
             Thread(setup).start()
-            // The setup queues its start; only then does the wipe begin, so the start is the first of the two tasks in the queue.
+            // The setup queues its start while it holds the vault lock; the wipe then waits for the lock, and stops the copies before it does.
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-            while (queuedByTests.count == 2L && System.nanoTime() < deadline) Thread.onSpinWait()
-            val wipe = FutureTask { vault.wipe() }
-            Thread(wipe).start()
-            assertTrue(queuedByTests.await(30, TimeUnit.SECONDS), "the wipe queued its wait behind the start")
+            while (queuedByTests.count > 1L && System.nanoTime() < deadline) Thread.onSpinWait()
+            assertTrue(queuedByTests.count <= 1L, "the setup queued its start")
+            val wipe = FutureTask { runBlocking { vault.wipe() } }
+            val wipeThread = Thread(wipe).apply { start() }
+            val waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
+            while (!wipe.isDone && wipeThread.state != Thread.State.WAITING && wipeThread.state != Thread.State.TIMED_WAITING &&
+                wipeThread.state != Thread.State.BLOCKED && System.nanoTime() < waitDeadline) Thread.onSpinWait()
+            assertFalse(wipe.isDone, "the wipe waited for the vault lock held by the setup")
             held.countDown()
             wipe.get(30, TimeUnit.SECONDS)
             setup.get(30, TimeUnit.SECONDS)
@@ -1090,17 +1095,27 @@ class VaultDuressPhotosTest {
 
     /**
      * Wipes the vault on its own thread while a copy is held on the sealer, and lets the copy go once the wipe waits for it. Returns whether
-     * the wipe was still waiting at that point, that is, whether it did not end before the copy did.
+     * the wipe was seen waiting in [PhotoStore.whileNoSaveRuns], that is, whether it did not end before the copy did. The thread state
+     * alone says nothing: the wipe runs on an IO worker and the thread that called it waits for the worker from the start.
      */
     private fun wipeUntilTheHeldCopyEnds(release: CountDownLatch): Boolean {
-        val wipe = FutureTask { vault.wipe() }
+        val wipe = FutureTask { runBlocking { vault.wipe() } }
         val thread = Thread(wipe).apply { start() }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (!wipe.isDone && thread.state != Thread.State.WAITING && System.nanoTime() < deadline) Thread.onSpinWait()
-        val stillWaiting = !wipe.isDone
+        var waitingForCopy = false
+        while (!wipe.isDone && System.nanoTime() < deadline) {
+            if (thread.state == Thread.State.TERMINATED) break
+            waitingForCopy = Thread.getAllStackTraces().any { (other, frames) ->
+                other !== thread &&
+                    frames.any { it.className == "app.lensly.core.vault.VaultKt" && it.methodName == "wipeVault" } &&
+                    frames.any { it.className.startsWith("app.lensly.ui.camera.PhotoStore") && it.methodName == "whileNoSaveRuns" }
+            }
+            if (waitingForCopy) break
+            Thread.sleep(5)
+        }
         release.countDown()
         wipe.get(30, TimeUnit.SECONDS)
-        return stillWaiting
+        return waitingForCopy
     }
 
     @Test

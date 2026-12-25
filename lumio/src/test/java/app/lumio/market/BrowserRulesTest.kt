@@ -331,7 +331,7 @@ class BrowserRulesTest {
         val app = context as LumioApp
         val folder = File(app.dataDir, "app_webview").apply { mkdirs() }
         // The vault's own erase needs a Keystore that a JVM lacks; the stores outside the vault are erased all the same.
-        runCatching { app.eraseLumio() }
+        runCatching { runBlocking { app.eraseLumio() } }
         assertFalse(folder.exists())
     }
 

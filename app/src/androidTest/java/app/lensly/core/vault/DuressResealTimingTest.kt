@@ -28,12 +28,12 @@ class DuressResealTimingTest {
 
     @Before
     fun startFromNoVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @After
     fun removeVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @Test

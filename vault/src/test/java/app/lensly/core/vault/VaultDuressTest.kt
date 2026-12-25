@@ -561,7 +561,7 @@ class VaultDuressTest {
         assertEquals(DuressResult.Enabled, setDuress(real))
         real.close()
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
 
         assertFalse(vault.exists())
         assertFalse(layout.root.exists())

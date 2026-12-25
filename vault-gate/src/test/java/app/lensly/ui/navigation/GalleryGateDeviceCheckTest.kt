@@ -62,7 +62,7 @@ class GalleryGateDeviceCheckTest {
         assertDeclinedTriesAskOnce("with a vault")
         assertEquals(0, vault.failureCountForTesting())
 
-        vault.wipe()
+        runBlocking { vault.wipe() }
         assertDeclinedTriesAskOnce("after an erase")
     }
 

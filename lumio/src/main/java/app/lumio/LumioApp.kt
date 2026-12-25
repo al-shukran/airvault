@@ -448,7 +448,7 @@ class LumioApp : Application(), VaultApplication {
     private fun databaseFile(): File = lumioDatabaseFile(VaultLayout.of(this))
 
     /** Reset Lumio: closes the database (a failing close skips no erase), then erases every Lumio store on this phone, see [eraseLumioStores]. The next vault opens a new database. */
-    fun eraseLumio() {
+    suspend fun eraseLumio() {
         eraseLumioStores(lumioGate, databaseFile(), lockSettings, ::closeDatabase, websiteData::clear)
     }
 
