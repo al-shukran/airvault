@@ -572,6 +572,22 @@ class VaultPromotionTest {
     }
 
     @Test
+    fun theTwinlessShredEndsWithTheCleanupItIsAStepOf() {
+        layout.photoDir(0).mkdirs()
+        listOf("twinless-a", "twinless-b").forEach { File(layout.photoDir(1).apply { mkdirs() }, it).writeBytes(ByteArray(10)) }
+        var tried = 0
+
+        assertFailsWith<VaultSessionClosed> {
+            shredTwinlessPhotos(layout, side = 0) {
+                tried++
+                throw VaultSessionClosed()
+            }
+        }
+
+        assertEquals(1, tried)
+    }
+
+    @Test
     fun theFolderRepairTriesEveryFileOfBothFoldersWhenEachOverwriteThrowsAnError() {
         // #2956: the first leftover whose overwrite threw an Error ended the repair, so the later ones and the other folder's stayed.
         val leftovers = listOf(0, 1).map { side -> File(layout.photoDir(side).apply { mkdirs() }, "leftover-$side.tmp").apply { writeBytes(ByteArray(10)) } }
