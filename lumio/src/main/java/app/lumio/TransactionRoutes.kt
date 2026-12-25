@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,8 +26,8 @@ import app.lensly.app.chainOfAddress
 import app.lensly.core.vault.VaultSession
 import app.lensly.core.vault.VaultSessionClosed
 import app.lensly.ui.navigation.GateRoutes
-import app.lensly.ui.navigation.PickerStop
 import app.lensly.ui.navigation.openHidden
+import app.lensly.ui.navigation.rememberPickerLauncher
 import app.lumio.data.tx.CommentImportException
 import app.lumio.data.tx.TxCommentTransfer
 import app.lumio.data.net.Networks
@@ -200,32 +199,25 @@ internal fun CommentBackupRoute(gate: VaultGate) {
     val app = context.applicationContext as LumioApp
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<String?>(null) }
-    // Each picker is a launch of the app's own. It stops the app while it is open, and that stop and the time away never lock the vault.
-    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument(EXPORT_TYPE)) { uri ->
-        PickerStop.disarm()
-        if (uri != null) {
-            scope.launch { notice = withContext(Dispatchers.IO) { exportComments(context, app, gate.openSession(), uri) } }
-        }
+    // Each picker is a launch of the app's own. It stops the app while it is open, and that stop and the time away never lock the vault. With
+    // Auto-Lock at Immediately, the App Password is asked on the way back, before the file is written or read.
+    val export = rememberPickerLauncher(gate, ActivityResultContracts.CreateDocument(EXPORT_TYPE)) { uri ->
+        scope.launch { notice = withContext(Dispatchers.IO) { exportComments(context, app, gate.openSession(), uri) } }
     }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        PickerStop.disarm()
-        if (uri != null) {
-            scope.launch { notice = withContext(Dispatchers.IO) { importComments(context, app, gate.openSession(), uri) } }
-        }
+    val import = rememberPickerLauncher(gate, ActivityResultContracts.OpenDocument()) { uri ->
+        scope.launch { notice = withContext(Dispatchers.IO) { importComments(context, app, gate.openSession(), uri) } }
     }
-    // A device without the picker reports it under the rows, and the launch is undone, so the idle countdown is not left waiting for it.
+    // A device without the picker reports it under the rows.
     fun openPicker(launch: () -> Unit) {
-        PickerStop.arm()
         try {
             launch()
         } catch (e: ActivityNotFoundException) {
-            PickerStop.disarm()
             notice = NO_PICKER
         }
     }
     CommentBackupRows(
-        onExport = { openPicker { exportLauncher.launch(EXPORT_NAME) } },
-        onImport = { openPicker { importLauncher.launch(arrayOf("*/*")) } },
+        onExport = { openPicker { export(EXPORT_NAME) } },
+        onImport = { openPicker { import(arrayOf("*/*")) } },
         notice = notice,
     )
 }

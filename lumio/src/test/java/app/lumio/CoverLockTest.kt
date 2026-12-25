@@ -24,7 +24,11 @@ import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.FrameSourceHandle
+import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
+import app.lensly.core.vault.VaultLayout
+import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.InactivityLock
 import app.lensly.ui.navigation.LenslyRoute
 import app.lensly.ui.navigation.LockPolicy
@@ -35,9 +39,11 @@ import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.ui.scan.rememberCameraAccess
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -54,6 +60,9 @@ class CoverLockTest {
 
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule
+    val tmp = TemporaryFolder()
 
     private lateinit var nav: NavHostController
     private lateinit var gate: VaultGate
@@ -84,6 +93,7 @@ class CoverLockTest {
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
                     composable(LenslyRoute.HIDDEN) { hidden() }
+                    composable(GateRoutes.CONFIRM_PASSWORD) {}
                 }
             }
         }
@@ -231,18 +241,29 @@ class CoverLockTest {
     }
 
     @Test
-    fun immediately_aPickersOwnStopNeverLocks() {
+    fun immediately_aPickersOwnStopAsksForTheAppPasswordAndNeverLocks() {
         showHiddenArea(immediately)
+        onUi { assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { it.toByte() }), gate.unlockEpoch())) }
         onUi { PickerStop.arm() }
         lifecycle(Lifecycle.Event.ON_STOP)
-        assertEquals(LenslyRoute.HIDDEN, route(), "the picker's own stop must not lock")
-        assertEquals(0L, gate.unlockEpoch())
+        assertEquals(GateRoutes.CONFIRM_PASSWORD, route(), "the App Password stands before the hidden area")
+        assertEquals(0L, gate.unlockEpoch(), "the picker's own stop must not lock")
 
-        onUi { PickerStop.disarm(compose.mainClock.currentTime) }
         lifecycle(Lifecycle.Event.ON_START)
+        assertEquals(0, PickerStop.openCount, "the launch is over once the app shows again")
         lifecycle(Lifecycle.Event.ON_STOP)
         assertEquals(LenslyRoute.CAMERA, route(), "a stop after the picker returned locks as usual")
         assertEquals(1L, gate.unlockEpoch())
+    }
+
+    @Test
+    fun defaults_aPickersOwnStopAsksForNothing() {
+        showHiddenArea(defaults)
+        onUi { PickerStop.arm() }
+        lifecycle(Lifecycle.Event.ON_STOP)
+        lifecycle(Lifecycle.Event.ON_START)
+        assertEquals(LenslyRoute.HIDDEN, route())
+        assertEquals(0L, gate.unlockEpoch())
     }
 
     @Test

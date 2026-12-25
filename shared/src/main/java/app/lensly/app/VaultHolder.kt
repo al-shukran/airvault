@@ -22,8 +22,9 @@ class VaultHolder(
     private var session: VaultSession? = null
     private var attachment: SessionAttachment? = null
     private var epoch = 0L
+    private var confirmDue = false
 
-    /** Counts the changes of [session]. Reading it in composition makes the reader recompose on the next change. */
+    /** Counts the changes of [session] and of [confirmDue]. Reading it in composition makes the reader recompose on the next change. */
     private val changes = mutableIntStateOf(0)
 
     /** The open session, or null while the vault is locked. */
@@ -38,6 +39,31 @@ class VaultHolder(
     fun sessionAttachment(): SessionAttachment? {
         changes.intValue
         return attachment
+    }
+
+    /** True while the App Password must be given again before a screen may use the open session. Observable, as [openSession] is. */
+    @Synchronized
+    fun confirmDue(): Boolean {
+        changes.intValue
+        return confirmDue
+    }
+
+    /** Asks for the App Password again before a screen may use the open session. Returns false, and asks nothing, while the vault is locked. */
+    @Synchronized
+    fun requireConfirm(): Boolean {
+        if (session == null) return false
+        confirmDue = true
+        changes.intValue++
+        return true
+    }
+
+    /** The App Password was right. Returns false when nothing was due any more, because a lock came first. */
+    @Synchronized
+    fun confirmed(): Boolean {
+        if (!confirmDue) return false
+        confirmDue = false
+        changes.intValue++
+        return true
     }
 
     /** Marks the start of an unlock. Pass the value to [adopt]. */
@@ -63,6 +89,7 @@ class VaultHolder(
                 attachment = null
                 session?.close()
                 session = opened
+                confirmDue = false
             }
             attachment = attach(opened)
         } catch (e: Throwable) {
@@ -88,6 +115,7 @@ class VaultHolder(
             attachment = null
             session?.close()
             session = null
+            confirmDue = false
             changes.intValue++
         }
     }

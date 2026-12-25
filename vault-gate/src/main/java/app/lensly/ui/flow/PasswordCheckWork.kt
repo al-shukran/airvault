@@ -8,11 +8,11 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 
 /**
- * The App Password check of Export Account and of the pairing code, and its result. It is a view model of the screen's back stack entry, so a
- * configuration change (rotation) recreates the screen with the check still running, and the recreated screen routes the result when it ends
- * (#3608). The check runs on the view model scope, which is cancelled only when the screen is left.
+ * The App Password check of Export Account, of the pairing code and of the step after a file picker, and its result. It is a view model of
+ * the screen's back stack entry, so a configuration change (rotation) recreates the screen with the check still running, and the recreated
+ * screen routes the result when it ends (#3608). The check runs on the view model scope, which is cancelled only when the screen is left.
  */
-internal class PasswordCheckWork : ViewModel() {
+class PasswordCheckWork : ViewModel() {
     /** The check runs, or its result waits in [result] to be routed. */
     var checking by mutableStateOf(false)
         private set

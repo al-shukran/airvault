@@ -12,7 +12,8 @@ data class LockPolicy(
     val idleTimeoutMs: Long,
     /**
      * True: a stop of the app locks the vault. False: switching to another app keeps the vault open, and only the idle lock, a
-     * return to the root screen, or the end of the process locks it.
+     * return to the root screen, or the end of the process locks it. A stop that the app's own launch causes never locks, but when this is
+     * true the App Password is asked again after it (see [LockRules.confirmAfterStop]).
      */
     val lockWhenBackgrounded: Boolean,
     /**
@@ -50,6 +51,12 @@ object LockRules {
     /** True while the idle countdown waits: the policy keeps own launches open, and one is open. */
     fun idlePaused(policy: LockPolicy, launchOpen: Boolean): Boolean = policy.ownLaunchesKeepUnlocked && launchOpen
 
-    /** True when a stop locks the vault. A stop that an own launch causes never locks, whatever the policy says. */
+    /** True when a stop locks the vault. A stop that an own launch causes never locks, whatever the policy says: see [confirmAfterStop]. */
     fun lockOnStop(policy: LockPolicy, causedByOwnLaunch: Boolean): Boolean = policy.lockWhenBackgrounded && !causedByOwnLaunch
+
+    /**
+     * True when a stop keeps the vault open only because an own launch caused it. The App Password is then asked again before the hidden area
+     * shows. A policy that does not lock on a stop asks nothing.
+     */
+    fun confirmAfterStop(policy: LockPolicy, causedByOwnLaunch: Boolean): Boolean = policy.lockWhenBackgrounded && causedByOwnLaunch
 }

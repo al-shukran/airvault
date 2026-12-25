@@ -45,7 +45,8 @@ import app.lensly.ui.theme.LocalLenslyClearPalette
 
 /**
  * The App Password step, shared by every flow that asks for the App Password again: Show Secret, Delete Wallet, Wipe, the Hidden Entry
- * Gesture and the settings changes. [title], [prompt] and [stepCount] say which action it belongs to. [warning] is the line shown near
+ * Gesture, the settings changes and the return from a file picker. [title], [prompt] and [stepCount] say which action it belongs to, and a
+ * [stepCount] of 1 shows no step line. [warning] is the line shown near
  * the erase (see eraseWarning in the gate), and it is hidden while a check runs. [cancelled] says that the device check of the last try was
  * cancelled or failed, and shows the notice for it above [warning]. [waitMs] is the wait still to run after a try made during a Failure Delay, and
  * shows in the notice's place.
@@ -105,9 +106,12 @@ fun PasswordStep(
                 pinned = large,
                 minTopHeight = 0.dp,
                 top = {
-                    StepHeader(step = step, count = stepCount)
+                    // A step that stands alone has no progress to show.
+                    if (stepCount > 1) {
+                        StepHeader(step = step, count = stepCount)
+                        Spacer(Modifier.height(if (clear != null) ClearAirSpacing.gutter else LenslySpacing.lg))
+                    }
                     if (clear != null) {
-                        Spacer(Modifier.height(ClearAirSpacing.gutter))
                         Text(
                             text = "Password",
                             style = if (LocalDensity.current.fontScale >= LARGE_TEXT_SCALE) ClearAirType.titleL else ClearAirType.titleXL,
@@ -116,7 +120,6 @@ fun PasswordStep(
                         )
                         Spacer(Modifier.height(ClearAirSpacing.xs))
                     } else {
-                        Spacer(Modifier.height(LenslySpacing.lg))
                         ScreenHeadline(text = "Password")
                         Spacer(Modifier.height(LenslySpacing.sm))
                     }

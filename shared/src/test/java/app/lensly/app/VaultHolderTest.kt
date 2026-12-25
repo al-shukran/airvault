@@ -6,6 +6,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import app.lensly.core.vault.VaultSession
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -80,6 +81,30 @@ class VaultHolderTest {
 
         assertFailsWith<IllegalStateException>("The Vault Key is zeroed even when the wipe fails.") { session.deriveKey("probe") }
         assertNull(holder.openSession())
+    }
+
+    /** The need for the App Password belongs to one open session: a lock and a new session end it, and a locked vault never has it. */
+    @Test
+    fun theConfirmationEndsWithItsSession() {
+        val holder = VaultHolder()
+        assertFalse(holder.requireConfirm(), "a locked vault has nothing to confirm")
+        assertFalse(holder.confirmDue())
+
+        holder.adopt(open(3), holder.unlockEpoch())
+        assertTrue(holder.requireConfirm())
+        assertTrue(holder.confirmDue())
+        assertTrue(holder.confirmed())
+        assertFalse(holder.confirmDue())
+
+        holder.requireConfirm()
+        holder.lock()
+        assertFalse(holder.confirmDue())
+        assertFalse(holder.confirmed(), "a password accepted after a lock confirms nothing")
+
+        holder.adopt(open(5), holder.unlockEpoch())
+        holder.requireConfirm()
+        holder.adopt(open(7), holder.unlockEpoch())
+        assertFalse(holder.confirmDue(), "a new session was just unlocked")
     }
 
     /** No open session is kept with the wiped attachment of the one it replaced: an adopt whose attach fails leaves the vault locked. */

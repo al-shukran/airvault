@@ -25,7 +25,8 @@ enum class AutoLock(val label: String, val idleMinutes: Int, val lockWhenLeaving
 data class LockSettings(val autoLock: AutoLock = AutoLock.AFTER_THIRTY_MINUTES) {
     /**
      * The cover's policy for this choice. The launches that Lumio makes itself, such as the document picker and the camera permission
-     * prompt, never lock: they keep the vault open, and their return counts as a touch. A scanner screen is not a launch: the chosen time runs on it.
+     * prompt, never lock: they keep the vault open, and their return counts as a touch. Under Immediately, the App Password is asked again on the
+     * way back from a picker. A scanner screen is not a launch: the chosen time runs on it.
      */
     val policy: LockPolicy
         get() = LockPolicy(
