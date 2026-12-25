@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,6 +54,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -67,7 +67,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.LocalLenslyClearPalette
@@ -771,24 +771,30 @@ private val LocalKeyPreviewBoard = staticCompositionLocalOf<KeyPreviewBoard?> { 
  */
 @Composable
 private fun KeyPreviewOverlay(preview: PressedPreview, modifier: Modifier = Modifier) {
-    Box(
+    Layout(
         modifier = modifier.clearAndSetSemantics {
             testTag = KEY_PREVIEW_TAG
             hideFromAccessibility()
         },
-    ) {
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(preview.left, preview.top) }
-                .size(width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT)
-                .background(MaterialTheme.colorScheme.onSurface, PREVIEW_SHAPE),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = preview.text,
-                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = PREVIEW_TEXT_SIZE),
-                color = MaterialTheme.colorScheme.background,
-            )
+        content = {
+            Box(
+                modifier = Modifier
+                    .size(width = PREVIEW_WIDTH, height = PREVIEW_HEIGHT)
+                    .background(MaterialTheme.colorScheme.onSurface, PREVIEW_SHAPE),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = preview.text,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = PREVIEW_TEXT_SIZE),
+                    color = MaterialTheme.colorScheme.background,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        // Place at physical keyboard coordinates: a Box mirrors its TopStart alignment in RTL, and Modifier.offset mirrors x too.
+        val previewBox = measurables.single().measure(Constraints())
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            previewBox.place(preview.left, preview.top)
         }
     }
 }

@@ -1,1 +1,1 @@
-The in-app keyboard's key preview and accent strip no longer show which key is held to accessibility services. The keys, preview and strip look the same on screen.
+The in-app keyboard's key preview and accent strip no longer show which key is held to accessibility services. The keyboard looks the same on screen, and in right-to-left layouts the preview and strip now sit over the held key instead of its mirror.

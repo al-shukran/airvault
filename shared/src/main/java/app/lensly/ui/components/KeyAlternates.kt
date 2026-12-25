@@ -7,7 +7,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -27,12 +26,13 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.LocalMonoFamily
@@ -249,33 +249,39 @@ internal fun Modifier.alternatesOnKey(
 internal fun AlternatesStrip(picker: AlternatesPicker, modifier: Modifier = Modifier) {
     val strip = picker.open ?: return
     val cell = with(LocalDensity.current) { strip.cell.toDp() }
-    Box(
+    Layout(
         modifier = modifier.clearAndSetSemantics {
             testTag = KEY_ALTERNATES_TAG
             hideFromAccessibility()
         },
-    ) {
-        Row(
-            modifier = Modifier
-                .offset { IntOffset(strip.left.roundToInt(), strip.top.roundToInt()) }
-                .clip(ALTERNATES_SHAPE)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            strip.chars.forEachIndexed { index, char ->
-                val chosen = index == strip.selected
-                Box(
-                    modifier = Modifier
-                        .size(cell)
-                        .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = char.toString(),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
-                        color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                    )
+        content = {
+            Row(
+                modifier = Modifier
+                    .clip(ALTERNATES_SHAPE)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            ) {
+                strip.chars.forEachIndexed { index, char ->
+                    val chosen = index == strip.selected
+                    Box(
+                        modifier = Modifier
+                            .size(cell)
+                            .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = char.toString(),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
+                            color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
+        },
+    ) { measurables, constraints ->
+        // Place at physical keyboard coordinates: a Box mirrors its TopStart alignment in RTL, and Modifier.offset mirrors x too.
+        val stripRow = measurables.single().measure(Constraints())
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            stripRow.place(strip.left.roundToInt(), strip.top.roundToInt())
         }
     }
 }
