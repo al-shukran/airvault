@@ -744,7 +744,8 @@ class Vault constructor(
             val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
             val vaultKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
-                val kdf = kdfOverride ?: withContext(Dispatchers.Default) { calibrateKdf() }
+                // The same parameters the cover gallery's no-vault stretch uses, calibrated once on this device.
+                val kdf = withContext(Dispatchers.Default) { placeholderKdfParams }
                 val softKey = withContext(Dispatchers.Default) { deriveStoredKey(password, salt, kdf, VAULT_FORMAT_VERSION) }
                 try {
                     val realSlot = withHardwareAuth {
@@ -2010,15 +2011,44 @@ class Vault constructor(
         }
     }
 
-    /** One timed calibration derivation. Runs on [Dispatchers.Default]. */
-    private fun calibrateKdf(): KdfParams = KdfCalibration.calibrate { params ->
-        val probePassword = CALIBRATION_PASSWORD.toCharArray()
-        val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
-        val started = System.nanoTime()
-        val out = deriveSoftKey(probePassword, salt, params, VAULT_FORMAT_VERSION)
-        val elapsedMs = (System.nanoTime() - started) / 1_000_000L
-        Arrays.fill(out, 0)
-        elapsedMs
+    /**
+     * The Argon2id parameters a vault created on this device stores, calibrated once: [kdfOverride] when a test sets one, else by
+     * [KdfCalibration] on [argon2] alone. A no-vault try and [create] both use the same cached parameters, so before setup a placeholder
+     * stretch has the size of the stretch a vault's wrong try would have.
+     */
+    private val placeholderKdfParams: KdfParams by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        kdfOverride ?: KdfCalibration.calibrate { params ->
+            val probe = CALIBRATION_PASSWORD.toCharArray()
+            val salt = ByteArray(VaultHeader.SALT_BYTES).also { random.nextBytes(it) }
+            val started = System.nanoTime()
+            val out = argon2(probe, salt, params)
+            val elapsedMs = (System.nanoTime() - started) / 1_000_000L
+            Arrays.fill(probe, '\u0000')
+            Arrays.fill(out, 0)
+            elapsedMs
+        }
+    }
+
+    /**
+     * Calibrates [placeholderKdfParams] while no vault exists, so the first gallery try with no vault does not carry the calibration.
+     * Does nothing when a vault exists, and writes, reads and counts nothing.
+     */
+    suspend fun warmNoVaultStretchKdf() = withContext(Dispatchers.Default) {
+        if (layout.isBeforeSetup()) placeholderKdfParams
+    }
+
+    /**
+     * One placeholder Argon2id stretch for a gallery try with no vault: [argon2] on a fixed input that is not secret, with the parameters
+     * [create] uses on this device. The result is discarded. Reads, counts, saves and erases nothing, and stretches no password.
+     */
+    suspend fun spendNoVaultStretch() = withContext(Dispatchers.Default) {
+        val params = placeholderKdfParams
+        val input = NO_VAULT_STRETCH_INPUT.toCharArray()
+        try {
+            Arrays.fill(argon2(input, ByteArray(VaultHeader.SALT_BYTES), params), 0)
+        } finally {
+            input.fill('\u0000')
+        }
     }
 
     /**
@@ -2672,6 +2702,7 @@ class Vault constructor(
         const val WRAPPED_KEY_BYTES = Aead.IV_BYTES + KEY_BYTES + 1 + 16
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
+        const val NO_VAULT_STRETCH_INPUT = "lensly.gallery.no-vault"
 
         /** The uses of the hardware key in one [hardwareStep]: the unwrap, the seal of the real slot, and the check of that seal. */
         const val HARDWARE_STEP_USES = 3

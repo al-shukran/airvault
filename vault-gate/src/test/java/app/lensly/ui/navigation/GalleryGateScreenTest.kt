@@ -199,17 +199,40 @@ class GalleryGateScreenTest {
     }
 
     @Test
-    fun aTryWithoutAVaultTakesTheTimeOfAWrongTryAndSavesNothing() {
+    fun aTryWithoutAVaultRunsTheStretchesOfAWrongTryAndSavesNothing() {
         val vault = newVault()
         val nfc = timedTry(vault, WRONG)
         val notNfc = timedTry(vault, NOT_NFC)
         assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a try without a vault saved a file")
-        assertTrue(nfc.first >= KdfCalibration.TARGET_MS && nfc.second > 0, "one stretch: ${nfc}")
-        assertTrue(notNfc.first >= 2 * KdfCalibration.TARGET_MS, "two stretches: ${notNfc}")
+        assertEquals(1, nfc.second, "one stretch for an NFC password")
+        assertEquals(2, notNfc.second, "two stretches for a password not in NFC")
+        assertTrue(nfc.first >= PASS_MS && notNfc.first >= 2 * PASS_MS, "the stretches run: nfc=$nfc notNfc=$notNfc")
 
         // With a vault, the vault's own stretch runs, and the gate adds none.
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
         assertEquals(0, timedTry(vault, WRONG).second)
+    }
+
+    /** A gallery try with no vault runs the placeholder with the parameters a vault created afterwards stores, once per stretch. */
+    @Test
+    fun aTryWithoutAVaultStretchesWithTheParametersAVaultCreatedAfterwardsUses() {
+        val calls = mutableListOf<KdfParams>()
+        val vault = Vault(layout.value, keys, FakeClock(), KDF, argon2 = { _, _, params ->
+            calls += params
+            ByteArray(32)
+        })
+
+        assertEquals(null, runBlocking { galleryStoreFor(vault, layout.value, WRONG.toCharArray()) })
+        assertEquals(listOf(KDF), calls, "the no-vault stretch runs one Argon2id derivation at the device's parameters")
+
+        calls.clear()
+        assertEquals(null, runBlocking { galleryStoreFor(vault, layout.value, NOT_NFC.toCharArray()) })
+        assertEquals(listOf(KDF, KDF), calls, "a password not in NFC runs two stretches, as a wrong try does")
+
+        calls.clear()
+        assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
+        // The vault stores the same parameters the no-vault stretches ran at.
+        assertTrue(calls.isNotEmpty() && calls.all { it == KDF }, "create used the same parameters: $calls")
     }
 
     /** The time of a gallery try with [password], in ms, and the stretch passes the gate added. Each pass sleeps [PASS_MS]. */

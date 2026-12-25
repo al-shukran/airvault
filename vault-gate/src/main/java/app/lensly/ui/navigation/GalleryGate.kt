@@ -14,9 +14,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.VaultGate
-import app.lensly.core.vault.Argon2Kdf
-import app.lensly.core.vault.KdfCalibration
-import app.lensly.core.vault.KdfParams
 import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
@@ -27,7 +24,6 @@ import app.lensly.ui.camera.GalleryScreen
 import app.lensly.ui.camera.PhotoStore
 import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.gate.UnlockScreen
-import java.util.Arrays
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -53,17 +49,19 @@ import kotlinx.coroutines.withContext
  * with no screen lock, the gate goes on to the unlock without the check. A prompt that the unlock then shows is the unlock's own:
  * declining it leaves the try counted, and on the last allowed try it erases the vault, whichever password was typed.
  *
- * With no vault, [Vault.unlock] refuses at once. The gate then spends the stretches that a wrong try on a vault spends (one, or two for a
- * password not in NFC), each as [stretchPass] runs until a vault's stretch time has passed, so the time of a try does not tell whether a
- * vault exists (#3477). It then calls the device check key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try on a vault uses
- * the hardware key after its stretch. The password is not stretched, and nothing is read, counted, saved or erased.
+ * With no vault, [Vault.unlock] refuses at once. The gate then runs the stretches that a wrong try on a vault runs (one, or two for a
+ * password not in NFC): [Vault.spendNoVaultStretch] derives one placeholder with the Argon2id parameters a vault created on this device
+ * would store, so the KDF work is the same and scales with CPU speed as a vault's stretch does (#3477). The placeholder input is not
+ * secret, and no password is stretched. It then calls the device check key again ([Vault.spendDeviceCheckKeyUse]), as often as a wrong try
+ * on a vault uses the hardware key after its stretch. The password is not read, counted, saved or erased. A wrong try on a vault also
+ * uses the slot, header and Delay State keys and the hardware step, which a try with no vault does not (known limits).
  */
 suspend fun galleryStoreFor(
     vault: Vault,
     layout: VaultLayout,
     password: CharArray,
     onErased: () -> Unit = {},
-    stretchPass: () -> Unit = ::stretchPassOnFixedInput,
+    stretchPass: (() -> Unit)? = null,
     release: (VaultSession) -> Unit = vault::closeAfterCleanup,
 ): PhotoStore? =
     withContext(NonCancellable) {
@@ -93,7 +91,11 @@ suspend fun galleryStoreFor(
                 }
                 UnlockResult.Rejected -> {
                     if (noVault) {
-                        withContext(Dispatchers.Default) { repeat(stretches) { spendStretchTime(stretchPass) } }
+                        withContext(Dispatchers.Default) {
+                            repeat(stretches) {
+                                if (stretchPass != null) stretchPass() else vault.spendNoVaultStretch()
+                            }
+                        }
                         vault.spendDeviceCheckKeyUse()
                     }
                     null
@@ -108,41 +110,14 @@ suspend fun galleryStoreFor(
         }
     }
 
+private const val NUL = 0.toChar()
+
 /** The stretches of a wrong try on a vault: one, and one more for the NFC form of a password that is not in NFC. */
 private fun stretchesOfAWrongTry(password: CharArray): Int {
     val nfc = PasswordForm.nfcOrNull(password) ?: return 1
     nfc.fill(NUL)
     return 2
 }
-
-/**
- * The time of one stretch of a vault, whose parameters were calibrated to take about [KdfCalibration.TARGET_MS] on this device. No
- * calibration is kept before setup, so [stretchPass] runs until that time has passed, at most [KdfCalibration.MAX_ITERATIONS] times, as
- * the calibration's iterations are.
- */
-private fun spendStretchTime(stretchPass: () -> Unit) {
-    val started = System.nanoTime()
-    var passes = 0
-    do {
-        stretchPass()
-        passes++
-    } while ((System.nanoTime() - started) / 1_000_000L < KdfCalibration.TARGET_MS && passes < KdfCalibration.MAX_ITERATIONS)
-}
-
-/** One Argon2 pass at the calibration's first memory, on a fixed input that is not secret, under a zero salt. The result is discarded. */
-private fun stretchPassOnFixedInput() {
-    val input = FIXED_INPUT.toCharArray()
-    try {
-        Arrays.fill(Argon2Kdf.derive(input, ByteArray(SALT_BYTES), FIXED_PASS), 0)
-    } finally {
-        input.fill(NUL)
-    }
-}
-
-private const val FIXED_INPUT = "lensly.gallery.no-vault"
-private const val SALT_BYTES = 16
-private const val NUL = 0.toChar()
-private val FIXED_PASS = KdfParams(memoryKiB = KdfCalibration.DEFAULT_MEMORY_KIB, iterations = 1)
 
 /**
  * Whether no vault can ever exist on this device: there is none before setup, and [Vault.canNeverCreate] is true. Any doubt keeps the
@@ -180,6 +155,9 @@ fun GalleryGate(
     var length by remember { mutableIntStateOf(0) }
     // Null until the device has answered.
     val noVault by produceState<Boolean?>(null, vault) {
+        // A try with no vault derives the Argon2id work a vault created on this device would store. Calibrate it while the owner is
+        // typing, so the first try also carries no calibration work of its own.
+        withContext(Dispatchers.Default) { runCatching { vault.warmNoVaultStretchKdf() } }
         value = withContext(Dispatchers.IO) { noVaultCanEverExist(vault) }
     }
 
