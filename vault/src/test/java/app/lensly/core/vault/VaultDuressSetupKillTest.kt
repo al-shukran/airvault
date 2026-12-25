@@ -1,8 +1,10 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.security.KeyStoreException
 import javax.crypto.SecretKey
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -32,12 +34,24 @@ class VaultDuressSetupKillTest {
     private class KillKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
         var killHardwareKey = false
 
+        /** Number of promotion marker MAC calls that fail with a transient Keystore error. */
+        @Volatile
+        var markerFaults = 0
+
         override fun hardwareKey(): SecretKey {
             if (killHardwareKey) {
                 killHardwareKey = false
                 throw Kill()
             }
             return inner.hardwareKey()
+        }
+
+        override fun slotMac(message: ByteArray): ByteArray {
+            if (markerFaults > 0 && String(message, Charsets.US_ASCII).startsWith("lensly-promote-v1|")) {
+                markerFaults--
+                throw KeyStoreException("the Keystore service restarted")
+            }
+            return inner.slotMac(message)
         }
     }
 
@@ -142,6 +156,85 @@ class VaultDuressSetupKillTest {
         promoted.close()
         // The failed new Duress Password opens nothing.
         assertIs<UnlockResult.Rejected>(runBlocking { vault.unlock(DURESS_TWO.toCharArray()) })
+    }
+
+    @Test
+    fun aMarkerFaultAtTheNextUnlockKeepsACommittedDuressSetupClosedUntilItCanBeCleaned() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        val decoyWallet = killAfterCommit(real)
+        real.close()
+        val decoyKeyFile = layout.walletKeyFile(decoyWallet)
+        assertTrue(decoyKeyFile.isFile, "the committed decoy wallet is on disk")
+        val decoyBytes = decoyKeyFile.readBytes()
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the setup journal records the committed setup")
+
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        keys.markerFaults = Int.MAX_VALUE
+        try {
+            assertFailsWith<VaultKeystoreUnavailableException> { runBlocking { vault.unlock(APP.toCharArray()) } }
+        } finally {
+            keys.markerFaults = 0
+        }
+        assertTrue(layout.exists(), "a Keystore fault is no verdict on the vault")
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the setup journal stays until the cleanup can run")
+        assertTrue(decoyKeyFile.readBytes().contentEquals(decoyBytes), "the decoy wallet is untouched")
+
+        val reopened = unlocked(APP)
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the committed setup is cleaned at the unlock")
+        val state = stateOf(reopened)
+        assertEquals(WALLET_SLOT_STEP, state.folders)
+        assertEquals(0, state.own)
+        assertEquals(0, state.free, "no committed decoy slot is left in the real unused list")
+        val wallet = reopened.createWallet()
+        assertTrue(wallet != decoyWallet, "the real wallet does not take the committed decoy slot")
+        assertTrue(decoyKeyFile.readBytes().contentEquals(decoyBytes), "the decoy wallet key file is unchanged")
+        reopened.close()
+
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val promoted = assertIs<UnlockResult.Unlocked>(runBlocking { vault.unlock(DURESS.toCharArray()) }).session
+        runBlocking { vault.awaitCleanup() }
+        assertEquals(listOf(decoyWallet), promoted.listWallets(), "the committed decoy still opens under the Duress Password")
+        promoted.close()
+    }
+
+    @Test
+    fun twoMarkerFaultsAtTheNextUnlockStillCleanACommittedDuressSetup() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        val decoyWallet = killAfterCommit(real)
+        real.close()
+        val decoyKeyFile = layout.walletKeyFile(decoyWallet)
+        val decoyBytes = decoyKeyFile.readBytes()
+
+        FailureStore.forget(layout.root)
+        vault = Vault(layout, keys, clock, KDF)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        keys.markerFaults = 2
+        val reopened = unlocked(APP)
+        assertEquals(0, keys.markerFaults, "both marker attempts failed before the recovery")
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the committed setup is cleaned on the unlock")
+        assertEquals(0, stateOf(reopened).free, "no committed decoy slot is left in the real unused list")
+        val wallet = reopened.createWallet()
+        assertTrue(wallet != decoyWallet, "the real wallet does not take the committed decoy slot")
+        assertTrue(decoyKeyFile.readBytes().contentEquals(decoyBytes), "the decoy wallet key file is unchanged")
+        reopened.close()
+    }
+
+    /** Runs [Vault.setDuress] with the decoy populated, and kills it right after the commit before the real unused list is cleaned. */
+    private suspend fun killAfterCommit(session: VaultSession): String {
+        var decoyWallet = ""
+        var killed = false
+        vault.duressSetupCommittedForTesting = { throw Kill() }
+        try {
+            vault.setDuress(session, DURESS.toCharArray()) { decoy -> decoyWallet = decoy.createWallet() }
+        } catch (e: Kill) {
+            killed = true
+        } finally {
+            vault.duressSetupCommittedForTesting = null
+        }
+        assertTrue(killed, "the setup committed and the process died before the cleanup")
+        return decoyWallet
     }
 
     /** Runs [Vault.setDuress] and kills it inside populate after the decoy holds a wallet. */

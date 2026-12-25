@@ -1095,18 +1095,27 @@ class VaultDuressPhotosTest {
 
     /**
      * Wipes the vault on its own thread while a copy is held on the sealer, and lets the copy go once the wipe waits for it. Returns whether
-     * the wipe was still waiting at that point, that is, whether it did not end before the copy did.
+     * the wipe was seen waiting in [PhotoStore.whileNoSaveRuns], that is, whether it did not end before the copy did. The thread state
+     * alone says nothing: the wipe runs on an IO worker and the thread that called it waits for the worker from the start.
      */
     private fun wipeUntilTheHeldCopyEnds(release: CountDownLatch): Boolean {
         val wipe = FutureTask { runBlocking { vault.wipe() } }
         val thread = Thread(wipe).apply { start() }
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-        while (!wipe.isDone && thread.state != Thread.State.WAITING && thread.state != Thread.State.TIMED_WAITING &&
-            thread.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.onSpinWait()
-        val stillWaiting = !wipe.isDone
+        var waitingForCopy = false
+        while (!wipe.isDone && System.nanoTime() < deadline) {
+            if (thread.state == Thread.State.TERMINATED) break
+            waitingForCopy = Thread.getAllStackTraces().any { (other, frames) ->
+                other !== thread &&
+                    frames.any { it.className == "app.lensly.core.vault.VaultKt" && it.methodName == "wipeVault" } &&
+                    frames.any { it.className.startsWith("app.lensly.ui.camera.PhotoStore") && it.methodName == "whileNoSaveRuns" }
+            }
+            if (waitingForCopy) break
+            Thread.sleep(5)
+        }
         release.countDown()
         wipe.get(30, TimeUnit.SECONDS)
-        return stillWaiting
+        return waitingForCopy
     }
 
     @Test

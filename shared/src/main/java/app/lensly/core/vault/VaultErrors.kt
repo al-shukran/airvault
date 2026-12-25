@@ -21,8 +21,10 @@ class VaultAuthRequiredException(message: String, cause: Throwable? = null) : Va
 /** Android deleted the hardware key, because the screen lock was removed or changed. The vault cannot be opened any more. */
 class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 /**
- * The Keystore threw a transient error instead of giving a verdict on a key or a copy of the vault's state. The vault was not erased and
- * the try was not counted: the owner can try again once the Keystore answers.
+ * The Keystore threw a transient error instead of giving a verdict on a key or a copy of the vault's state. When the fault comes before
+ * the password check (while the header or the Failure Delay state is read), the vault was not erased and the try was not counted. A fault
+ * later in the check counts the try as any cut-short check does, and the last-try rule still applies. The owner can try again once the
+ * Keystore answers.
  */
 class VaultKeystoreUnavailableException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 

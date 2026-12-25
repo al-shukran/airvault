@@ -232,6 +232,10 @@ class Vault constructor(
     @Volatile
     internal var duressRemovalCommittedForTesting: (() -> Unit)? = null
 
+    /** Runs after [setDuress] commits its new `unlock.bin`, before its cleanup. Tests swap it to model a kill there. */
+    @Volatile
+    internal var duressSetupCommittedForTesting: (() -> Unit)? = null
+
     /**
      * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
      * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
@@ -1015,8 +1019,15 @@ class Vault constructor(
      * The marker's content for [digest] under [label]: an HMAC in the Keystore of a domain-separated input, so the marker is random bytes to
      * anyone without this device's key. A Keystore fault throws [VaultException].
      */
-    private fun markerMac(label: String, digest: String): ByteArray =
-        keystore(MARKER_UNCHECKED) { keys.slotMac("lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII)) }
+    private fun markerMac(label: String, digest: String): ByteArray {
+        val input = "lensly-promote-v1|$label|$digest".toByteArray(Charsets.US_ASCII)
+        return try {
+            keystore(MARKER_UNCHECKED) { keys.slotMac(input) }
+        } catch (e: VaultKeystoreUnavailableException) {
+            // A transient Keystore fault while the marker MAC is made is not a MAC that does not match: try once more.
+            keystore(MARKER_UNCHECKED) { keys.slotMac(input) }
+        }
+    }
 
     /** True when the marker holds the cleanup mark of a removed Duress Password for the `unlock.bin` with [digest]. */
     private fun removalMarkerMatches(digest: String): Boolean {
@@ -1346,23 +1357,33 @@ class Vault constructor(
         }
         // A removed Duress Password whose cleanup did not end leaves its marker naming the new `unlock.bin`: run the cleanup before
         // anything touches the folders, and keep the marker until the photo folder is dropped too (see [finishDuressRemovalCleanupLocked]).
+        // The same runs when the marker could not be read: a setup journal still has to leave the real vault's unused list before the
+        // folders are padded, or a committed decoy wallet could be taken for a free slot. A throw closes the session before it surfaces.
         var removalPending = false
         var setupRecovered = false
-        if (state == PromotionMarker.NONE) {
-            setupRecovered = recoverDuressSetupLocked(session)
-            if (!setupRecovered) {
-                val inPlace = inPlaceDigest()
-                if (removalMarkerMatches(inPlace)) {
-                    removalPending = true
-                    if (finishPromotion) {
-                        val key = session.copyOfVaultKey()
-                        try {
-                            finishDuressRemovalCleanupLocked(session, key, inPlace)
-                        } finally {
-                            Arrays.fill(key, 0)
+        if (state == null || state == PromotionMarker.NONE) {
+            try {
+                setupRecovered = recoverDuressSetupLocked(session)
+                if (!setupRecovered) {
+                    val inPlace = inPlaceDigest()
+                    if (removalMarkerMatches(inPlace)) {
+                        removalPending = true
+                        if (finishPromotion) {
+                            val key = session.copyOfVaultKey()
+                            try {
+                                finishDuressRemovalCleanupLocked(session, key, inPlace)
+                            } finally {
+                                Arrays.fill(key, 0)
+                            }
                         }
                     }
                 }
+                if (state == null && !setupRecovered && setupJournalFile().isFile) {
+                    throw VaultKeystoreUnavailableException(SETUP_UNCHECKED)
+                }
+            } catch (e: Throwable) {
+                session.close()
+                throw e
             }
         }
         // Every unlock with no promotion or removal cleanup pending refreshes the marker, so its age says nothing about the last change.
@@ -2107,6 +2128,7 @@ class Vault constructor(
                 abandon()
                 return DuressResult.Failed
             }
+            duressSetupCommittedForTesting?.invoke()
             // The new decoy is committed. Its slots were kept in the real vault's unused list as a recovery record: remove all of them before
             // anything reads the list, or its live wallets would be taken for unused slots. The unused ones go back below.
             try {
@@ -3016,6 +3038,7 @@ class Vault constructor(
         /** The size of a hardware-wrapped blob: the IV, the Vault Key, its role byte and the 16-byte tag. */
         const val WRAPPED_KEY_BYTES = Aead.IV_BYTES + KEY_BYTES + 1 + 16
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
+        const val SETUP_UNCHECKED = "The Duress setup could not be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
         const val NO_VAULT_STRETCH_INPUT = "lensly.gallery.no-vault"
         const val SETUP_JOURNAL_NAME = "setup.bin"

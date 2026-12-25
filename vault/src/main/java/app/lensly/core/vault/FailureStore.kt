@@ -29,10 +29,11 @@ import javax.crypto.SecretKey
  * A pair whose copies hold different sequence numbers, which a crash between the two writes leaves, is settled by saving it again
  * under a new sequence number. The pending delay is kept.
  *
- * No storage or Keystore error is thrown past [load], [checkDelay] or [recordSuccess]. A lock or a reset that this process could not
- * save is held in memory (see [PENDING]), so the delay still applies to this process until a save goes through. [recordFailure] throws
- * when the count cannot be saved, and the vault then refuses the try before it checks the password. [recordLimits] and [initialize]
- * throw too: a limits change and a vault creation report that to their caller.
+ * [load], [checkDelay] and [remainingWaitMs] throw [VaultKeystoreUnavailableException] when the Keystore fails while a copy is read or its
+ * MAC is made, after one more try; such a load locks, saves or erases nothing. [recordSuccess] never throws: a save it cannot make is
+ * held in memory (see [PENDING]), so the delay still applies to this process until a save goes through. [recordFailure] throws when the
+ * count cannot be saved, and the vault then refuses the try before it checks the password. [recordLimits], [recordKeyFile] and
+ * [initialize] throw too: a vault change or creation reports that to its caller.
  *
  * Assumptions and residual risk:
  * - A deleted Keystore key cannot be brought back. This class cannot prove it. It rests on KeyMint: the StrongBox guarantee the owner
