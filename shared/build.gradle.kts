@@ -87,6 +87,11 @@ tasks.withType<Test>().configureEach {
     if (!fuzzLane) {
         filter { excludeTestsMatching("app.lensly.fuzz.*") }
     }
+    // Jazzer's default instrumentation covers only the classes in this module's own class directories, so the app.airvault
+    // classes of the other modules would fuzz without coverage feedback. The fuzz lane names both packages.
+    if (fuzzLane) {
+        systemProperty("jazzer.instrumentation_includes", "app.airvault.**:app.lensly.**")
+    }
     // Jazzer's JUnit integration reads extra libFuzzer flags from JUnit configuration parameters named
     // jazzer.internal.arg.<n>, and JUnit sources those from system properties. Element 0 is the libFuzzer
     // argv[0], so the flag goes at index 1. scripts/ci/run-extended.sh passes -PfuzzMaxSeconds=60 for /run-fuzz;
