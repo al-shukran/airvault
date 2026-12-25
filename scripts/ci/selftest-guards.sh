@@ -869,6 +869,8 @@ mutate ci.yml 'sed:s/--config "\$config" --redact/--config .gitleaks.toml --reda
 expect_fail "a secrets scan that passes the checkout's config" guard_with
 mutate codeql-command.yml 'sed:/\[ "\$head_repo" = "\$GH_REPO" \]/d'
 expect_fail "a CodeQL gate that admits a fork head" guard_with
+mutate codeql-command.yml 'sed:s/contains(fromJSON(.\[[^]]*\].), github.event.comment.author_association) && //'
+expect_fail "a CodeQL concurrency group without the trusted-author check" guard_with
 # --- Signing secrets live in the release environment, in jobs that run no Gradle (#1493, and the advisory on repository-level secrets).
 # The old release.yml, one job that built and signed with repository secrets and no environment, must stay rejected.
 rm -rf "$work/workflows"

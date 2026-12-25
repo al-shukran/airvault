@@ -104,6 +104,13 @@ if ! grep -qxF '[ "$head_repo" = "$GH_REPO" ] || deny "the pull request head is 
     fail "codeql-command.yml: the on-demand gate does not refuse a pull request head outside this repository (#3674, #3662)"
 fi
 
+# (f) codeql-command.yml: the concurrency group is exactly the trusted-/run-codeql gate, as comment-run.yml's is in (a). The
+# trusted-association list stays in it: a commenter outside the list gets a group of its own and cannot cancel a running request.
+codeql_group=$(yq '.concurrency.group' "$workflows/codeql-command.yml")
+codeql_gate="github.event.comment.body == '/run-codeql' && contains(fromJSON('[\"OWNER\",\"MEMBER\",\"COLLABORATOR\"]'), github.event.comment.author_association) && 'command' || github.run_id"
+codeql_expected="codeql-command-\${{ github.event.issue.number }}-\${{ $codeql_gate }}"
+[ "$codeql_group" = "$codeql_expected" ] || fail "codeql-command.yml concurrency.group is not exactly: $codeql_expected"
+
 # (e) comment-run.yml: /run-perf runs on the self-hosted reference device only for a merged pull request (#3647). The gate step reads the
 # merge commit (mergeCommit) of the pull request, which is the commit the device checks out for perf.
 gate_run=$(yq '.jobs.gate.steps[] | select(.id == "gate") | .run' "$workflows/comment-run.yml")
