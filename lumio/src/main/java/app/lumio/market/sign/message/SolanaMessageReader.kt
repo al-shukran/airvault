@@ -20,8 +20,15 @@ import kotlinx.serialization.json.put
  * wallet's Solana accounts. Only an off-chain message that Lensly's own check takes for that account is passed on. Every released Lensly reads no
  * other form.
  */
-fun readSolanaMessage(host: String, message: ByteArray, accountKeys: List<ByteArray>, accountIndex: Int, fingerprint: Long): SignReading {
-    val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf(), host)
+fun readSolanaMessage(
+    host: String,
+    message: ByteArray,
+    accountKeys: List<ByteArray>,
+    accountIndex: Int,
+    fingerprint: Long,
+    mayAddSignatureKeys: Boolean = false,
+): SignReading {
+    val signing = SolanaSignBytes(accountKeys[accountIndex], accountIndex, fingerprint, message.copyOf(), host, mayAddSignatureKeys)
     val parsed = when (val result = SolanaOffchainMessage.parse(message)) {
         is SolanaOffchainMessage.Result.Ok -> result.message
         // Bytes in the off-chain format that cannot be read are not a plain message.
@@ -43,6 +50,7 @@ class SolanaSignBytes internal constructor(
     private val fingerprint: Long,
     private val message: ByteArray,
     private val origin: String,
+    private val mayAddSignatureKeys: Boolean = false,
 ) : SignBytes {
     internal fun request(requestId: ByteArray) = SolSignRequest(
         requestId = requestId,
@@ -64,7 +72,7 @@ class SolanaSignBytes internal constructor(
     }
 
     override fun signature(requestId: ByteArray, reply: UR): ByteArray {
-        val answer = (SolSignature.decode(reply) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
+        val answer = (SolSignature.decode(reply, allowUnknownKeys = mayAddSignatureKeys) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
         // The signature is checked against the account's own key, so a valid signature is by the connected account.
         requireAccepted(answer.requestId.contentEquals(requestId), verifies = Ed25519Signer.verify(key, message, answer.signature), paired = true)
         return answer.signature

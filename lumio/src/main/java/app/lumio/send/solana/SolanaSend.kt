@@ -312,11 +312,12 @@ object SolanaSend {
 
     /**
      * The signed transaction that [ur] carries for [plan]. The answer must be a sol-signature for this request, and its signature must verify under the
-     * account's key over the plan's message. Nothing is signed or sent for an answer that fails either check. Throws IllegalArgumentException, with
-     * the owner's words.
+     * account's key over the plan's message. Nothing is signed or sent for an answer that fails either check. [allowUnknownKeys] is true only when
+     * the paired Lensly announced in its pairing that its signature responses may add keys (pairing feature 2); without that announcement an
+     * unknown map key refuses [ur]. Throws IllegalArgumentException, with the owner's words.
      */
-    fun signed(plan: SolanaSendPlan, ur: UR): PairedSignature<SolanaSignedSend> {
-        val answer = when (val decoded = SolSignature.decode(ur)) {
+    fun signed(plan: SolanaSendPlan, ur: UR, allowUnknownKeys: Boolean = false): PairedSignature<SolanaSignedSend> {
+        val answer = when (val decoded = SolSignature.decode(ur, allowUnknownKeys)) {
             is SolSignature.Result.Ok -> decoded.signature
             is SolSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }

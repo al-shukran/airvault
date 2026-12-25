@@ -172,6 +172,8 @@ private sealed interface CancelLoad {
         val storedCopy: EvmCancelCopy?,
         val attempts: TxAttemptStore,
         val refused: List<ByteArray>,
+        /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+        val mayAddSignatureKeys: Boolean,
     ) : CancelLoad
 
     class Failed(val notice: String) : CancelLoad
@@ -238,7 +240,7 @@ internal fun CancelRoute(
                 copyOf(cancel)
                 val stored = loaded.stored
                 val storedCopy = stored?.let { evmCancelCopyOf(it.cancel, send, fromName, ownLine, notes, it.signedAtMs, loaded.blocksTake, pending, othersStopped) }
-                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused)
+                CancelLoad.Ready(cancel, loaded.least, ready.wallet.fingerprint, copyOf, stored, storedCopy, vault.attempts, loaded.refused, ready.wallet.mayAddSignatureKeys)
             }.getOrElse { error -> CancelLoad.Failed(if (error is RpcFailure) error.message ?: PREPARE_FAILED else PREPARE_FAILED) }
         }
     }
@@ -298,6 +300,7 @@ internal fun CancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            mayAddSignatureKeys = now.mayAddSignatureKeys,
             onPendingSend = ::openPendingSend,
         )
     }
@@ -417,6 +420,8 @@ internal fun EvmCancelFlow(
     broadcastStored: suspend (StoredCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
     onPendingSend: (() -> Unit)? = null,
+    /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+    mayAddSignatureKeys: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(EvmCancel.unlike(start, refused)) }
@@ -479,7 +484,7 @@ internal fun EvmCancelFlow(
         val signing = cancel
         val owner = scan
         scope.launch {
-            val checked = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(signing, scanning.requestId, ur) } }
+            val checked = withContext(Dispatchers.IO) { runCatching { EvmSend.signed(signing, scanning.requestId, ur, allowUnknownKeys = mayAddSignatureKeys) } }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
             if (scan !== owner || step !== scanning) return@launch

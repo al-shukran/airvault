@@ -6,6 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Test
 import org.web3j.utils.Numeric
@@ -80,6 +81,32 @@ class SolSignatureTest {
 
         assertEquals("duplicate map key", reason)
         assertFalse(reason.contains("987654321"), reason)
+    }
+
+    /**
+     * A key outside 1 to 3 refuses an answer of a Lensly that did not announce pairing feature 2, and is ignored when the pairing announced it: a
+     * future Lensly that adds a key stays readable by an older reader whose pairing announced the feature. The refusal names the rule only (#2021).
+     */
+    @Test
+    fun anUnknownMapKeyIsRefusedUnlessThePairingAnnouncedIt() {
+        val known = listOf(
+            Cbor.Uint(1) to Cbor.Tagged(37, Cbor.Bytes(requestId)),
+            Cbor.Uint(2) to Cbor.Bytes(signature),
+        )
+        for (key in listOf(4L, 1000L, 987_654_321L)) {
+            val ur = UR(SolSignatureEncoder.UR_TYPE, Cbor.encode(Cbor.Dict(known + (Cbor.Uint(key) to Cbor.Uint(1)))))
+            val reason = assertIs<SolSignature.Result.Rejected>(SolSignature.decode(ur)).reason
+            assertEquals("unknown map key", reason)
+            assertFalse(reason.contains(key.toString()), reason)
+
+            val decoded = assertIs<SolSignature.Result.Ok>(SolSignature.decode(ur, allowUnknownKeys = true)).signature
+            assertContentEquals(requestId, decoded.requestId)
+            assertContentEquals(signature, decoded.signature)
+            assertNull(decoded.cancelSignature)
+        }
+        // An announced Lensly's unknown key still refuses a repeated key.
+        val repeated = UR(SolSignatureEncoder.UR_TYPE, Cbor.encode(Cbor.Dict(known + listOf(Cbor.Uint(1000L) to Cbor.Uint(1), Cbor.Uint(1000L) to Cbor.Uint(2)))))
+        assertEquals("duplicate map key", assertIs<SolSignature.Result.Rejected>(SolSignature.decode(repeated, allowUnknownKeys = true)).reason)
     }
 
     @Test

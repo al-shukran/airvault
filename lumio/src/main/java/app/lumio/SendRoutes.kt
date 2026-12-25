@@ -495,7 +495,7 @@ internal fun SendRoute(
         scope.launch {
             // The stored attempts are read with the check, so nothing suspends between the guard below and the page it opens.
             val signed = withContext(replyCheck) {
-                runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, scanning.cancel) }
+                runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, scanning.cancel, allowUnknownKeys = ready.wallet.mayAddSignatureKeys) }
                     .map { paired -> paired to runCatching { store.attempts.attemptsOf(scanning.send.from) }.getOrDefault(emptyList()) }
             }
             scanBusy = false

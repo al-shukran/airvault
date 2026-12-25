@@ -544,7 +544,11 @@ internal fun SolanaSendRoute(
         val owner = scan
         scope.launch {
             val signed = withContext(io) {
-                runCatching { SolanaSend.signed(current.plan, ur) to SolanaCancel.signedCancel(current.cancel, ur, System.currentTimeMillis()) }
+                runCatching {
+                    val allowUnknownKeys = paired?.mayAddSignatureKeys == true
+                    SolanaSend.signed(current.plan, ur, allowUnknownKeys) to
+                        SolanaCancel.signedCancel(current.cancel, ur, System.currentTimeMillis(), allowUnknownKeys)
+                }
             }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).

@@ -138,11 +138,12 @@ object SolanaCancel {
     /**
      * The signed cancel that Lensly's answer [ur] carries for [cancel] (#2806), read at [nowMs], or null when there is none to keep: [cancel] is null, the
      * answer carries no cancel signature (key 3), or it is not the account's signature of [cancel]'s message under its request ID. A null keeps no cancel;
-     * the send itself still goes out, as [SolanaSend.signed] accepted it.
+     * the send itself still goes out, as [SolanaSend.signed] accepted it. [allowUnknownKeys] is true only when the paired Lensly announced in its
+     * pairing that its signature responses may add keys (pairing feature 2); an answer with an unknown map key reads as no cancel otherwise.
      */
-    fun signedCancel(cancel: SolanaSendPlan?, ur: UR, nowMs: Long): SolanaSignedCancel? {
+    fun signedCancel(cancel: SolanaSendPlan?, ur: UR, nowMs: Long, allowUnknownKeys: Boolean = false): SolanaSignedCancel? {
         cancel ?: return null
-        val answer = (SolSignature.decode(ur) as? SolSignature.Result.Ok)?.signature ?: return null
+        val answer = (SolSignature.decode(ur, allowUnknownKeys) as? SolSignature.Result.Ok)?.signature ?: return null
         val signature = answer.cancelSignature ?: return null
         if (!answer.requestId.contentEquals(cancel.requestId)) return null
         if (!runCatching { Ed25519Signer.verify(cancel.account.key, cancel.message, signature) }.getOrDefault(false)) return null

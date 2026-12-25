@@ -105,7 +105,7 @@ internal class SolanaSiteSigning(
             else -> null
         }
         if (notice != null) refuse(Refusal(request.origin, SignRefusal(notice.body), notice))
-        return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens())) {
+        return when (val reading = readSolanaTransaction(host, request.transaction, open.solana, index, open.fingerprint, tokens(), open.mayAddSignatureKeys)) {
             is SolanaReading.Refused -> refuse(Refusal(request.origin, reading.refusal))
             is SolanaReading.Ready -> Read(reading, accounts[index].name, (decision as? TradingKeyDecision.Warn)?.sheet)
         }

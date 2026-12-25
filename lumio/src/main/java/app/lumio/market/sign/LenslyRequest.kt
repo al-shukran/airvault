@@ -32,7 +32,8 @@ sealed interface LenslyRequest {
 
     /**
      * The signature that [reply] carries, when it answers [requestId] and verifies for the account over exactly the bytes of this request. Throws
-     * IllegalArgumentException, with the words to show, for every other reply.
+     * IllegalArgumentException, with the words to show, for every other reply. A request of a wallet whose Lensly announced pairing feature 2
+     * reads an unknown map key as one to ignore; every other request refuses it.
      */
     fun signature(requestId: ByteArray, reply: UR): ByteArray
 
@@ -51,6 +52,7 @@ sealed interface LenslyRequest {
         private val chainId: Long,
         private val transaction: ByteArray,
         private val origin: String,
+        private val mayAddSignatureKeys: Boolean = false,
     ) : LenslyRequest {
         override fun parts(requestId: ByteArray): List<String> = partsOf(
             EthSignRequestEncoder.encode(
@@ -68,7 +70,7 @@ sealed interface LenslyRequest {
         )
 
         override fun signature(requestId: ByteArray, reply: UR): ByteArray {
-            val answer = (EthSignature.decode(reply) as? EthSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
+            val answer = (EthSignature.decode(reply, allowUnknownKeys = mayAddSignatureKeys) as? EthSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
             val signer = answer.signature.takeIf { it.size == EVM_SIGNATURE_BYTES }?.let { TxSigner.recoverSigner(transaction, it) }
             requireAccepted(answer.requestId.contentEquals(requestId), verifies = signer != null, paired = signer.equals(from, ignoreCase = true))
             return answer.signature
@@ -82,6 +84,7 @@ sealed interface LenslyRequest {
         private val fingerprint: Long,
         private val message: ByteArray,
         private val origin: String,
+        private val mayAddSignatureKeys: Boolean = false,
     ) : LenslyRequest {
         /**
          * The blockhash that the reply must still be in time for, or null when there is none to read: a transaction whose first instruction advances a
@@ -115,7 +118,7 @@ sealed interface LenslyRequest {
         }
 
         override fun signature(requestId: ByteArray, reply: UR): ByteArray {
-            val answer = (SolSignature.decode(reply) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
+            val answer = (SolSignature.decode(reply, allowUnknownKeys = mayAddSignatureKeys) as? SolSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
             // The signature is checked against the account's own key, so a valid signature is by the connected account.
             requireAccepted(answer.requestId.contentEquals(requestId), verifies = Ed25519Signer.verify(key, message, answer.signature), paired = true)
             return answer.signature

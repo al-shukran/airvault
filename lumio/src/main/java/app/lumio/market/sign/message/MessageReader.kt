@@ -25,8 +25,11 @@ private val MESSAGE_NOTES = listOf(
 private val HEX = Regex("(?:[0-9a-fA-F]{2})*")
 private const val HASH_BYTES = 32
 
-/** Reads a `personal_sign` of the account at [accountIndex] of the wallet with [fingerprint]. The request names no chain. */
-fun readPersonalSign(request: SiteRequest.PersonalSign, accountIndex: Int, fingerprint: Long): SignReading {
+/**
+ * Reads a `personal_sign` of the account at [accountIndex] of the wallet with [fingerprint]. The request names no chain. [mayAddSignatureKeys] is
+ * true when the wallet's Lensly may add keys to its signature responses (pairing feature 2).
+ */
+fun readPersonalSign(request: SiteRequest.PersonalSign, accountIndex: Int, fingerprint: Long, mayAddSignatureKeys: Boolean = false): SignReading {
     val host = request.origin.shown
     val unreadable = SignReading.Refused(SignRefusal.unreadable(host))
     val bytes = messageBytes(request.params.getOrNull(0)) ?: return unreadable
@@ -34,7 +37,7 @@ fun readPersonalSign(request: SiteRequest.PersonalSign, accountIndex: Int, finge
     readAsLensly(eth) ?: return unreadable
     val text = printableText(bytes)
     val signing = EvmSignBytes(
-        request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes, Sign.getEthereumMessageHash(bytes), host,
+        request.account, accountIndex, fingerprint, null, DataType.PERSONAL_MESSAGE, bytes, Sign.getEthereumMessageHash(bytes), host, mayAddSignatureKeys,
     )
     val sheet = MessageSheet(
         title = messageTitle(host),

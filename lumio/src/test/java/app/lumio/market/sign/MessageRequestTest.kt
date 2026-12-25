@@ -2,11 +2,14 @@ package app.lumio.market.sign
 
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmSignResponse
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolSignResponse
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.lensly.core.solana.SolanaAccount
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
@@ -72,10 +75,11 @@ class MessageRequestTest {
         "A sign-in that needs this message cannot finish.",
     )
 
-    private fun read(param: JsonElement?): SignReading = readPersonalSign(
+    private fun read(param: JsonElement?, mayAddSignatureKeys: Boolean = false): SignReading = readPersonalSign(
         SiteRequest.PersonalSign(origin, 1L, address, JsonArray(listOfNotNull(param, param?.let { JsonPrimitive(address) }))),
         accountIndex = 2,
         fingerprint = 0x01020304L,
+        mayAddSignatureKeys = mayAddSignatureKeys,
     )
 
     private fun ready(param: String) = assertIs<SignReading.Ready>(read(JsonPrimitive(param)))
@@ -207,6 +211,22 @@ class MessageRequestTest {
         assertEquals("This code is not a signature from Lensly.", refusal(solanaReply))
     }
 
+    /** A personal message's reply with an unknown map key is refused unless the wallet's Lensly announced pairing feature 2. */
+    @Test
+    fun anUnknownMapKeyRefusesAPersonalSignReplyUnlessTheWalletAnnouncedFeature2() {
+        val data = "Sign in".toByteArray()
+        val strict = assertIs<EvmSignBytes>(ready(hex(data)).request)
+        val announced = assertIs<EvmSignBytes>(assertIs<SignReading.Ready>(read(JsonPrimitive(hex(data)), mayAddSignatureKeys = true)).request)
+        val signature = Sign.signPrefixedMessage(data, key)
+        val reply = withUnknownKey(UR(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature.r + signature.s + signature.v)))
+
+        assertEquals(
+            "This code is not a signature from Lensly.",
+            assertFailsWith<IllegalArgumentException> { strict.signature(requestId, reply) }.message,
+        )
+        assertContentEquals(signature.r + signature.s + signature.v, announced.signature(requestId, reply))
+    }
+
     @Test
     fun aRecoveryByteOf29Or30IsRefusedWhereWeb3jWouldRecoverAKey() {
         // web3j recovers a key for recovery ids 2 and 3 when r + n is a point on the curve, which a small r gives.
@@ -229,7 +249,14 @@ class MessageRequestTest {
             signers.fold(ByteArray(0), ByteArray::plus) + byteArrayOf((body.size and 0xff).toByte(), (body.size shr 8).toByte()) + body
     }
 
-    private fun readSolana(message: ByteArray): SignReading = readSolanaMessage("jup.ag", message, publicKeys, 1, 0x01020304L)
+    private fun readSolana(message: ByteArray, mayAddSignatureKeys: Boolean = false): SignReading =
+        readSolanaMessage("jup.ag", message, publicKeys, 1, 0x01020304L, mayAddSignatureKeys)
+
+    /** [ur] with an extra map key that no Lensly today writes. */
+    private fun withUnknownKey(ur: UR, key: Long = 1000L): UR {
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(ur.cborBytes))
+        return UR(ur.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(key) to Cbor.Uint(0)))))
+    }
 
     @Test
     fun anOffChainMessageForTheAccountUsesTheSignAMessageSheet() {
@@ -306,5 +333,21 @@ class MessageRequestTest {
         assertEquals(otherAccount, refusal(reply(1, offchain("Sign out", publicKeys[1]))))
         assertEquals("This signature is for a different request.", refusal(reply(1, id = ByteArray(16) { 6 })))
         assertEquals("This code is not a signature from Lensly.", refusal(answer("Sign in".toByteArray())))
+    }
+
+    /** A Solana message's reply with an unknown map key is refused unless the wallet's Lensly announced pairing feature 2. */
+    @Test
+    fun anUnknownMapKeyRefusesASolanaMessageReplyUnlessTheWalletAnnouncedFeature2() {
+        val message = offchain("Sign in", publicKeys[1])
+        val strict = assertIs<SignReading.Ready>(readSolana(message)).request
+        val announced = assertIs<SignReading.Ready>(readSolana(message, mayAddSignatureKeys = true)).request
+        val signature = Ed25519Signer.sign(solanaKeys[1], message)
+        val reply = withUnknownKey(UR(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature)))
+
+        assertEquals(
+            "This code is not a signature from Lensly.",
+            assertFailsWith<IllegalArgumentException> { strict.signature(requestId, reply) }.message,
+        )
+        assertContentEquals(signature, announced.signature(requestId, reply))
     }
 }
