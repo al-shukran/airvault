@@ -2,6 +2,7 @@ package app.lumio.send.solana
 
 import app.airvault.chains.solana.signer.SolCluster
 import app.airvault.chains.solana.signer.SolSignRequest
+import app.airvault.chains.solana.signer.SolSignResponse
 import app.airvault.chains.solana.signer.SolSignType
 import app.airvault.chains.solana.signer.SolanaInstruction
 import app.airvault.chains.solana.signer.SolanaMessage
@@ -140,6 +141,12 @@ class SolanaSendTest {
         val scanner = UrScanner()
         assertTrue(scanner.receive(SolSignatureEncoder.encode(id, signature).first()))
         return assertNotNull(scanner.result())
+    }
+
+    /** [ur] with an extra map key that no Lensly today writes. */
+    private fun withUnknownKey(ur: UR, key: Long = 1000L): UR {
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(ur.cborBytes))
+        return UR(ur.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(key) to Cbor.Uint(0)))))
     }
 
     /** A submit of [plan] whose broadcast failed with [failure], as the route holds it once the owner has submitted it. */
@@ -469,6 +476,22 @@ class SolanaSendTest {
         assertEquals(Ed25519Signer.SIGNATURE_BYTES, signature.size)
         assertEquals(Base58.encode(signature), signed.value.signature)
         assertContentEquals(SolanaTransaction.signed(listOf(signature), plan.message), signed.value.raw)
+    }
+
+    /**
+     * An unknown map key refuses the answer of a Lensly whose pairing did not announce feature 2, and is ignored when the paired Lensly did: the
+     * signature, request ID and account checks of the send still decide.
+     */
+    @Test
+    fun anUnknownMapKeyRefusesTheAnswerUnlessThePairingAnnouncedFeature2() {
+        val plan = plan()
+        val signature = Ed25519Signer.sign(privateKeyOf(accountIndex), plan.message)
+        val ur = withUnknownKey(UR(SolSignResponse.UR_TYPE, SolSignResponse.cbor(requestId, signature)))
+
+        val refusal = assertFailsWith<IllegalArgumentException> { SolanaSend.signed(plan, ur) }
+        assertEquals("This code is not a signature from Lensly.", refusal.message)
+        val signed = SolanaSend.signed(plan, ur, allowUnknownKeys = true).value
+        assertEquals(Base58.encode(signature), signed.signature)
     }
 
     @Test

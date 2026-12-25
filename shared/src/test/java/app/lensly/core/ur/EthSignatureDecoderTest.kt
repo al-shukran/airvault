@@ -77,6 +77,30 @@ class EthSignatureDecoderTest {
     }
 
     /**
+     * A key outside 1 to 4 refuses an answer of a Lensly that did not announce pairing feature 2, and is ignored when the pairing announced it: a
+     * future Lensly that adds a key stays readable by an older reader whose pairing announced the feature. The refusal names the rule only (#2021).
+     */
+    @Test
+    fun anUnknownMapKeyIsRefusedUnlessThePairingAnnouncedIt() {
+        val id = 1L to Cbor.Tagged(37L, Cbor.Bytes(requestId))
+        val send = 2L to Cbor.Bytes(signature)
+        for (key in listOf(0L, 5L, 1000L, 987_654_321L)) {
+            val ur = urOf(id, send, key to Cbor.Uint(1))
+            val reason = assertIs<EthSignature.Result.Rejected>(EthSignature.decode(ur)).reason
+            assertEquals("unknown map key", reason)
+            assertFalse(reason.contains(key.toString()), reason)
+
+            val parsed = assertIs<EthSignature.Result.Ok>(EthSignature.decode(ur, allowUnknownKeys = true)).signature
+            assertContentEquals(requestId, parsed.requestId)
+            assertContentEquals(signature, parsed.signature)
+            assertNull(parsed.origin)
+        }
+        // An announced Lensly's unknown key still refuses a repeated key.
+        val repeated = urOf(id, send, 1000L to Cbor.Uint(1), 1000L to Cbor.Uint(2))
+        assertEquals("duplicate map key", assertIs<EthSignature.Result.Rejected>(EthSignature.decode(repeated, allowUnknownKeys = true)).reason)
+    }
+
+    /**
      * The answer of a released Lensly: {1: 37(h'9b1d..'), 2: r || s || v, 3: "Lensly"}, as EvmSignResponse writes it at lensly-v1.3.0. It
      * reads as before, with no cancel (#2806). The Keystone answer, with origin "keystone", reads the same way.
      */

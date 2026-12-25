@@ -8,6 +8,7 @@ import app.lumio.market.provider.SiteRequest
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolanaRequestCheck
 import app.lensly.core.solana.SolanaNonce
+import app.lensly.core.ur.Cbor
 import app.lensly.core.ur.EthSignatureEncoder
 import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.ur.UrScanner
@@ -37,6 +38,7 @@ import java.math.BigInteger
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -140,6 +142,12 @@ class SiteSignFlowTest {
     private fun evmReply(id: ByteArray, bytes: ByteArray = transaction, key: ECKeyPair = evmKey): UR {
         val data = Sign.signMessage(bytes, key)
         return scanned(EthSignatureEncoder.encode(id, data.r + data.s + byteArrayOf((data.v[0] - 27).toByte())).first())
+    }
+
+    /** [ur] with an extra map key that no Lensly today writes. */
+    private fun withUnknownKey(ur: UR, key: Long = 1000L): UR {
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(ur.cborBytes))
+        return UR(ur.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(key) to Cbor.Uint(0)))))
     }
 
     /** Opens [job] and walks to the scan, as the two buttons do. */
@@ -462,5 +470,33 @@ class SiteSignFlowTest {
     @Test
     fun bytesThatAreNoTransactionNeverReachLensly() {
         assertFailsWith<IllegalArgumentException> { solana(byteArrayOf(1, 2, 3)).parts(ByteArray(16)) }
+    }
+
+    /** A site request's reply with an unknown map key is refused unless the wallet's Lensly announced pairing feature 2. */
+    @Test
+    fun anUnknownMapKeyIsRefusedUnlessTheRequestAllowsIt() {
+        val id = ByteArray(16) { 7 }
+
+        val strictEth = ethereum()
+        val announcedEth = LenslyRequest.Ethereum(evmAddress, 0, 1L, 1L, transaction, origin.shown, mayAddSignatureKeys = true)
+        val ethReply = evmReply(id)
+        val expectedEth = strictEth.signature(id, ethReply)
+        val ethUnknown = withUnknownKey(ethReply)
+        assertEquals(
+            "This code is not a signature from Lensly.",
+            assertFailsWith<IllegalArgumentException> { strictEth.signature(id, ethUnknown) }.message,
+        )
+        assertContentEquals(expectedEth, announcedEth.signature(id, ethUnknown))
+
+        val strictSol = solana()
+        val announcedSol = LenslyRequest.Solana(0, publicKey, 1L, message, origin.shown, mayAddSignatureKeys = true)
+        val solReply = solanaReply(id, solanaSignature())
+        val expectedSol = strictSol.signature(id, solReply)
+        val solUnknown = withUnknownKey(solReply)
+        assertEquals(
+            "This code is not a signature from Lensly.",
+            assertFailsWith<IllegalArgumentException> { strictSol.signature(id, solUnknown) }.message,
+        )
+        assertContentEquals(expectedSol, announcedSol.signature(id, solUnknown))
     }
 }

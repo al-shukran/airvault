@@ -32,6 +32,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmSignResponse
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.signedFields
@@ -43,7 +44,10 @@ import app.lensly.app.export.partsOf
 import app.lensly.app.testVaultGate
 import app.lensly.core.evm.EvmFixtures
 import app.lensly.core.evm.TxSigner
+import app.lensly.core.ur.Cbor
+import app.lensly.core.ur.DEFAULT_MAX_FRAGMENT
 import app.lensly.core.ur.EthSignatureEncoder
+import app.lensly.core.ur.framesOf
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -439,6 +443,70 @@ class SendRouteVaultTest {
         DebugBtcFixture.take()
     }
 
+    /**
+     * AV-002: a reply with a map key no released Lensly writes is refused for a wallet whose pairing did not announce that its Lensly may add keys.
+     * The scan stays on its page with the refusal, and no signed page opens.
+     */
+    @Test
+    fun anUnknownMapKeyInTheReplyIsRefusedForAPairingThatDidNotAnnounceIt() {
+        DebugBtcFixture.take()
+        val requestId = ByteArray(16) { 7 }
+        val wallet = openVaultWithEthereumWallet(attached = true, seed = Mnemonic.toSeed(EvmFixtures.artMnemonic))
+        scanReply(wallet, requestId, replyWithUnknownKey(wallet, requestId))
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("This code is not a signature from Lensly.") }
+        assertFalse(shown("Send Now"), "An unknown map key reached the signed page for an unannounced Lensly.")
+        DebugBtcFixture.take()
+    }
+
+    /** AV-002: the same reply is read for a wallet whose pairing announced that its Lensly may add keys (pairing feature 2). */
+    @Test
+    fun anUnknownMapKeyInTheReplyIsReadForAPairingThatAnnouncedIt() {
+        DebugBtcFixture.take()
+        val requestId = ByteArray(16) { 8 }
+        val wallet = openVaultWithEthereumWallet(
+            attached = true,
+            seed = Mnemonic.toSeed(EvmFixtures.artMnemonic),
+            mayAddSignatureKeys = true,
+        )
+        scanReply(wallet, requestId, replyWithUnknownKey(wallet, requestId))
+
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown("Send Now") }
+        DebugBtcFixture.take()
+    }
+
+    /** Opens a send for [wallet], walks to the scan and offers [reply] as the code the camera reads. */
+    private fun scanReply(wallet: OpenWallet, requestId: ByteArray, reply: String) {
+        compose.setContent {
+            LumenTheme {
+                ClearAirTheme {
+                    val nav = rememberNavController()
+                    NavHost(nav, startDestination = START) {
+                        composable(START) { Text(START) }
+                        composable(SEND) { sendRouteOf(wallet, nav, newRequestId = { requestId.copyOf() }) }
+                    }
+                    LaunchedEffect(Unit) { nav.navigate(SEND) }
+                }
+            }
+        }
+        typeAmount()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { reviewEnabled() }
+        compose.onNodeWithText("Review").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { showEnabled() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { shown(SCAN_NEXT) }
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+        compose.onNodeWithText(SCAN_NEXT).performClick()
+    }
+
+    /** The reply of [wallet] to [requestId] with an extra map key that no released Lensly writes. */
+    private fun replyWithUnknownKey(wallet: OpenWallet, requestId: ByteArray): String {
+        val cbor = EvmSignResponse.cbor(requestId, signatureOf(preparedSend(wallet)))
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(cbor))
+        val withKey = Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(1000L) to Cbor.Uint(0))))
+        return partsOf(framesOf(UR(EvmSignResponse.UR_TYPE, withKey), DEFAULT_MAX_FRAGMENT)).joinToString(" ")
+    }
+
     /** #3810: the review names the cancel the request carries, with the most its fee can be, and only for a Lensly that signs one. */
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test
@@ -536,7 +604,13 @@ class SendRouteVaultTest {
     private class OpenWallet(val gate: VaultGate, val session: VaultSession, val walletId: String, val accountId: AccountId)
 
     /** A vault paired with Ethereum account 0, Sepolia on, read from the local RPC; [attached] says whether the gate holds its LumioVault. */
-    private fun openVaultWithEthereumWallet(attached: Boolean, bookUnread: Boolean = false, seed: ByteArray = PairFixtures.seed, signsCancel: Boolean = false): OpenWallet = runBlocking {
+    private fun openVaultWithEthereumWallet(
+        attached: Boolean,
+        bookUnread: Boolean = false,
+        seed: ByteArray = PairFixtures.seed,
+        signsCancel: Boolean = false,
+        mayAddSignatureKeys: Boolean = false,
+    ): OpenWallet = runBlocking {
         val vault = Vault(VaultLayout(File(tmp.root, "lumio-vault")), MemoryKeystore(), FakeClock(), KDF)
         assertEquals(CreateResult.Created, vault.create(OPENER.toCharArray()))
         val gate = testVaultGate(vault, attach = { if (attached) LumioVault(it, database) else null })
@@ -545,7 +619,12 @@ class SendRouteVaultTest {
         val session = unlocked.session
         gate.adopt(session, gate.unlockEpoch())
         val account = PairFixtures.ethereumAccount(0, "Main", seed = seed)
-        PairedWallets.save(session, PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null))).copy(signsCancel = signsCancel), nowMs = 100L)
+        PairedWallets.save(
+            session,
+            PairImport.of(UR(PairingCodec.UR_TYPE, PairingCodec.encode(PairFixtures.payloadOf(listOf(account)), null)))
+                .copy(signsCancel = signsCancel, mayAddSignatureKeys = mayAddSignatureKeys),
+            nowMs = 100L,
+        )
         // A books record that does not parse: its version byte is one no Lumio writes.
         if (bookUnread) session.putVaultRecord(PairAddressBooks.NAME, byteArrayOf(9))
         val wallet = PairedWallets.list(session).single()

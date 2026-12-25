@@ -19,6 +19,7 @@ import app.airvault.core.signer.canonicalBytes
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaPriorityFee
+import app.lensly.core.ur.Cbor
 import app.lensly.core.wallet.toHex
 import app.lumio.data.provider.NotSent
 import app.lumio.data.provider.ProviderError
@@ -215,6 +216,18 @@ class SolanaCancelPresignedTest {
         assertNull(SolanaCancel.signedCancel(cancel, wrong, 1L))
         // No cancel was asked for: nothing is kept, whatever the answer holds.
         assertNull(SolanaCancel.signedCancel(null, UR(SolSignResponse.UR_TYPE, SolSignResponse.cbor(send.requestId, sign(send.message), sign(cancel.message))), 1L))
+    }
+
+    /** An unknown map key in the answer keeps no cancel unless the paired Lensly announced pairing feature 2. */
+    @Test
+    fun anUnknownMapKeyKeepsNoCancelUnlessThePairingAnnouncedFeature2() {
+        val (_, cancel, answer) = signedPair()
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(answer.cborBytes))
+        val withKey = UR(answer.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(1000L) to Cbor.Uint(0)))))
+
+        assertNull(SolanaCancel.signedCancel(cancel, withKey, 1L))
+        val kept = assertNotNull(SolanaCancel.signedCancel(cancel, withKey, 1L, allowUnknownKeys = true))
+        assertContentEquals(sign(cancel.message), org.web3j.utils.Numeric.hexStringToByteArray(SolanaCancel.presignedCancelOf(kept).raw).copyOfRange(1, 65))
     }
 
     @Test

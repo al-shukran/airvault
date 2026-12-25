@@ -122,11 +122,12 @@ object AlgorandCancel {
     /**
      * The signed cancel that Lensly's answer [ur] to the request [requestId] carries for [cancel] (#2806), read at [nowMs], or null when there is none to
      * keep: [cancel] is null, the answer carries no cancel signature (key 4), answers another request, names another account, or its key 4 is not the
-     * account's signature of [cancel]. A null keeps no cancel; the send itself still goes out, as [AlgorandSend.signed] accepted it.
+     * account's signature of [cancel]. A null keeps no cancel; the send itself still goes out, as [AlgorandSend.signed] accepted it. [allowUnknownKeys]
+     * is true only when the paired Lensly announced in its pairing that its signature responses may add keys (pairing feature 2).
      */
-    fun signedCancel(cancel: AlgorandPaymentPlan?, requestId: ByteArray, ur: UR, nowMs: Long): AlgorandSignedCancel? {
+    fun signedCancel(cancel: AlgorandPaymentPlan?, requestId: ByteArray, ur: UR, nowMs: Long, allowUnknownKeys: Boolean = false): AlgorandSignedCancel? {
         cancel ?: return null
-        val answer = (AlgoSignature.decode(ur) as? AlgoSignature.Result.Ok)?.signature ?: return null
+        val answer = (AlgoSignature.decode(ur, allowUnknownKeys) as? AlgoSignature.Result.Ok)?.signature ?: return null
         val signature = answer.cancelSignature ?: return null
         if (!answer.requestId.contentEquals(requestId) || answer.publicKey?.contentEquals(cancel.signer) == false) return null
         if (!AlgoSignedTxn.verify(cancel.signer, cancel.txnBytes, signature)) return null

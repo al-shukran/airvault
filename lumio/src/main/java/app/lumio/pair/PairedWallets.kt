@@ -48,7 +48,9 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * [bookRank] is how recently the wallet's Address Book was paired: the higher, the later. A wallet with no book has -1.
  * [bitcoinUsed] holds the highest used index of each Bitcoin account, in account order, as [BtcUsedIndexes] keeps it. It sets how far [bitcoinKeys] reach.
  * [signsCancel] is true when the wallet's pairing announced that its Lensly signs a cancel with every send (#2806). A wallet paired before that, or by a
- * Lensly that does not announce it, holds false until it is paired again.
+ * Lensly that does not announce it, holds false until it is paired again. [mayAddSignatureKeys] is true when the wallet's pairing announced that its
+ * Lensly may add keys to its signature responses (pairing feature 2). A wallet paired before that, or by a Lensly that does not announce it, holds false
+ * until it is paired again; the signature decoders refuse an unknown key unless it is true.
  * [addressBookUnread] is true when the wallet's Address Book is unknown: the books record failed authentication or did not parse, or a pairing wrote
  * over such a record and this wallet's book was lost with it. Its [addressBook] is then empty, and a send review warns that the recipient was not
  * checked for a lookalike (#3581).
@@ -70,6 +72,7 @@ data class PairedWallet(
     val bookRank: Int = -1,
     val bitcoinUsed: List<BtcUsed> = emptyList(),
     val signsCancel: Boolean = false,
+    val mayAddSignatureKeys: Boolean = false,
     val addressBookUnread: Boolean = false,
 ) {
     /**
@@ -389,6 +392,7 @@ object PairedWallets {
             solanaNames = PairImport.storedNamesOf(pairing, Networks.SOLANA),
             algorandNames = PairImport.storedNamesOf(pairing, Networks.ALGORAND),
             signsCancel = pairing.signsCancel,
+            mayAddSignatureKeys = pairing.mayAddSignatureKeys,
         )
         val records = mutableMapOf(WalletRecordNames.META to PairRecords.encodeMeta(meta))
         for ((index, address) in PairImport.ethereumAddressesOf(pairing).withIndex()) {
@@ -492,6 +496,7 @@ object PairedWallets {
             algorandNames = sent(meta.algorandNames) { it },
             bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
             signsCancel = meta.signsCancel,
+            mayAddSignatureKeys = meta.mayAddSignatureKeys,
         )
         if (meta.written1_1) rewrite1_1(session, id, records.getValue(WalletRecordNames.META), meta, accounts, wallet)
         return wallet

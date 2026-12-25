@@ -266,10 +266,11 @@ object AlgorandSend {
     /**
      * The signed transaction for [plan], from the signature in [ur] that Lensly made for [requestId]. The signature is checked against the account's
      * public key over "TX" and the transaction bytes before anything is sent: a signature for another request, another account, or another
-     * transaction is refused, with the reason.
+     * transaction is refused, with the reason. [allowUnknownKeys] is true only when the paired Lensly announced in its pairing that its signature
+     * responses may add keys (pairing feature 2); without that announcement an unknown map key refuses [ur].
      */
-    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR): PairedSignature<AlgorandSignedSend> {
-        val answer: AlgoSignature = when (val result = AlgoSignature.decode(ur)) {
+    fun signed(plan: AlgorandSendPlan, requestId: ByteArray, ur: UR, allowUnknownKeys: Boolean = false): PairedSignature<AlgorandSignedSend> {
+        val answer: AlgoSignature = when (val result = AlgoSignature.decode(ur, allowUnknownKeys)) {
             is AlgoSignature.Result.Ok -> result.signature
             is AlgoSignature.Result.Rejected -> throw IllegalArgumentException(NOT_A_SIGNATURE)
         }

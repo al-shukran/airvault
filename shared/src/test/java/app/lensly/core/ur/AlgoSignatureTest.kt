@@ -104,6 +104,25 @@ class AlgoSignatureTest {
         }
     }
 
+    /** With pairing feature 2 announced, a key outside 1 to 4 is ignored and the signature still reads, as it did before this refusal. */
+    @Test
+    fun aKeyOutsideOneToFourIsIgnoredWhenThePairingAnnouncedIt() {
+        for (key in listOf(5L, 1000L, 987_654_321L)) {
+            val parsed = okOf(AlgoSignature.decode(UR("algo-signature", payload(key to Cbor.Uint(0))), allowUnknownKeys = true))
+            assertContentEquals(requestId, parsed.requestId)
+            assertContentEquals(signature, parsed.signature)
+            assertContentEquals(publicKey, parsed.publicKey)
+            assertNull(parsed.cancelSignature)
+        }
+        // An announced Lensly's unknown key still refuses a repeated key.
+        val known = assertIs<Cbor.Dict>(Cbor.decode(payload())).entries
+        val repeated = Cbor.encode(Cbor.Dict(known + listOf(Cbor.Uint(1000L) to Cbor.Uint(0), Cbor.Uint(1000L) to Cbor.Uint(1))))
+        assertEquals(
+            "duplicate map key",
+            assertIs<AlgoSignature.Result.Rejected>(AlgoSignature.decode(UR("algo-signature", repeated), allowUnknownKeys = true)).reason,
+        )
+    }
+
     // The refusal names the rule only: the scanned key never reaches the text the owner reads (#2021).
     @Test
     fun aRepeatedMapKeyIsRefusedWithNoScannedValue() {

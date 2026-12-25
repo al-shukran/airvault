@@ -1,6 +1,7 @@
 package app.lumio.send.algorand
 
 import app.airvault.chains.algorand.AlgoSignRequest
+import app.airvault.chains.algorand.AlgoSignResponse
 import app.airvault.chains.algorand.AlgoSignType
 import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.bytesToSign
@@ -37,6 +38,7 @@ import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -104,6 +106,12 @@ class AlgorandSendTest {
         val scanner = UrScanner()
         assertTrue(scanner.receive(AlgoSignatureEncoder.encode(id, signature, publicKey).first()))
         return checkNotNull(scanner.result())
+    }
+
+    /** [ur] with an extra map key that no Lensly today writes. */
+    private fun withUnknownKey(ur: UR, key: Long = 1000L): UR {
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(ur.cborBytes))
+        return UR(ur.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(key) to Cbor.Uint(0)))))
     }
 
     /** An unreadable answer to a broadcast may have been accepted: the page's words must not say the network refused it. */
@@ -437,6 +445,22 @@ class AlgorandSendTest {
 
         assertSame(plan, signed.value.plan)
         assertContentEquals(signature, signed.value.signature)
+    }
+
+    /**
+     * An unknown map key refuses the answer of a Lensly whose pairing did not announce feature 2, and is ignored when the paired Lensly did: the
+     * signature, request ID and account checks of the send still decide.
+     */
+    @Test
+    fun anUnknownMapKeyRefusesTheAnswerUnlessThePairingAnnouncedFeature2() {
+        val plan = plan()
+        val signature = sign(bytesToSign(plan.txnBytes))
+        val ur = withUnknownKey(UR(AlgoSignResponse.UR_TYPE, AlgoSignResponse.cbor(requestId, signature, signer)))
+
+        val refusal = assertFailsWith<IllegalArgumentException> { AlgorandSend.signed(plan, requestId, ur) }
+        assertEquals("That code is not a signature from Lensly. Scan the signature that Lensly shows.", refusal.message)
+        val signed = AlgorandSend.signed(plan, requestId, ur, allowUnknownKeys = true).value
+        assertContentEquals(signature, signed.signature)
     }
 
     @Test

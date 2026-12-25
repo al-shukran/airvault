@@ -293,7 +293,8 @@ object EvmSend {
      * with the owner's words, when [ur] is not a signature for this request: another type, another request ID, a signature that is not an
      * EIP-1559 signature, or a signer other than the account that sends. A signature for another request or another account throws
      * [SignatureForAnotherSend]. The cancel signature of [ur] is kept only for the [cancel] that the request carried ([signedCancel]); any other is
-     * dropped, and the send goes on without it.
+     * dropped, and the send goes on without it. [allowUnknownKeys] is true only when the paired Lensly announced in its pairing that its signature
+     * responses may add keys (pairing feature 2); without that announcement an unknown map key refuses [ur].
      */
     fun signed(
         send: PreparedSend,
@@ -301,8 +302,9 @@ object EvmSend {
         ur: UR,
         cancel: PreparedSend? = null,
         nowMs: Long = System.currentTimeMillis(),
+        allowUnknownKeys: Boolean = false,
     ): PairedSignature<EvmSignedSend> {
-        val answer = when (val parsed = EthSignature.decode(ur)) {
+        val answer = when (val parsed = EthSignature.decode(ur, allowUnknownKeys)) {
             is EthSignature.Result.Ok -> parsed.signature
             is EthSignature.Result.Rejected -> throw IllegalArgumentException("This code is not a signature from Lensly.")
         }

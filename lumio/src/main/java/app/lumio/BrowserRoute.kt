@@ -203,7 +203,7 @@ private fun siteTransactions(app: LumioApp, vault: LumioVault, selection: Networ
     signerOf = { address ->
         val wallet = PairedWallets.list(vault.session).active(selection) { it.id }
         wallet?.evmAccounts?.firstOrNull { it.address.equals(address, ignoreCase = true) }?.let {
-            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint, wallet.id)
+            SiteSigner(wallet.siteWallet().accounts.first { account -> account.address == it.address }.name, it.index, wallet.fingerprint, wallet.id, wallet.mayAddSignatureKeys)
         }
     },
     registry = { lenslyRegistry(app.assets) },

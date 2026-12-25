@@ -32,8 +32,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import org.web3j.utils.Numeric
 
-/** The connected account that signs a site's request, and its network. */
-class ApprovalSigner(val chain: EvmChain, val accountName: String, val accountIndex: Int, val fingerprint: Long)
+/** The connected account that signs a site's request, its network, and whether its Lensly may add keys to its signature responses (pairing feature 2). */
+class ApprovalSigner(
+    val chain: EvmChain,
+    val accountName: String,
+    val accountIndex: Int,
+    val fingerprint: Long,
+    val mayAddSignatureKeys: Boolean = false,
+)
 
 /**
  * Reads a site's request as a token approval or a permit. [prepare] builds the transaction of a call with Lumio's nonce and fee,
@@ -70,6 +76,7 @@ class ApprovalReader(
             amount = amount,
             request = LenslyRequest.Ethereum(
                 request.account, signer.accountIndex, signer.fingerprint, request.chainId, transaction.payload, request.origin.shown,
+                mayAddSignatureKeys = signer.mayAddSignatureKeys,
             ),
             // The sheet has no fee row, so the fee note, which says when the fee can be higher than the warning names, comes after the warning.
             otherWarnings = listOfNotNull(transaction.feeWarning, transaction.feeNote.takeIf { transaction.feeWarning != null }, ownPending) +
@@ -98,7 +105,7 @@ class ApprovalReader(
         fun choiceOf(amount: BigInteger): ApprovalChoice? {
             val bytes = permit.documentFor(amount)
             val params = JsonArray(listOf(JsonPrimitive(request.account), JsonPrimitive(bytes.decodeToString())))
-            val reading = readTypedData(request.copy(params = params), signer.chain.name, signer.accountIndex, signer.fingerprint)
+            val reading = readTypedData(request.copy(params = params), signer.chain.name, signer.accountIndex, signer.fingerprint, signer.mayAddSignatureKeys)
             val signing = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
             return ApprovalChoice(
                 amount = amount,
