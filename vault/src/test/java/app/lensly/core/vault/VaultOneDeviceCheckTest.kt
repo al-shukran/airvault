@@ -1,8 +1,12 @@
 package app.lensly.core.vault
 
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -184,18 +188,160 @@ class VaultOneDeviceCheckTest {
         session.close()
     }
 
+    /** An app notes in the hook that its data is unchecked. The prompt of the step has been answered by then, and nothing has been written. */
+    @Test
+    fun theHookBeforeAnOpenRunsOnceAndOnlyAfterThePromptOfTheStep() {
+        for (left in 0 until STEP_USES) {
+            for (password in listOf(DURESS, APP)) {
+                for (answer in listOf(true, false)) {
+                    val label = "$password, $left uses left, answer $answer"
+                    val rig = Rig()
+                    val before = rig.keyFile()
+                    val askedAtTheHook = mutableListOf<Int>()
+                    rig.beforeOpen = {
+                        askedAtTheHook += rig.asked
+                        assertContentEquals(before, rig.keyFile(), label)
+                    }
+                    rig.keys.operationsLeft = left
+                    rig.answer = answer
+
+                    assertEquals(if (answer) OPENED else DECLINED, rig.outcomeOf(CHECKS.first(), password), label)
+
+                    assertEquals(if (answer) listOf(1) else emptyList(), askedAtTheHook, label)
+                    assertEquals(1, rig.asked, label)
+                }
+            }
+        }
+    }
+
+    /** The prompt holds the vault's lock, which the cleanup waits for. The open session answers meanwhile, and the cleanup ends after it. */
+    @Test
+    fun aPromptWhileACleanupRunsIsAskedForOnceAndHoldsUpNoReadOfTheOpenSession() {
+        for (check in CHECKS) {
+            for (answer in listOf(true, false)) {
+                // An unlock that opens the vault takes the cleanup over for its own session, which this test closes at once.
+                if (check.name == "unlock" && answer) continue
+                val label = "${check.name}, answer $answer"
+                val rig = Rig()
+                val inAStep = CountDownLatch(1)
+                val goOn = CountDownLatch(1)
+                rig.onFolderKeyDelete = {
+                    inAStep.countDown()
+                    goOn.await()
+                }
+                val session = rig.open(DURESS)
+                inAStep.await()
+                rig.keys.operationsLeft = 1
+                rig.answer = answer
+                var read = -1
+                rig.onAsk = { read = CompletableFuture.supplyAsync { session.listWallets().size }.get(HANG_MINUTES, TimeUnit.MINUTES) }
+
+                val outcome = CompletableFuture.supplyAsync { rig.outcomeOf(check, DURESS) }
+                // The check joins the queue for the vault's lock. One that joins later meets a later step, and nothing fails.
+                Thread.sleep(QUEUE_MS)
+                goOn.countDown()
+
+                assertEquals(if (answer) OPENED else DECLINED, outcome.get(HANG_MINUTES, TimeUnit.MINUTES), label)
+                assertEquals(1, rig.asked, label)
+                assertEquals(1, read, label)
+                runBlocking { rig.vault.awaitCleanup() }
+                assertFalse(rig.promotionPending(), label)
+                assertEquals(1, session.listWallets().size, label)
+                session.close()
+            }
+        }
+    }
+
+    @Test
+    fun aPromptDeclinedOnTheLastTryBetweenTwoStepsOfACleanupLeavesNothing() {
+        for (password in listOf(DURESS, WRONG)) {
+            val rig = Rig()
+            rig.vault.skipCleanupForTesting = true
+            val session = rig.open(DURESS)
+            var steps = 0
+            var outcome: Any? = null
+
+            assertFails(password) {
+                runBlocking {
+                    rig.vault.finishPromotion(session) { step ->
+                        if (++steps == 3) {
+                            rig.useAllTriesButOne(DURESS)
+                            rig.keys.operationsLeft = 1
+                            rig.answer = false
+                            outcome = rig.outcomeOf(CHECKS.first(), password)
+                        }
+                        session.cleanupStep(step)
+                    }
+                }
+            }
+
+            assertEquals(UnlockResult.Erased, outcome, password)
+            assertEquals(1, rig.asked, password)
+            assertFalse(rig.root.exists(), "a file was written after the erase")
+            assertEquals(emptyList(), rig.memory.folderKeyIds(), "a key was made after the erase")
+            session.close()
+        }
+    }
+
+    /** The change finishes the promotion first, with no hardware key, so its one prompt comes after the cleanup. */
+    @Test
+    fun aPasswordChangeThatFinishesAPromotionAsksOnceAfterTheCleanup() {
+        for (answer in listOf(true, false)) {
+            val rig = Rig()
+            rig.vault.skipCleanupForTesting = true
+            val session = rig.open(DURESS)
+            assertTrue(rig.promotionPending())
+            val before = rig.keyFile()
+            rig.keys.operationsLeft = 1
+            rig.answer = answer
+            rig.onAsk = { assertFalse(rig.promotionPending(), "the prompt came before the cleanup had ended") }
+
+            val change = runCatching { runBlocking { rig.vault.rekey(session, NEW.toCharArray()) } }
+
+            assertEquals(1, rig.asked)
+            assertFalse(rig.promotionPending())
+            if (answer) {
+                assertEquals(CreateResult.Created, change.getOrThrow())
+            } else {
+                assertIs<VaultAuthRequiredException>(change.exceptionOrNull())
+                assertContentEquals(before, rig.keyFile())
+            }
+            assertEquals(1, session.listWallets().size)
+            session.close()
+            rig.answer = true
+            rig.open(if (answer) NEW else DURESS).close()
+        }
+    }
+
     /** A vault with a Duress Password whose prompt gives [answer], and an authentication that covers [granted] uses. */
     private inner class Rig {
         private val clock = FakeClock()
         private val layout = VaultLayout(File(tmp.root, "v${rigs++}"))
-        val keys = TimedHardwareKeys(MemoryKeystore())
+        val memory = MemoryKeystore()
+        val root: File get() = layout.root
+
+        /** Runs before each deletion of a wallet folder's key, which the release of an old folder starts with. */
+        @Volatile
+        var onFolderKeyDelete: () -> Unit = {}
+        val keys = TimedHardwareKeys(object : VaultKeys by memory {
+            override fun deleteFolderKey(keyId: String) {
+                onFolderKeyDelete()
+                memory.deleteFolderKey(keyId)
+            }
+        })
+        var beforeOpen: () -> Unit = {}
+        var onAsk: () -> Unit = {}
         var asked = 0
         var answer = true
         var granted: Int? = null
         val vault = Vault(layout, keys, clock, KDF, authorize = {
             asked++
+            onAsk()
             if (answer) keys.operationsLeft = granted
             answer
+        }, beforeOpen = {
+            beforeOpen()
+            0
         })
 
         init {
@@ -220,8 +366,10 @@ class VaultOneDeviceCheckTest {
 
         fun keyFile(): ByteArray = layout.vaultKey.readBytes()
 
-        fun useAllTriesButOne() {
-            assertEquals(FailureCapResult.Saved, runBlocking { vault.setFailureLimits(APP.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER) })
+        fun promotionPending(): Boolean = promotionMarkedIn(layout, memory)
+
+        fun useAllTriesButOne(password: String = APP) {
+            assertEquals(FailureCapResult.Saved, runBlocking { vault.setFailureLimits(password.toCharArray(), null, FailureDelay.MIN_WIPE_AFTER) })
             repeat(FailureDelay.MIN_WIPE_AFTER - 1) {
                 assertEquals(UnlockResult.Rejected, runBlocking { vault.verify(WRONG.toCharArray()) })
                 clock.advance(FailureDelay.MAX_CAP_MS + 1)
@@ -241,6 +389,8 @@ class VaultOneDeviceCheckTest {
         const val NEW = "TEST_ONLY_Hj3!kP9wQz#Lm6Tn2Ysd"
         const val WRONG = "TEST_ONLY_Zx8#Vb2!Nm5\$Qw7%Ld4"
         const val STEP_USES = 3
+        const val HANG_MINUTES = 2L
+        const val QUEUE_MS = 200L
         const val OPENED = "opened"
         const val DECLINED = "declined"
         val AAD = "test".toByteArray()
