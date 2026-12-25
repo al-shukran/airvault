@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -29,10 +30,12 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.theme.LocalMonoFamily
@@ -255,24 +258,27 @@ internal fun AlternatesStrip(picker: AlternatesPicker, modifier: Modifier = Modi
             hideFromAccessibility()
         },
         content = {
-            Row(
-                modifier = Modifier
-                    .clip(ALTERNATES_SHAPE)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            ) {
-                strip.chars.forEachIndexed { index, char ->
-                    val chosen = index == strip.selected
-                    Box(
-                        modifier = Modifier
-                            .size(cell)
-                            .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = char.toString(),
-                            style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
-                            color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
-                        )
+            // The cells stay in left-to-right order in every layout, matching alternateIndex and the Left/Right D-pad steps.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(
+                    modifier = Modifier
+                        .clip(ALTERNATES_SHAPE)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                ) {
+                    strip.chars.forEachIndexed { index, char ->
+                        val chosen = index == strip.selected
+                        Box(
+                            modifier = Modifier
+                                .size(cell)
+                                .background(if (chosen) MaterialTheme.colorScheme.onSurface else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = char.toString(),
+                                style = MaterialTheme.typography.bodyLarge.copy(fontFamily = LocalMonoFamily.current, fontSize = ALTERNATE_TEXT_SIZE),
+                                color = if (chosen) MaterialTheme.colorScheme.background else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
             }
