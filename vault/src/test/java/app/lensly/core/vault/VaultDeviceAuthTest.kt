@@ -128,7 +128,7 @@ class VaultDeviceAuthTest {
     }
 
     @Test
-    fun aTryRefusedByADelayCallsTheCheckKeyOnceAndNeverAsks() {
+    fun aTryRefusedByADelayCallsTheCheckKeyAsOftenAsACheckedOneUsesTheHardwareKeyAndNeverAsks() {
         createWithDuress()
         assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(WRONG.toCharArray()) })
         keys.hardwareAuthRequired = true
@@ -138,7 +138,8 @@ class VaultDeviceAuthTest {
             val before = keys.deviceCheckKeyUses
             assertEquals(UnlockResult.Rejected, runBlocking { vault.unlock(password.toCharArray()) }, password)
             assertEquals(UnlockResult.Rejected, runBlocking { vault.verify(password.toCharArray()) }, password)
-            assertEquals(2, keys.deviceCheckKeyUses - before, password)
+            // Three for each of the two tries.
+            assertEquals(6, keys.deviceCheckKeyUses - before, password)
         }
         assertEquals(0, asked)
         assertEquals(1, vault.failureCountForTesting())
