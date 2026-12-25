@@ -1,1 +1,1 @@
-Lumio opens, and checks a password, without waiting for work that the vault finishes in the background, and in-app browser data that Lumio could not check against the open vault before it was closed is deleted at the next start.
+Lumio opens, and checks a password, without waiting until the vault has finished its work in the background, and in-app browser data that Lumio could not check against the open vault before it was closed is deleted at the next start.

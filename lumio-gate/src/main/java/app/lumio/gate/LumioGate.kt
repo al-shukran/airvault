@@ -24,7 +24,7 @@ class LumioGate(
     constructor(
         context: Context,
         onErased: () -> Unit,
-        beforeOpen: () -> Unit = {},
+        beforeOpen: () -> Int = { 0 },
         purge: (suspend (VaultSession) -> Unit)? = null,
         attach: (VaultSession) -> SessionAttachment? = { null },
     ) : this(Vault(context, onErased = onErased, readsLumio110 = true, beforeOpen = beforeOpen), purge = purge, attach = attach)

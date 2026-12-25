@@ -10,9 +10,11 @@ import android.webkit.WebView
 import android.webkit.WebViewDatabase
 import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewFeature
+import app.lensly.core.vault.syncDirectory
 import app.lumio.data.cache.Cache
 import app.lumio.data.cache.CachePolicy
 import java.io.File
+import java.io.FileOutputStream
 
 /**
  * What the in-app browser keeps on this phone: cookies, web storage, cache, form data and the WebView folders. Locking keeps it. It goes when a
@@ -41,17 +43,21 @@ internal class WebsiteData(
     /** Counts the calls of [markUnchecked], so the purge of an earlier unlock never removes the mark of a later one. */
     private var marks = 0
 
-    /** Every unlock by password calls it, whichever password it is. It writes one empty file, deletes nothing and waits for no [clear]. */
-    fun markUnchecked(): Unit = synchronized(markLock) {
+    /**
+     * Every unlock by password calls it, whichever password it is. It writes one empty file, deletes nothing and waits for no [clear]. The file
+     * and its folder are synced, so the mark outlives a power cut. Returns the mark, for [checked].
+     */
+    fun markUnchecked(): Int = synchronized(markLock) {
         marks++
-        unchecked.parentFile?.mkdirs()
-        unchecked.createNewFile()
+        val folder = unchecked.absoluteFile.parentFile!!.apply { mkdirs() }
+        if (unchecked.createNewFile()) {
+            FileOutputStream(unchecked).use { it.fd.sync() }
+            syncDirectory(folder)
+        }
+        marks
     }
 
-    /** The mark that is current now. A purge takes it before it starts, for [checked]. */
-    fun currentMark(): Int = synchronized(markLock) { marks }
-
-    /** Removes the mark once a [purge] has ended, unless a later unlock made a new one after [mark] was taken. */
+    /** Removes the mark once a [purge] has ended for a session that carries [mark], unless a later unlock made a new one. */
     fun checked(mark: Int): Unit = synchronized(markLock) {
         if (mark == marks) unchecked.delete()
     }

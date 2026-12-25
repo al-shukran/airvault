@@ -360,7 +360,7 @@ class LumioApp : Application(), VaultApplication {
     }
 
     /** Runs in every unlock by password before the vault opens. The website data counts as unchecked until [purgeGone] has run for that vault. */
-    internal fun beforeVaultOpens() = websiteData.markUnchecked()
+    internal fun beforeVaultOpens(): Int = websiteData.markUnchecked()
 
     /** Opens Lumio's state for an unlocked vault, runs [purgeGone] for it, and resumes the scan jobs that an earlier session left pending. */
     private fun openVault(session: VaultSession): SessionAttachment? {
@@ -404,16 +404,11 @@ class LumioApp : Application(), VaultApplication {
      * Removes the rows that [vault]'s key cannot read, which is how the rows of a vault that a Duress Password unlock replaced go, and that
      * vault's website data. Every unlock runs it, kept by the gate or not.
      */
-    private suspend fun purgeGone(vault: LumioVault) {
-        // Taken before the wait for an earlier purge, so an unlock during that wait keeps its own mark.
-        val mark = websiteData.currentMark()
-        purges.withLock { purgeGone(vault, mark) }
-    }
-
-    private suspend fun purgeGone(vault: LumioVault, mark: Int) {
+    private suspend fun purgeGone(vault: LumioVault) = purges.withLock {
         // Website data that no marker of this vault covers was written under another one.
         websiteData.purge(vault.cache)
-        websiteData.checked(mark)
+        // The session has carried its mark since it opened, so a purge that runs late leaves the mark of a later unlock.
+        websiteData.checked(vault.session.openMark)
         vault.cache.purgeUnreadable()
         ScanQueue { vault.scanRows }.purgeUnreadable()
         vault.attempts.purgeUnreadable()

@@ -506,10 +506,12 @@ class WalletPad(
     /**
      * Takes one unused slot, readies it and has [writeKey] write the new wallet's key file into it, all under the pad's lock: a slot that has
      * left the list and holds no key yet looks like an old wallet's folder, which the promotion cleanup of any open session would release
-     * (see [releaseOld]). With [oldFirst] and no unused slot, one old folder is released first, so the store does not grow. Returns the id.
+     * (see [releaseOld]). With no unused slot, and when [oldFirst] says that old folders are left, one of them is released first, so the store
+     * does not grow. [oldFirst] is asked under the pad's lock, so no wallet of a later Decoy Vault is made between its answer and the release.
+     * Returns the id.
      */
-    fun takeFor(oldFirst: Boolean, writeKey: (String) -> Unit): String = locked {
-        if (oldFirst && freeSlots().isEmpty()) {
+    fun takeFor(oldFirst: () -> Boolean, writeKey: (String) -> Unit): String = locked {
+        if (freeSlots().isEmpty() && oldFirst()) {
             layout.wallets.list().orEmpty().sorted().firstOrNull { isOld(it) }?.let { release(listOf(it)) }
         }
         val id = take() ?: UUID.randomUUID().toString()
@@ -587,11 +589,14 @@ class VaultSession constructor(
     private var vaultKey: ByteArray? = vaultKey
 
     /**
-     * True while this session is the promoted vault of a Duress unlock whose cleanup has not finished (see [Vault.unlock]). The old
-     * vault's folders are still unreleased then, so a wallet takes one of them over before the store grows (see [createWallet]).
-     * Used by :vault.
+     * Answers whether this session is the promoted vault of a Duress unlock whose cleanup has not finished (see [Vault.unlock]). The old
+     * vault's folders are still unreleased then, so a wallet takes one of them over before the store grows (see [createWallet]). It is asked
+     * each time, since the cleanup of another session may finish the promotion. Used by :vault.
      */
-    @Volatile var promotionPending = false
+    @Volatile var promotionPending: () -> Boolean = { false }
+
+    /** What the app's hook returned for the last unlock by password when this session opened (see [Vault]). Used by :vault and Lumio. */
+    @Volatile var openMark = 0
 
     /** Held by each step of the promotion cleanup, and taken by [stopCleanup]. A thread that holds the session's lock never takes it. */
     private val cleanupLock = Any()
@@ -635,7 +640,7 @@ class VaultSession constructor(
         }
         // The old vault's folders reach the free list only when the promotion cleanup releases them. A wallet made before that takes one over
         // instead of adding folders, which would show twice the usual count for the rest of the vault's life.
-        pad?.takeFor(oldFirst = promotionPending && layout.promotionMarker.exists(), writeKey)
+        pad?.takeFor(oldFirst = promotionPending, writeKey)
             ?: UUID.randomUUID().toString().also {
                 layout.walletDir(it).mkdirs()
                 writeKey(it)
@@ -644,7 +649,8 @@ class VaultSession constructor(
 
     /**
      * Runs one [step] of the promotion cleanup. [close] waits for the step under way and no step starts after it, so a closed session means
-     * that the cleanup has stopped writing. No other call on this session waits for a step: a step takes the session lock only for a read.
+     * that the cleanup has stopped writing. A step takes the session lock only for a read. So a call on this session waits for a step only when
+     * it needs what the step holds: a [createWallet] or a [putVaultRecord] may wait for one overwrite, with the session lock held.
      *
      * @throws VaultSessionClosed when the session is closed or closing, or after [stopCleanup].
      * Used by :vault.

@@ -63,6 +63,7 @@ class OpenAfterUnlockTest {
         Vault(VaultLayout(File(tmp.root, "lumio-vault")), keys, clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1), beforeOpen = { app.beforeVaultOpens() })
     }
     private val websiteFolder get() = File(app.dataDir, "app_webview")
+    private val unchecked get() = File(app.noBackupFilesDir, "website-data-unchecked")
 
     /** A vault with a second password, and website data that is marked as the first one's. */
     @Before
@@ -106,12 +107,11 @@ class OpenAfterUnlockTest {
     /** The vault of the tests above is their own, so this one looks at the vault that the app builds. It cannot open here: it needs the Android Keystore. */
     @Test
     fun theAppsOwnVaultMarksTheWebsiteDataBeforeItOpens() {
-        val unchecked = File(app.noBackupFilesDir, "website-data-unchecked")
         assertFalse(unchecked.exists())
         fun Any.field(name: String): Any = javaClass.getDeclaredField(name).apply { isAccessible = true }.get(this)
 
         @Suppress("UNCHECKED_CAST")
-        val beforeOpen = app.vaultGate.field("vault").field("beforeOpen") as () -> Unit
+        val beforeOpen = app.vaultGate.field("vault").field("beforeOpen") as () -> Int
         beforeOpen()
 
         assertTrue(unchecked.exists(), "the app's vault does not run the app's hook")
@@ -135,15 +135,32 @@ class OpenAfterUnlockTest {
     @Test
     fun websiteDataThatAnUnlockHasCheckedStaysAtTheNextStart() = runBlocking {
         val session = unlock(FIRST)
+        assertTrue(unchecked.exists(), "the unlock marks the data")
         app.vaultGate.adopt(session, app.vaultGate.unlockEpoch())
         val lumio = assertNotNull(app.lumioVault())
-        withTimeout(TimeUnit.MINUTES.toMillis(HANG_MINUTES)) { while (File(app.noBackupFilesDir, "website-data-unchecked").exists()) delay(20) }
+        withTimeout(TimeUnit.MINUTES.toMillis(HANG_MINUTES)) { while (unchecked.exists()) delay(20) }
 
         startAgain()
 
         assertTrue(websiteFolder.exists(), "the vault's own website data is kept")
         assertNotNull(lumio.cache.get(CachePolicy.LastKnown, "website-data"))
         app.vaultGate.lock()
+    }
+
+    @Test
+    fun aPurgeThatRunsAfterALaterUnlockLeavesTheMarkOfThatUnlock() = runBlocking {
+        val earlier = unlock(FIRST)
+        val later = unlock(SECOND)
+        vault.awaitCleanup()
+
+        app.purgeUnkept(earlier)
+        assertTrue(unchecked.exists(), "the purge of the earlier unlock removed the mark of the later one")
+
+        app.purgeUnkept(later)
+        assertFalse(unchecked.exists())
+        assertFalse(websiteFolder.exists(), "the later vault's purge deletes the data of the earlier one")
+        earlier.close()
+        later.close()
     }
 
     /** What the app does when its process starts. */

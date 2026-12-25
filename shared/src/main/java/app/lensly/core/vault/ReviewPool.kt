@@ -365,12 +365,16 @@ fun shredFile(file: File, overwrite: (File) -> Unit = ::overwriteInPlace): Boole
  * The first failure is rethrown once every element was tried, with the later ones added to it as suppressed.
  * Inline, so [action] may suspend where the caller does. Used by :vault.
  */
-inline fun <T> Iterable<T>.forEachThenRethrow(action: (T) -> Unit) {
+inline fun <T> Iterable<T>.forEachThenRethrow(action: (T) -> Unit) = forEachUnlessEnded({ false }, action)
+
+/** [forEachThenRethrow], but a throw that [ends] is true for ends the batch: it is rethrown at once and no later element is tried. Used by :vault. */
+inline fun <T> Iterable<T>.forEachUnlessEnded(ends: (Throwable) -> Boolean, action: (T) -> Unit) {
     var failure: Throwable? = null
     for (element in this) {
         try {
             action(element)
         } catch (e: Throwable) {
+            if (ends(e)) throw e
             val first = failure
             if (first == null) failure = e else if (e !== first) first.addSuppressed(e)
         }

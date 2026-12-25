@@ -12,11 +12,13 @@ import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -25,9 +27,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The cleanup that follows a promotion overwrites files for a long time. No call on the open session waits for an overwrite, no unlock or
- * password check waits for more than the step under way, and a closed session means that the cleanup has stopped. Each test stops the cleanup inside one overwrite, so no clock decides a result: every wait
- * has the bound [HANG_MINUTES], which only a hang reaches.
+ * The cleanup that follows a promotion overwrites files for a long time. The reads that an app makes as it opens wait for no overwrite, no
+ * unlock or password check waits for more than the step under way, and a closed session means that the cleanup has stopped. A test stops the
+ * cleanup inside one overwrite, so no clock decides a result: every wait has the bound [HANG_MINUTES], which only a hang reaches.
  */
 class VaultCleanupStepsTest {
 
@@ -181,7 +183,7 @@ class VaultCleanupStepsTest {
     }
 
     @Test
-    fun everyPasswordThatOpensTheVaultRunsTheSameHookBeforeAnythingChanges() {
+    fun everyPasswordThatOpensTheVaultRunsTheSameHookBeforeAPromotion() {
         val calls = mutableListOf<ByteArray>()
         val hooked = Vault(layout, keys, clock, KDF, beforeOpen = {
             calls += layout.vaultKey.readBytes()
@@ -199,8 +201,22 @@ class VaultCleanupStepsTest {
         unlock(P2, hooked).close()
 
         assertEquals(2, calls.size)
-        calls.forEach { assertContentEquals(keyFile, it, "the hook runs before the unlock changes a file") }
+        calls.forEach { assertContentEquals(keyFile, it, "the hook runs before a promotion changes the key file") }
         runBlocking { hooked.awaitCleanup() }
+    }
+
+    @Test
+    fun aSessionCarriesWhatTheHookReturnedLastWhenItOpened() {
+        var mark = 0
+        val hooked = Vault(layout, keys, clock, KDF, beforeOpen = { ++mark })
+        val first = unlock(P1, hooked)
+        val second = unlock(P1, hooked)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val checked = (runBlocking { hooked.verify(P1.toCharArray()) } as UnlockResult.Unlocked).session
+        val byKey = assertNotNull(runBlocking { hooked.unlockWithVaultKey(first.copyOfVaultKey(), 0) })
+
+        assertEquals(listOf(1, 2, 2, 2), listOf(first, second, checked, byKey).map { it.openMark })
+        listOf(first, second, checked, byKey).forEach { it.close() }
     }
 
     @Test
@@ -299,6 +315,56 @@ class VaultCleanupStepsTest {
         first.close()
         second.close()
         assertSecondVaultOpens(P1)
+    }
+
+    @Test
+    fun aSessionWhosePromotionAnotherSessionFinishedTakesNoFolderOfASecondVault() {
+        setUpSecondVault()
+        onFolderKeyDelete = ::stopOnce
+        val held = unlock(P2)
+        stopped.get(HANG_MINUTES, TimeUnit.MINUTES)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val unlocking = threads.submit<UnlockResult> { runBlocking { vault.unlock(P2.toCharArray()) } }
+        Thread.sleep(QUEUE_MS)
+        goOn.countDown()
+        val other = (unlocking.get(HANG_MINUTES, TimeUnit.MINUTES) as UnlockResult.Unlocked).session
+        runBlocking { vault.awaitCleanup() }
+        assertFalse(promotionMarkedIn(layout, memory))
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(other, P1.toCharArray()) { it.createWallet() } })
+
+        // More wallets than the store has unused slots, so it grows. An old folder is taken first only while the promotion is pending.
+        repeat(WALLET_SLOT_STEP) { held.createWallet() }
+        held.close()
+        other.close()
+        assertSecondVaultOpens(P1)
+    }
+
+    @Test
+    fun aCleanupThatMayNotGoOnTriesNoFurtherStep() {
+        setUpSecondVault()
+        vault.skipCleanupForTesting = true
+        val session = unlock(P2)
+        val marker = layout.promotionMarker.readBytes()
+
+        /** How many steps a cleanup asks for when [event] comes at the third one, the release of the second folder. */
+        fun stepsWhen(event: () -> Unit): Int {
+            var steps = 0
+            assertFails {
+                runBlocking {
+                    vault.finishPromotion(session) { step ->
+                        if (++steps == 3) event()
+                        session.cleanupStep(step)
+                    }
+                }
+            }
+            return steps
+        }
+
+        assertTrue(stepsWhen { throw IOException("A folder fails.") } > WALLET_SLOT_STEP, "a folder that fails stops no other")
+        assertEquals(3, stepsWhen { throw CancellationException("A later unlock took over.") })
+        assertEquals(3, stepsWhen { layout.promotionMarker.writeBytes(ByteArray(marker.size)) })
+        layout.promotionMarker.writeBytes(marker)
+        assertEquals(3, stepsWhen { session.close() })
     }
 
     @Test
