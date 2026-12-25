@@ -25,10 +25,11 @@ laptop, and the signing keys never enter the repository.
    - `approve_publish` waits for the approval of the `release` environment after the sign job's, and does nothing else: it has
      no permissions and runs no code (#3827).
    - `publish` runs only after `approve_publish`. It is the one job that writes a release. It reads no secret and has no
-     environment, so the keystore secrets never reach it. It verifies the signed APK and creates a GitHub release with the APK,
-     `SHA256SUMS`, a build provenance attestation, the SBOM `<tag>-sbom.json`, and the APK and signing-certificate SHA-256 digests
-     in the notes. `gh release create` makes a draft, attaches every asset to it, then publishes it. The last step,
-     `scripts/ci/check-published-release.sh`, checks the published release (see Release Immutability).
+     environment, so the keystore secrets never reach it. It verifies the signed APK against the app's pinned signing-certificate
+     digest and creates a GitHub release with the APK, `SHA256SUMS`, a build provenance attestation, the SBOM `<tag>-sbom.json`,
+     and the APK and signing-certificate SHA-256 digests in the notes. `gh release create` makes a draft, attaches every asset to
+     it, then publishes it. The last step, `scripts/ci/check-published-release.sh`, checks the published release (see Release
+     Immutability).
 
 The SBOM lists the libraries of the app's `releaseRuntimeClasspath`, as CycloneDX 1.5 JSON, written by
 `scripts/ci/release-sbom.py` from Gradle's dependency report. Its `metadata.properties` records the commit the tag points at under
@@ -131,8 +132,11 @@ The rebuild match protects the APK against one tampered build runner, and nothin
   clone. The nightly check builds both sides in worktrees, so it compares them with each other and cannot see this difference.
 - `aapt2`, `zipalign` and `apksigner` parse that APK. A malicious APK reaches those tools on the runner
   that holds the keys.
-- The `publish` job checks, with the pinned build-tools, that the APK is signed with the v2 and v3 schemes by a single certificate. It does not compare the
-  certificate with an expected fingerprint.
+- The `publish` job checks, with the pinned build-tools, that the APK is signed with the v2 and v3 schemes by a single certificate,
+  and fails unless that certificate's SHA-256 digest equals the expected digest pinned for the tagged app in `release.yml`
+  (`EXPECTED_CERT_SHA256_LENSLY` or `EXPECTED_CERT_SHA256_LUMIO`). A different single certificate fails too, so the release notes
+  name only the expected key's digest. Both pins equal the signing-certificate SHA-256 digest every published release reports. The guard
+  `scripts/ci/check-workflow-guards.sh` pins the same two digests and runs the step against a stub `apksigner`.
 
 What keeps the source and its dependencies honest is review: only commits on master are released, and the refusal step refuses a
 tag whose commit is not.

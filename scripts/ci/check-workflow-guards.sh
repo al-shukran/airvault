@@ -30,7 +30,9 @@
 #
 # release.yml pins one Android build-tools version in its only env key, and publish runs exactly that version (check_build_tools, #3826);
 # build and rebuild install the NDK with scripts/ci/install-ndk.sh before Gradle, and that script's NDK version is the ndkVersion of
-# both apps (check_ndk, #3826). Every release.yml job with a write permission (or the default ones) runs only after approve_publish,
+# both apps (check_ndk, #3826). publish's "Verify the signature and the permissions" step also pins each app's signing-certificate
+# SHA-256 digest and fails when apksigner reports another single certificate or more than one signer; check_cert_pin runs the step
+# against a stub apksigner for each case (GHSA-4f29-vvrj-jc8w). Every release.yml job with a write permission (or the default ones) runs only after approve_publish,
 # the job that waits for the release environment approval and holds nothing, and has no environment itself, so the keystore secrets
 # never reach it; publish ends with scripts/ci/check-published-release.sh, unchanged (check_writers, check_published, #3827). In a
 # workflow with workflow_dispatch every job with contents: write runs for master only (check_writers, #3827). These are checks of the files in the
@@ -237,6 +239,20 @@ CHECK_STEP = {
     "name": "Check the published release",
     "env": {"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "TAG": "${{ github.ref_name }}", "APK": "${{ steps.tag.outputs.apk }}"},
     "run": 'bash scripts/ci/check-published-release.sh "dist/$APK" dist/SHA256SUMS "sbom/$TAG-sbom.json"',
+}
+# The signing-certificate SHA-256 digest of each app's release keystore. Every published release names the same digest per app
+# (Lensly v1.0.0 to v2.0.1 and Lumio v1.0.0 to v2.1.0), and apksigner verify --print-certs reports it on a published APK. publish's
+# "Verify the signature and the permissions" step pins the same two digests and fails on any other single certificate or more than one.
+RELEASE_CERT_SHA256 = {
+    "lensly": "e4ace20c2032943a7eea79e45815e62318b7c7fb425beb3ac2c06bc77fefa8c2",
+    "lumio": "095140f494f79fdb842de6497c0811068fdd70d0076c55934fd341dfe3b0de65",
+}
+VERIFY_STEP = "Verify the signature and the permissions"
+VERIFY_ENV = {
+    "APP": "$" + "{{ steps.tag.outputs.app }}",
+    "APK": "$" + "{{ steps.tag.outputs.apk }}",
+    "EXPECTED_CERT_SHA256_LENSLY": RELEASE_CERT_SHA256["lensly"],
+    "EXPECTED_CERT_SHA256_LUMIO": RELEASE_CERT_SHA256["lumio"],
 }
 JOB_KEYS = {"name", "needs", "if", "runs-on", "timeout-minutes", "environment", "permissions", "outputs", "steps"}
 # A job after approve_publish needs this if: one sign job is always skipped, and without a status function GitHub skips every job
@@ -480,6 +496,97 @@ def check_build_tools(jobs, version):
             errors.append("release.yml publish step %d sets BUILD_TOOLS; only the step %r may (#3826)" % (i, BUILD_TOOLS_STEP))
 
 
+def apksigner_verify(certs, fmt="signer"):
+    # What apksigner verify --verbose --print-certs prints for an APK signed with these certificate SHA-256 digests. "signer" is the
+    # older "Signer #N certificate ..." format; "scheme" is the newer one "V<scheme> Signer: certificate ..." line per scheme.
+    lines = [
+        "Verifies",
+        "Verified using v1 scheme (JAR signing): false",
+        "Verified using v2 scheme (APK Signature Scheme v2): true",
+        "Verified using v3 scheme (APK Signature Scheme v3): true",
+    ]
+    if fmt == "signer":
+        for i, cert in enumerate(certs, 1):
+            lines += ["Signer #%d certificate DN: CN=Release" % i, "Signer #%d certificate SHA-256 digest: %s" % (i, cert)]
+    else:
+        for scheme in ("V2", "V3.0"):
+            for cert in certs:
+                lines.append("%s Signer: certificate SHA-256 digest: %s" % (scheme, cert))
+    return "\n".join(lines) + "\n"
+
+
+def check_cert_pin(jobs):
+    # publish pins each app's signing-certificate SHA-256 digest and fails when apksigner reports another single certificate or more
+    # than one signer. The step is run against a stub apksigner for each case, so removing or weakening the check fails the guard.
+    publish = jobs.get("publish") if isinstance(jobs.get("publish"), dict) else {}
+    found = [s for s in publish.get("steps") or [] if isinstance(s, dict) and s.get("name") == VERIFY_STEP]
+    if len(found) != 1:
+        errors.append("release.yml publish must have exactly one step %r that checks the pinned signing-certificate digest with the signatures and permissions" % VERIFY_STEP)
+        return
+    step = found[0]
+    if set(step) != {"name", "env", "run"} or not isinstance(step.get("run"), str):
+        errors.append("release.yml publish step %r must have only name, env and run (an if, continue-on-error or another key could skip or weaken the pinned-certificate check)" % VERIFY_STEP)
+        return
+    if step.get("env") != VERIFY_ENV:
+        errors.append("release.yml publish step %r env must be exactly APP, APK and the pinned signing-certificate SHA-256 digests of both apps %r (it has %r)" % (VERIFY_STEP, VERIFY_ENV, step.get("env")))
+        return
+    pins = RELEASE_CERT_SHA256
+    wrong = "0" * 64
+    cases = [
+        ("the pinned Lensly digest", "lensly", apksigner_verify([pins["lensly"]]), True),
+        ("the pinned Lumio digest in the newer V<scheme> Signer format", "lumio", apksigner_verify([pins["lumio"]], "scheme"), True),
+        ("the pinned Lumio digest on a Lensly APK", "lensly", apksigner_verify([pins["lumio"]]), False),
+        ("two signers on a Lensly APK", "lensly", apksigner_verify([pins["lensly"], wrong]), False),
+    ]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "dist").mkdir()
+        (root / "scripts" / "ci").mkdir(parents=True)
+        (root / "scripts" / "ci" / "lumio-permissions.txt").write_text(Path("scripts/ci/lumio-permissions.txt").read_text())
+        tools = root / "tools"
+        tools.mkdir()
+        for tool, body in {
+            "zipalign": "#!/bin/sh\nexit 0\n",
+            "apksigner": '#!/bin/sh\ncat "$VERIFY_OUTPUT"\n',
+            "aapt2": '#!/bin/sh\ncat "$PERMISSIONS_OUTPUT"\n',
+        }.items():
+            path = tools / tool
+            path.write_text(body)
+            path.chmod(0o755)
+        verify_out = root / "verify.txt"
+        perms_out = root / "permissions.txt"
+        perms_out.write_text("")
+        for label, app, verify_text, should_pass in cases:
+            apk = app + ".apk"
+            (root / "dist" / apk).write_bytes(b"apk")
+            verify_out.write_text(verify_text)
+            env_file = root / "github_env"
+            env_file.write_text("")
+            env = {
+                "PATH": os.environ.get("PATH", ""),
+                "BUILD_TOOLS": str(tools),
+                "APP": app,
+                "APK": apk,
+                "EXPECTED_CERT_SHA256_LENSLY": pins["lensly"],
+                "EXPECTED_CERT_SHA256_LUMIO": pins["lumio"],
+                "VERIFY_OUTPUT": str(verify_out),
+                "PERMISSIONS_OUTPUT": str(perms_out),
+                "GITHUB_ENV": str(env_file),
+            }
+            try:
+                proc = subprocess.run(["bash", "-e", "-c", step["run"]], env=env, cwd=root, capture_output=True, text=True, timeout=30)
+            except subprocess.TimeoutExpired:
+                errors.append("release.yml publish step %r did not end within 30 s" % VERIFY_STEP)
+                return
+            recorded = env_file.read_text()
+            if should_pass and (proc.returncode != 0 or recorded != "CERT_SHA256=%s\n" % pins[app]):
+                errors.append("release.yml publish step %r failed for %s (exit %d, GITHUB_ENV %r): %s" % (VERIFY_STEP, label, proc.returncode, recorded, (proc.stdout + proc.stderr).strip()[-300:]))
+            elif not should_pass and proc.returncode == 0:
+                errors.append("release.yml publish step %r accepted %s: it must fail when apksigner reports another certificate digest or more than one signer" % (VERIFY_STEP, label))
+            elif not should_pass and "CERT_SHA256=" in recorded:
+                errors.append("release.yml publish step %r wrote CERT_SHA256 for %s" % (VERIFY_STEP, label))
+
+
 def check_ndk(jobs):
     # build and rebuild install the pinned NDK before their first Gradle step (#3826).
     for name in ("build", "rebuild"):
@@ -550,6 +657,7 @@ def check_release(doc):
     else:
         check_build_tools(doc.get("jobs", {}), env[BUILD_TOOLS_ENV])
     check_ndk(doc.get("jobs", {}))
+    check_cert_pin(doc.get("jobs", {}))
     check_writers("release.yml", doc, release=True)
     check_published(doc.get("jobs", {}))
     if doc.get("on") != TRIGGER:
@@ -1035,4 +1143,4 @@ grep -q 'id("org.owasp.dependencycheck")' lumio/build.gradle.kts || fail "lumio/
 if [ "$failed" -ne 0 ]; then
     exit 1
 fi
-echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools and NDK, the release and branch writers, the reproducible native build flags, the OWASP scan of :app and :lumio, the nightly screenshots push, the codeql-kotlin upload, the action families and the commit SHA pins of every workflow action"
+echo "check-workflow-guards: comment-run concurrency gate, release refusal order, signing environment, release-needs-rebuild, the always-run pr-ok hold, the ci.yml push groups, the nightly screenshots needs, the nightly reproducible-build job, the pinned build-tools, NDK and signing-certificate digests, the release and branch writers, the reproducible native build flags, the OWASP scan of :app and :lumio, the nightly screenshots push, the codeql-kotlin upload, the action families and the commit SHA pins of every workflow action"

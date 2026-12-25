@@ -9,7 +9,8 @@ name: release
 #            lumio-v* tag may read the environment's secrets, and each job reads one app's two secrets, never both apps'.
 #   approve_publish  waits for the `release` environment approval and does nothing else: no permissions, no code (#3827).
 #   publish  the one job that writes a release, after approve_publish. It reads no secret and has no environment, so the keystore
-#            secrets of `release` never reach it. It verifies the signed APK, attests its build provenance, creates the GitHub release
+#            secrets of `release` never reach it. It verifies the signed APK against the pinned v2/v3 signature and the pinned
+#            signing-certificate SHA-256 digest of the app, attests its build provenance, creates the GitHub release
 #            with every asset attached before it is published, then checks the published release with
 #            scripts/ci/check-published-release.sh: immutable, with exactly the verified files, or it is deleted again (#3827).
 # No other event runs this workflow, and no release is built or uploaded from a laptop. docs/releasing.md has the steps.
@@ -483,6 +484,12 @@ jobs:
         env:
           APP: ${{ steps.tag.outputs.app }}
           APK: ${{ steps.tag.outputs.apk }}
+          # The signing-certificate SHA-256 digest of each app's release keystore, pinned here. A different single certificate
+          # fails too. Every published release names the same digest per app: Lensly v1.0.0 to v2.0.1 and Lumio v1.0.0 to v2.1.0.
+          # check-workflow-guards.sh pins the same two values and runs this step against a stub apksigner with each of these
+          # digests, another app's digest and two signers, so removing or weakening the check fails the guard.
+          EXPECTED_CERT_SHA256_LENSLY: 'e4ace20c2032943a7eea79e45815e62318b7c7fb425beb3ac2c06bc77fefa8c2'
+          EXPECTED_CERT_SHA256_LUMIO: '095140f494f79fdb842de6497c0811068fdd70d0076c55934fd341dfe3b0de65'
         run: |
           set -euo pipefail
           apk="dist/$APK"
@@ -494,11 +501,24 @@ jobs:
             || { echo "::error::$APK is not signed with the v2 scheme."; exit 1; }
           grep -Eq '^Verified using v3 scheme .*: true$' <<<"$verify" \
             || { echo "::error::$APK is not signed with the v3 scheme."; exit 1; }
-          # Older apksigner prints "Signer #1 certificate ...", newer prints one "V<scheme> Signer: certificate ..." line per scheme.
-          # Every scheme must name the same single certificate.
-          cert=$(sed -n -E 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' <<<"$verify" | sort -u)
+          # Older apksigner prints a "Signer #N certificate ..." line for each signer, newer prints one "V<scheme> Signer: certificate ..."
+          # line per scheme. Every line must name the same single certificate.
+          cert=$(sed -n -E 's/^(Signer #[0-9]+|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' <<<"$verify" | sort -u)
           if [ -z "$cert" ] || [ "$(wc -l <<<"$cert")" -ne 1 ]; then
             echo "::error::apksigner printed no single signing certificate digest for $APK."
+            exit 1
+          fi
+          case "$APP" in
+            lensly) expected_cert=${EXPECTED_CERT_SHA256_LENSLY:-} ;;
+            lumio) expected_cert=${EXPECTED_CERT_SHA256_LUMIO:-} ;;
+            *) echo "::error::No pinned signing certificate is defined for app '$APP'."; exit 1 ;;
+          esac
+          if [ -z "$expected_cert" ]; then
+            echo "::error::EXPECTED_CERT_SHA256_${APP^^} is empty; cannot check the signing certificate of $APK."
+            exit 1
+          fi
+          if [ "$cert" != "$expected_cert" ]; then
+            echo "::error::apksigner reported certificate SHA-256 $cert for $APK, not the pinned $APP signing certificate $expected_cert."
             exit 1
           fi
           echo "CERT_SHA256=$cert" >> "$GITHUB_ENV"

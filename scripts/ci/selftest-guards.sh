@@ -14,7 +14,7 @@
 #   check-fs-claims.sh           an FS document breaks a rule of the claims format, its evidence names, its README row or its issue text's citations (rules 1 to 9, #660)
 #   check-compose-test-rule.sh   a unit test imports the v1 Compose test rule (#4346)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
-#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools and NDK, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools, NDK and signing-certificate digests, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
 #   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
 #   check-published-release.sh   a published release that is not immutable or holds other files is deleted; one it cannot check is kept (#3827)
@@ -1106,6 +1106,25 @@ mutate release.yml "($tools_step | .run) |= sub(\"exit 1\"; \"true\")"
 expect_environment_error "a publish step that goes on without the pinned build-tools" 'it must fail with an error that names'
 mutate release.yml "del($tools_step)"
 expect_environment_error "publish without the build-tools step" 'publish must have one step'
+# A signing-certificate pin the publish job checks (GHSA-4f29-vvrj-jc8w): a changed pin, a missing pin, a removed mismatch check and
+# an added key that could skip the step all fail the guard.
+cert_step='(.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions"))'
+mutate release.yml "($cert_step | .env.EXPECTED_CERT_SHA256_LENSLY) = \"$(printf '%064d' 0)\""
+expect_environment_error "a changed Lensly signing-certificate pin" 'pinned signing-certificate SHA-256 digests of both apps'
+mutate release.yml "($cert_step | .env.EXPECTED_CERT_SHA256_LUMIO) = \"$(printf '%064d' 0)\""
+expect_environment_error "a changed Lumio signing-certificate pin" 'pinned signing-certificate SHA-256 digests of both apps'
+mutate release.yml "del($cert_step.env.EXPECTED_CERT_SHA256_LENSLY)"
+expect_environment_error "a missing Lensly signing-certificate pin" 'pinned signing-certificate SHA-256 digests of both apps'
+mutate release.yml 'sed:s/if \[ "\$cert" != "\$expected_cert" \]; then/if false; then/'
+expect_environment_error "a publish step that no longer compares the certificate with the pin" 'accepted the pinned Lumio digest on a Lensly APK'
+mutate release.yml 'sed:s/Signer #\[0-9\]+/Signer #1/'
+expect_environment_error "a publish step that reads only Signer #1 and misses a second signer" 'accepted two signers on a Lensly APK'
+mutate release.yml "del($cert_step)"
+expect_environment_error "publish without the signing-certificate verification step" 'must have exactly one step'
+mutate release.yml "($cert_step | .\"continue-on-error\") = true"
+expect_environment_error "a signing-certificate verification step with continue-on-error" 'must have only name, env and run'
+mutate release.yml "($cert_step | .if) = false"
+expect_environment_error "a signing-certificate verification step with an if" 'must have only name, env and run'
 ndk_step='(.jobs.build.steps, .jobs.rebuild.steps) |= map(select(.run != "bash scripts/ci/install-ndk.sh"))'
 mutate release.yml "$ndk_step"
 expect_environment_error "build and rebuild without the NDK install" 'release.yml build must run `bash scripts/ci/install-ndk.sh`'
@@ -2691,10 +2710,14 @@ expect_pass "the v1 rule in an instrumented test" bash "$compose_guard"
 compose_tree design/approved/p/tools/src/test/ProbeTest.kt "$junit4.createComposeRule"
 expect_pass "the v1 rule under design/" bash "$compose_guard"
 
-# --- release.yml "Verify the signature and the permissions" (#4176, #4244): the step's run text runs unchanged, with stub build tools,
-# in a tree that holds the real Lumio allow-list. A Lumio APK may request only the allow-listed permissions; a Lensly APK may not request INTERNET.
+# --- release.yml "Verify the signature and the permissions" (#4176, #4244, GHSA-4f29-vvrj-jc8w): the step's run text runs unchanged,
+# with stub build tools, in a tree that holds the real Lumio allow-list. A Lumio APK may request only the allow-listed permissions; a
+# Lensly APK may not request INTERNET. The APK's single signing-certificate digest must equal the app's pinned digest.
 verify_step=$work/verify-step.sh
-yq -r '.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions") | .run' "$root/.github/workflows/release.yml" >"$verify_step"
+cert_step='.jobs.publish.steps[] | select(.name == "Verify the signature and the permissions")'
+yq -r "$cert_step | .run" "$root/.github/workflows/release.yml" >"$verify_step"
+cert_lensly=$(yq -r "$cert_step | .env.EXPECTED_CERT_SHA256_LENSLY" "$root/.github/workflows/release.yml")
+cert_lumio=$(yq -r "$cert_step | .env.EXPECTED_CERT_SHA256_LUMIO" "$root/.github/workflows/release.yml")
 tools=$work/build-tools
 mkdir -p "$tools"
 cat >"$tools/zipalign" <<'STUB'
@@ -2705,23 +2728,32 @@ cat >"$tools/apksigner" <<'STUB'
 #!/usr/bin/env bash
 echo "Verified using v2 scheme (APK Signature Scheme v2): true"
 echo "Verified using v3 scheme (APK Signature Scheme v3): true"
-echo "Signer #1 certificate SHA-256 digest: 00"
+cat "$CERT_LINES"
 STUB
 cat >"$tools/aapt2" <<'STUB'
 #!/usr/bin/env bash
 cat "$PERMISSIONS_DUMP"
 STUB
 chmod +x "$tools/zipalign" "$tools/apksigner" "$tools/aapt2"
-# verify_apk <app> <aapt2 permissions dump>: runs the step on one APK. Prints its output; its status is the step's.
+# verify_apk <app> <aapt2 permissions dump> [<apksigner certificate lines, default the pinned digest for the app>]: runs the step on
+# one APK. Prints its output; its status is the step's.
 verify_apk() {
-    local app=$1 tree=$work/verify
+    local app=$1 tree=$work/verify certs=${3:-} expected
+    case "$app" in
+        lensly) expected=$cert_lensly ;;
+        lumio) expected=$cert_lumio ;;
+        *) fail "verify_apk has no pinned digest for app $app"; return 1 ;;
+    esac
+    [ -n "$certs" ] || certs="Signer #1 certificate SHA-256 digest: $expected"
     rm -rf "$tree"
     mkdir -p "$tree/dist" "$tree/scripts/ci"
     cp "$root/scripts/ci/lumio-permissions.txt" "$tree/scripts/ci/"
     : >"$tree/dist/$app.apk"
     printf '%s\n' "$2" >"$work/permissions-dump.txt"
+    printf '%s\n' "$certs" >"$work/cert-lines.txt"
     : >"$work/github-env"
-    (cd "$tree" && APP=$app APK=$app.apk BUILD_TOOLS=$tools PERMISSIONS_DUMP=$work/permissions-dump.txt GITHUB_ENV=$work/github-env bash "$verify_step" 2>&1)
+    (cd "$tree" && APP=$app APK=$app.apk BUILD_TOOLS=$tools PERMISSIONS_DUMP=$work/permissions-dump.txt CERT_LINES=$work/cert-lines.txt \
+        EXPECTED_CERT_SHA256_LENSLY=$cert_lensly EXPECTED_CERT_SHA256_LUMIO=$cert_lumio GITHUB_ENV=$work/github-env bash "$verify_step" 2>&1)
 }
 # permission_dump <permission...>: the lines that aapt2 dump permissions prints for these uses-permission entries.
 permission_dump() {
@@ -2739,6 +2771,26 @@ grep -q 'android.permission.READ_CONTACTS' <<<"$output" || fail "the Lumio rejec
 output=$(verify_apk lensly "$(permission_dump android.permission.INTERNET)") \
     && fail "a Lensly APK that requests android.permission.INTERNET was accepted"
 grep -q 'must not request android.permission.INTERNET' <<<"$output" || fail "the Lensly rejection does not name android.permission.INTERNET: $output"
+# The pinned signing-certificate digest (GHSA-4f29-vvrj-jc8w): the other app's certificate, another single certificate and two
+# signers fail; the pinned digest in the older and newer apksigner formats passes and records CERT_SHA256, and an empty pin fails.
+output=$(verify_apk lensly "" "Signer #1 certificate SHA-256 digest: $cert_lumio") \
+    && fail "a Lensly APK signed with the Lumio certificate digest was accepted"
+grep -q 'not the pinned lensly signing certificate' <<<"$output" || fail "the Lensly certificate mismatch does not name the pinned certificate: $output"
+verify_apk lumio "" "Signer #1 certificate SHA-256 digest: $(printf '%064d' 0)" >/dev/null \
+    && fail "a Lumio APK signed with another certificate digest was accepted"
+output=$(verify_apk lensly "" "$(printf 'Signer #1 certificate SHA-256 digest: %s\nSigner #2 certificate SHA-256 digest: %s' "$cert_lensly" "$(printf '%064d' 0)")") \
+    && fail "a Lensly APK with two signers was accepted"
+grep -q 'no single signing certificate digest' <<<"$output" || fail "the two-signer rejection does not name the single-certificate check: $output"
+verify_apk lensly "" >/dev/null || fail "a Lensly APK with the pinned digest was rejected"
+grep -qx "CERT_SHA256=$cert_lensly" "$work/github-env" || fail "the verify step did not record CERT_SHA256 in GITHUB_ENV"
+output=$(verify_apk lensly "" "$(printf 'V2 Signer: certificate SHA-256 digest: %s\nV3.0 Signer: certificate SHA-256 digest: %s' "$cert_lensly" "$cert_lensly")") \
+    || fail "the pinned digest in the newer apksigner format was rejected: $output"
+grep -qx "CERT_SHA256=$cert_lensly" "$work/github-env" || fail "the newer-format verify step did not record CERT_SHA256 in GITHUB_ENV"
+: >"$work/github-env"
+output=$(cd "$work/verify" && APP=lensly APK=lensly.apk BUILD_TOOLS=$tools PERMISSIONS_DUMP=$work/permissions-dump.txt CERT_LINES=$work/cert-lines.txt \
+    EXPECTED_CERT_SHA256_LENSLY= EXPECTED_CERT_SHA256_LUMIO=$cert_lumio GITHUB_ENV=$work/github-env bash "$verify_step" 2>&1) \
+    && fail "an empty Lensly certificate pin was accepted"
+grep -q 'EXPECTED_CERT_SHA256_LENSLY is empty' <<<"$output" || fail "an empty certificate pin is not named: $output"
 
 # --- check-owasp-suppressions.sh: each packageUrl pin of app/owasp-suppressions.xml matches a resolved dependency (#4279, #4278).
 owasp=$root/scripts/ci/check-owasp-suppressions.sh
