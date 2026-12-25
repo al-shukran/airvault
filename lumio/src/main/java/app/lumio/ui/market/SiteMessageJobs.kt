@@ -45,14 +45,14 @@ internal class MessageSignJobs(
     }
 
     private fun personal(request: SiteRequest.PersonalSign, signer: SiteSigner): SiteSignJob? {
-        val reading = readPersonalSign(request, signer.accountIndex, signer.fingerprint)
+        val reading = readPersonalSign(request, signer.accountIndex, signer.fingerprint, signer.mayAddSignatureKeys)
         return tradingKey(request.origin, signer, request.account, reading, SignPayload::Message)
             ?: jobOf(request.origin, signer, request.account, MarketChainFamily.ETHEREUM, reading) { signature, bytesOf -> (bytesOf as EvmSignBytes).result(signature) }
     }
 
     private suspend fun typed(request: SiteRequest.TypedData, signer: SiteSigner): SiteSignJob? {
         val network = networkName(request.chainId) ?: "chain ${request.chainId}"
-        val reading = readTypedData(request, network, signer.accountIndex, signer.fingerprint)
+        val reading = readTypedData(request, network, signer.accountIndex, signer.fingerprint, signer.mayAddSignatureKeys)
         tradingKey(request.origin, signer, request.account, reading, SignPayload::Typed)?.let { return it }
         val document = ((reading as? SignReading.Ready)?.request as? EvmSignBytes)?.signData
         val permit = document?.let { Permit.read(it, request.account, request.chainId) as? Permit.Read.Known }?.permit
@@ -62,7 +62,7 @@ internal class MessageSignJobs(
     }
 
     private fun solana(request: SiteRequest.SolanaMessage, signer: SiteSigner): SiteSignJob {
-        val reading = readSolanaMessage(request.origin.shown, request.message, signer.solanaKeys, signer.accountIndex, signer.fingerprint)
+        val reading = readSolanaMessage(request.origin.shown, request.message, signer.solanaKeys, signer.accountIndex, signer.fingerprint, signer.mayAddSignatureKeys)
         return jobOf(request.origin, signer, request.account, MarketChainFamily.SOLANA, reading) { signature, bytesOf -> (bytesOf as SolanaSignBytes).result(signature) }
     }
 

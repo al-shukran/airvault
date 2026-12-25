@@ -94,6 +94,8 @@ private sealed interface AlgorandCancelLoad {
         val stored: AlgorandSignedCancel?,
         val storedCopy: AlgorandCancelCopy?,
         val refused: List<ByteArray>,
+        /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+        val mayAddSignatureKeys: Boolean,
     ) : AlgorandCancelLoad
 
     class Failed(val notice: String) : AlgorandCancelLoad
@@ -163,6 +165,7 @@ internal fun AlgorandCancelRoute(
                     stored = stored.takeIf { storedCopy != null },
                     storedCopy = storedCopy,
                     refused = refusedCancelsOf(attempts),
+                    mayAddSignatureKeys = wallet.mayAddSignatureKeys,
                 )
             }.getOrElse { error -> AlgorandCancelLoad.Failed(AlgorandCancel.notice(error, PREPARE_FAILED)) }
         }
@@ -202,6 +205,7 @@ internal fun AlgorandCancelRoute(
             offline = offline,
             onLock = onLock,
             newRequestId = newRequestId,
+            mayAddSignatureKeys = now.mayAddSignatureKeys,
             onPendingSend = {
                 // Pending Send in place of the cancel (#2764 T6): the one under it, when the cancel was opened from there, takes the new attempt on its next read.
                 navController.navigate(LumioRoute.algorandPendingSend(walletId, account, sendId)) {
@@ -275,6 +279,8 @@ internal fun AlgorandCancelFlow(
     broadcastStored: suspend (AlgorandSignedCancel) -> String = { error("No cancel was stored with this send.") },
     refused: List<ByteArray> = emptyList(),
     onPendingSend: (() -> Unit)? = null,
+    /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+    mayAddSignatureKeys: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     val opening = remember { runCatching { AlgorandCancel.unlike(start, refused, planAbove) } }
@@ -311,7 +317,9 @@ internal fun AlgorandCancelFlow(
         scanBusy = true
         val owner = scan
         scope.launch {
-            val checked = withContext(Dispatchers.Default) { runCatching { AlgorandSend.signed(scanning.cancel, scanning.requestId, ur) } }
+            val checked = withContext(Dispatchers.Default) {
+                runCatching { AlgorandSend.signed(scanning.cancel, scanning.requestId, ur, allowUnknownKeys = mayAddSignatureKeys) }
+            }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
             if (scan !== owner || step !== scanning) return@launch

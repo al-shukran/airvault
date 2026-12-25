@@ -690,8 +690,8 @@ internal fun AlgorandSendRoute(
         scope.launch {
             val signed = withContext(Dispatchers.Default) {
                 runCatching {
-                    AlgorandSend.signed(current.plan, current.requestId, ur) to
-                        AlgorandCancel.signedCancel(current.cancel, current.requestId, ur, System.currentTimeMillis())
+                    AlgorandSend.signed(current.plan, current.requestId, ur, wallet.mayAddSignatureKeys) to
+                        AlgorandCancel.signedCancel(current.cancel, current.requestId, ur, System.currentTimeMillis(), wallet.mayAddSignatureKeys)
                 }
             }
             scanBusy = false

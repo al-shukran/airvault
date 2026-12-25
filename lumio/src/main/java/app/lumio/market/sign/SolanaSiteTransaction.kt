@@ -61,10 +61,11 @@ fun readSolanaTransaction(
     accountIndex: Int,
     fingerprint: Long,
     tokens: SolanaTokenList = SolanaTokenList.EMPTY,
+    mayAddSignatureKeys: Boolean = false,
 ): SolanaReading {
     val message = solanaMessageOf(transaction) ?: return SolanaReading.Refused(SignRefusal.unreadable(host))
     val key = accountKeys[accountIndex]
-    val request = LenslyRequest.Solana(accountIndex, key, fingerprint, message, host)
+    val request = LenslyRequest.Solana(accountIndex, key, fingerprint, message, host, mayAddSignatureKeys)
     val review = when (val checked = SolanaRequestCheck.check(request.request(ByteArray(16)), accountKeys, tokens)) {
         is SolanaRequestCheck.Result.Ok -> checked.review
         is SolanaRequestCheck.Result.Refused -> return SolanaReading.Refused(refusalOf(checked.reason))

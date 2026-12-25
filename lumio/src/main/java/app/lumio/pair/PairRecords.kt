@@ -34,9 +34,18 @@ internal object PairRecords {
     /**
      * The layout of [META_VERSION] for a wallet whose accounts carry no names: a wallet that Lumio 1.1.0 paired, which its first read rewrites
      * (#3188). Each name list holds one null name per account, so the record still counts the accounts of each chain, and its accounts show no
-     * name beyond their Auto-Name, as before. It has the size of version 6 and never carries the cancel flag.
+     * name beyond their Auto-Name, as before. It has the size of version 6 and never carries a feature flag.
      */
     private const val META_VERSION_NO_NAMES: Byte = 8
+
+    /**
+     * The layout of [META_VERSION] for a wallet whose Lensly announced in its pairing that its signature responses may carry map keys beyond the
+     * ones Lumio knows ([Meta.mayAddSignatureKeys]). Like the cancel flag, the version byte carries it and the record keeps its size (FS-661 P1.2).
+     */
+    private const val META_VERSION_MAY_ADD_SIGNATURE_KEYS: Byte = 9
+
+    /** The layout of [META_VERSION] for a wallet whose Lensly announced both features ([Meta.signsCancel] and [Meta.mayAddSignatureKeys]). */
+    private const val META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS: Byte = 10
 
     /** The META layout of Lumio 1.1.0, which holds the address of each Ethereum account and no account names and no base. It is read, never written. */
     private const val META_VERSION_1_1: Byte = 4
@@ -99,9 +108,10 @@ internal object PairRecords {
      * account order: null for an account that shows its Auto-Name, empty for one whose name is its Auto-Name cut as the pairing cuts it ([cutAutoName]),
      * which the reader builds from the account's index and is not stored, and otherwise the name as Lensly sent it. A record that Lumio 1.1.0 wrote holds
      * the Ethereum addresses in [addresses1_1] instead, and no names. [signsCancel] is true when the wallet's pairing announced that its Lensly signs a
-     * cancel with every send; a record of version 6 or 4 reads as false. [noNames] is true for a wallet whose accounts carry no names: a record
-     * that Lumio 1.1.0 wrote, whose name lists are empty, and its rewrite, whose name lists hold one null per account. [written1_1] is true for a
-     * record that Lumio 1.1.0 wrote, which is read, never written.
+     * cancel with every send; a record of version 6 or 4 reads as false. [mayAddSignatureKeys] is true when the wallet's pairing announced that its
+     * Lensly may add keys to its signature responses; a record of version 6, 7 or 8 reads as false. [noNames] is true for a wallet whose accounts
+     * carry no names: a record that Lumio 1.1.0 wrote, whose name lists are empty, and its rewrite, whose name lists hold one null per account.
+     * [written1_1] is true for a record that Lumio 1.1.0 wrote, which is read, never written.
      */
     class Meta(
         val fingerprint: Long,
@@ -114,6 +124,7 @@ internal object PairRecords {
         val algorandNames: List<String?>,
         val addresses1_1: List<String> = emptyList(),
         val signsCancel: Boolean = false,
+        val mayAddSignatureKeys: Boolean = false,
         val noNames: Boolean = false,
         val written1_1: Boolean = false,
     ) {
@@ -129,8 +140,8 @@ internal object PairRecords {
             "A wallet holds 0 to ${PairingCodec.MAX_ETHEREUM_ACCOUNTS} accounts."
         }
         require(meta.addresses1_1.isEmpty() && !meta.written1_1) { "Only Lumio 1.1.0 kept the addresses in the wallet record." }
-        require(!meta.noNames || (!meta.signsCancel && meta.otherNames.all { list -> list.all { it == null } })) {
-            "A wallet without names holds no name and no cancel flag."
+        require(!meta.noNames || (!meta.signsCancel && !meta.mayAddSignatureKeys && meta.otherNames.all { list -> list.all { it == null } })) {
+            "A wallet without names holds no name and no feature flag."
         }
         val names = meta.otherNames.map { list -> list.map { it.orEmpty().toByteArray(Charsets.UTF_8) } }
         require(names.all { list -> list.all { it.size <= PairingCodec.MAX_NAME_BYTES } }) {
@@ -147,7 +158,9 @@ internal object PairRecords {
             .put(
                 when {
                     meta.noNames -> META_VERSION_NO_NAMES
+                    meta.signsCancel && meta.mayAddSignatureKeys -> META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS
                     meta.signsCancel -> META_VERSION_SIGNS_CANCEL
+                    meta.mayAddSignatureKeys -> META_VERSION_MAY_ADD_SIGNATURE_KEYS
                     else -> META_VERSION
                 },
             )
@@ -168,11 +181,19 @@ internal object PairRecords {
     }
 
     fun decodeMeta(bytes: ByteArray): Meta {
-        require(bytes.size > META_HEADER_BYTES && bytes[0] in listOf(META_VERSION, META_VERSION_SIGNS_CANCEL, META_VERSION_NO_NAMES, META_VERSION_1_1)) {
-            "Not a pairing record."
-        }
-        val released = bytes[0] == META_VERSION_1_1
-        val noNames = released || bytes[0] == META_VERSION_NO_NAMES
+        require(
+            bytes.size > META_HEADER_BYTES && bytes[0] in listOf(
+                META_VERSION,
+                META_VERSION_SIGNS_CANCEL,
+                META_VERSION_NO_NAMES,
+                META_VERSION_MAY_ADD_SIGNATURE_KEYS,
+                META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
+                META_VERSION_1_1,
+            ),
+        ) { "Not a pairing record." }
+        val version = bytes[0]
+        val released = version == META_VERSION_1_1
+        val noNames = released || version == META_VERSION_NO_NAMES
         val buffer = ByteBuffer.wrap(bytes)
         buffer.get()
         val fingerprint = buffer.int.toLong() and UINT32_MASK
@@ -202,7 +223,10 @@ internal object PairRecords {
         require(!noNames || listOf(bitcoin, solana, algorand).all { list -> list.all { it == null } }) { "Not a pairing record." }
         return Meta(
             fingerprint, createdAtMs, name, autoNameBase, accountCount, bitcoin, solana, algorand, addresses,
-            signsCancel = bytes[0] == META_VERSION_SIGNS_CANCEL, noNames = noNames, written1_1 = released,
+            signsCancel = version == META_VERSION_SIGNS_CANCEL || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
+            mayAddSignatureKeys = version == META_VERSION_MAY_ADD_SIGNATURE_KEYS || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
+            noNames = noNames,
+            written1_1 = released,
         )
     }
 
