@@ -334,13 +334,33 @@ class SiteMessageSheetsTest {
         )
     }
 
+    private fun keyJobs() = MessageSignJobs(
+        signer = { _, _ -> SiteSigner("Demo 0", 0, 0x01020304L, emptyList()) },
+        networkName = { "Arbitrum" },
+        apps = MarketApps.ALL.map { it.copy(tradingKeyAllowed = true) },
+    )
+
+    @Test
+    fun theKeySheetOfAMessageShowsTheWarningOfTheMessage() {
+        val message = "Register Lighter Account\n\npubkey: 0x${"ab".repeat(40)}\nnonce: 0x${"0".repeat(16)}\naccount index: 0x${"0".repeat(16)}\n" +
+            "api key index: 0x${"0".repeat(16)}\nOnly sign this message for a trusted client!"
+        val origin = assertNotNull(SiteOrigin.of("https://app.lighter.xyz"))
+        val params = JsonArray(listOf(JsonPrimitive(Numeric.toHexString(message.toByteArray())), JsonPrimitive(address)))
+        val job = assertNotNull(runBlocking { keyJobs().job(SiteRequest.PersonalSign(origin, 1L, address, params)) })
+
+        compose.setContent {
+            CompositionLocalProvider(LocalReducedMotion provides true) {
+                ClearAirTheme { assertNotNull(job.sheet).invoke({}, {}) }
+            }
+        }
+
+        assertEquals(true, shows("Allow Trading Without Lensly?"))
+        assertEquals(true, shows("A signature proves you hold this account, and a site can use it to act for you. Sign only a message from a site you trust."))
+    }
+
     @Test
     fun aListedSiteThatMayHaveAKeyGetsTheWarningAheadOfLensly() {
-        val jobs = MessageSignJobs(
-            signer = { _, _ -> SiteSigner("Demo 0", 0, 0x01020304L, emptyList()) },
-            networkName = { "Arbitrum" },
-            apps = MarketApps.ALL.map { it.copy(tradingKeyAllowed = true) },
-        )
+        val jobs = keyJobs()
         val origin = assertNotNull(SiteOrigin.of("https://app.hyperliquid.xyz"))
         val agent = "0x5FbDB2315678afecb367f032d93F642f64180aa3"
         val document = """{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},""" +
@@ -372,6 +392,8 @@ class SiteMessageSheetsTest {
             "Account Address",
             "Lumio has not checked what else this key can do.",
             "Check the key address on Lensly before you sign.",
+            // The warning of the typed data itself.
+            GENERIC_WARNING,
         )) {
             assertEquals(true, shows(text), text)
         }

@@ -68,7 +68,8 @@ internal class MessageSignJobs(
 
     /** The job of [reading] when the bytes it would hand to Lensly are a recorded trading-key request, and null otherwise. */
     private fun tradingKey(origin: SiteOrigin, signer: SiteSigner, address: String, reading: SignReading, payloadOf: (ByteArray) -> SignPayload): SiteSignJob? {
-        val request = (reading as? SignReading.Ready)?.request as? EvmSignBytes ?: return null
+        val ready = reading as? SignReading.Ready ?: return null
+        val request = ready.request as? EvmSignBytes ?: return null
         return when (val decision = TradingKeyCheck.decide(origin, signer.name, payloadOf(request.signData), apps)) {
             TradingKeyDecision.NotTradingKey -> null
             TradingKeyDecision.Unreadable -> refusedJob(origin) { back -> RefusedSheet(origin.shown, SignRefusal.unreadable(origin.shown), back) }
@@ -76,7 +77,7 @@ internal class MessageSignJobs(
             is TradingKeyDecision.Warn -> {
                 val mark = markOf(origin.shown)
                 SiteSignJob(origin, LenslyRequest.Read(request), answer = { SiteAnswer.Signed(request.result(it)) }) { show, refuse ->
-                    TradingKeySheet(decision.sheet, address, onShow = show, onRefuse = refuse, mark = mark)
+                    TradingKeySheet(decision.sheet, address, onShow = show, onRefuse = refuse, mark = mark, more = ready.sheet.warnings)
                 }
             }
         }

@@ -93,8 +93,8 @@ fun SiteSignSheet(sheet: SignSheet, account: String, accountAddress: String, onS
 
 /**
  * "Allow Trading Without Lensly?": the warning ahead of a request that lets a key trade, on a listed site that may have one. Closing the sheet
- * refuses. [mark] is the listed app's logo. A transaction gives [more], its own warnings, shown after the trading-key warning, and [rows], what its
- * bytes give, shown after the key.
+ * refuses. [mark] is the listed app's logo. [more] holds the request's own review warnings, shown after the trading-key warning. A transaction
+ * can also give [rows], what its bytes give, shown after the key.
  */
 @Composable
 fun TradingKeySheet(
