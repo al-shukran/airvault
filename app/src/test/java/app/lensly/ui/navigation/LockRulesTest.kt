@@ -51,6 +51,15 @@ class LockRulesTest {
         assertFalse(LockRules.lockOnStop(lumioSwitch, causedByOwnLaunch = true))
     }
 
+    /** Exactly the stops that would lock, were they not the app's own, ask for the App Password again. */
+    @Test
+    fun aStopThatAnOwnLaunchCauses_asksForTheAppPasswordWhereAStopLocks() {
+        for (policy in listOf(LockPolicy.LENSLY, lumio, lumioSwitch)) {
+            assertEquals(LockRules.lockOnStop(policy, causedByOwnLaunch = false), LockRules.confirmAfterStop(policy, causedByOwnLaunch = true))
+            assertFalse(LockRules.confirmAfterStop(policy, causedByOwnLaunch = false))
+        }
+    }
+
     @Test
     fun theIdleCountdownRunsTheTimeoutFromTheEntry() {
         assertEquals(30 * minute, LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 0, launchReturnedAt = 0, now = 0))

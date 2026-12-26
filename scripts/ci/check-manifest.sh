@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Guard the merged manifests (docs/testing/guideline.md 1.8): debug for :app and :lumio, and release for :lumio (#3889). The release merge of
-# :app is read by the manifest step of run-step.sh.
+# Guard the merged manifests (docs/testing/guideline.md 1.8): debug and release for :app and :lumio.
 # Libraries add permissions during the merge, so the checks run on the merged output.
 #   :app (Lensly) is offline: no android.permission.INTERNET and no android.permission.ACCESS_NETWORK_STATE.
 #   :lumio (the companion) is the one app that uses the network. It may request only the permissions on the allow-list below.
+#   The release manifests of :app and :lumio export only the components on the allow-list in exported-components.txt (#4326).
 #   Every merged manifest set android:allowBackup to exactly "false".
 #   Cleartext HTTP is allowed only in a src/debug/ source set of any module. check-cleartext-sources.sh reads the sources, so no release build is needed.
 set -euo pipefail
@@ -17,6 +17,48 @@ cd "$ROOT"
 # Lumio's window hide other apps' overlay windows (#3653); it grants no access to data or the network. app.lumio.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION
 # is AndroidX's own-package permission for unexported receivers; no other app can hold it.
 LUMIO_ALLOWED_PERMISSIONS="$(grep -v '^#' "$ROOT/scripts/ci/lumio-permissions.txt" | tr '\n' ' ')"
+
+# The components that the release manifests of :app and :lumio may export, listed in exported-components.txt (#4326). An exported
+# component that a release manifest names and the list does not fails the check.
+EXPORTED_COMPONENTS_LIST="$ROOT/scripts/ci/exported-components.txt"
+
+# Prints every "<module> <component>" line of the exported components allow-list. Fails, naming each bad line, when the list is
+# missing or has a line that is not "<module> <component> # <reason>" for module app or lumio.
+allowed_exported_components() {
+    if [ ! -f "$EXPORTED_COMPONENTS_LIST" ]; then
+        echo "check-manifest: error: the exported components allow-list $EXPORTED_COMPONENTS_LIST is missing" >&2
+        return 1
+    fi
+    awk '
+        /^[ \t]*#/ || /^[ \t]*$/ { next }
+        {
+            line = $0
+            hash = index(line, "#")
+            spec = hash ? substr(line, 1, hash - 1) : line
+            reason = hash ? substr(line, hash + 1) : ""
+            gsub(/^[ \t]+|[ \t]+$/, "", spec)
+            gsub(/^[ \t]+|[ \t]+$/, "", reason)
+            n = split(spec, parts, /[ \t]+/)
+            if (n != 2) {
+                print "check-manifest: error: " FILENAME ":" NR ": expected \"<module> <component> # <reason>\"" > "/dev/stderr"
+                bad = 1
+                next
+            }
+            if (reason == "") {
+                print "check-manifest: error: " FILENAME ":" NR ": the entry for " parts[1] " " parts[2] " has no reason after \"#\"" > "/dev/stderr"
+                bad = 1
+                next
+            }
+            if (parts[1] != "app" && parts[1] != "lumio") {
+                print "check-manifest: error: " FILENAME ":" NR ": " parts[1] " is not app or lumio, the modules with a release manifest" > "/dev/stderr"
+                bad = 1
+                next
+            }
+            print parts[1] " " parts[2]
+        }
+        END { exit bad }
+    ' "$EXPORTED_COMPONENTS_LIST"
+}
 
 # Prints the merged manifest of one module and variant (debug or release), or nothing. AGP has moved this intermediate before, so a search is the fallback.
 merged_manifest() {
@@ -89,6 +131,18 @@ check_debug_exports() {
     return "$status"
 }
 
+# check_release_exports <release merged> <allowed module-component pairs> <module>: every component the release manifest exports is on the
+# allow-list for the module. Prints each failure naming the component; returns 1 on any failure.
+check_release_exports() {
+    local release="$1" allowed="$2" module="$3" component status=0
+    for component in $(exported_components "$release"); do
+        grep -qxF "$module $component" <<<"$allowed" && continue
+        echo "check-manifest: error: $component is exported in the release manifest of :$module but is not on the exported components allow-list ($EXPORTED_COMPONENTS_LIST)" >&2
+        status=1
+    done
+    return "$status"
+}
+
 # android:allowBackup must be exactly "false". $1 is the merged manifest and $2 its module, for the message.
 check_allow_backup() {
     if grep -q 'android:allowBackup="false"' "$1"; then
@@ -129,6 +183,10 @@ if [ -z "$APP_RELEASE_MERGED" ] || [ ! -f "$APP_RELEASE_MERGED" ]; then
     exit 1
 fi
 
+if ! ALLOWED_EXPORTED="$(allowed_exported_components)"; then
+    exit 1
+fi
+
 status=0
 
 echo "check-manifest: checking $MERGED"
@@ -139,6 +197,7 @@ for permission in android.permission.INTERNET android.permission.ACCESS_NETWORK_
     fi
 done
 check_allow_backup "$MERGED" ":app" || status=1
+check_release_exports "$APP_RELEASE_MERGED" "$ALLOWED_EXPORTED" app || status=1
 
 for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
     echo "check-manifest: checking $lumio_manifest"
@@ -153,9 +212,11 @@ for lumio_manifest in "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED"; do
     done
     check_allow_backup "$lumio_manifest" ":lumio ($lumio_manifest)" || status=1
 done
+check_release_exports "$LUMIO_RELEASE_MERGED" "$ALLOWED_EXPORTED" lumio || status=1
 
 # A debug build exports no component that the release build does not export (#4175). The exceptions are the debug entries named here,
-# each of which must also be guarded by android.permission.DUMP (the shell holds it; other apps do not).
+# each of which must also be guarded by android.permission.DUMP. The shell holds it and an ordinary app does not. A platform-signed app can
+# hold it on an emulator (#1986), so app.lumio.DebugDemoActivity also asks for a ticket that only the shell can write.
 check_debug_exports "$LUMIO_MERGED" "$LUMIO_RELEASE_MERGED" "app.lumio.DebugEntry app.lumio.DebugDemoActivity" ":lumio" || status=1
 check_debug_exports "$MERGED" "$APP_RELEASE_MERGED" "app.lensly.DebugEntry app.lensly.ui.gate.GatePreviewActivity app.lensly.ui.wallet.WalletPreviewActivity" ":app" || status=1
 
@@ -167,4 +228,4 @@ if [ "$status" -ne 0 ]; then
     exit 1
 fi
 
-echo "check-manifest: ok (:app has no network permissions; :lumio requests only allow-listed permissions in debug and release; allowBackup=false in all three; cleartext only in src/debug/)"
+echo "check-manifest: ok (:app has no network permissions; :lumio requests only allow-listed permissions in debug and release; allowBackup=false in all three; release exports only allow-listed components; cleartext only in src/debug/)"

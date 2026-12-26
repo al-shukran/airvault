@@ -17,13 +17,17 @@ class LumioGate(
     purge: (suspend (VaultSession) -> Unit)? = null,
     attach: (VaultSession) -> SessionAttachment? = { null },
 ) {
-    /** Lumio's gate around its vault, which [onErased] follows after the vault erased itself. [purge] is the gate's, see [VaultGate]. */
+    /**
+     * Lumio's gate around its vault, which [onErased] follows after the vault erased itself. [beforeOpen] is the vault's: it runs in every
+     * unlock by password before the vault opens. [purge] is the gate's, see [VaultGate].
+     */
     constructor(
         context: Context,
         onErased: () -> Unit,
+        beforeOpen: () -> Int = { 0 },
         purge: (suspend (VaultSession) -> Unit)? = null,
         attach: (VaultSession) -> SessionAttachment? = { null },
-    ) : this(Vault(context, onErased = onErased, readsLumio110 = true), purge = purge, attach = attach)
+    ) : this(Vault(context, onErased = onErased, readsLumio110 = true, beforeOpen = beforeOpen), purge = purge, attach = attach)
 
     /** The gate that every call but [reset] goes through. */
     val gate: VaultGate = VaultGate(vault, purge = purge, attach = attach)
@@ -33,7 +37,7 @@ class LumioGate(
      * are zeroed before any file goes. A vault file that cannot be deleted throws [app.lensly.core.vault.VaultException], and the erase is
      * finished the next time the gate opens (see [Vault.finishPendingWipe]).
      */
-    fun reset() {
+    suspend fun reset() {
         gate.lock()
         vault.wipe()
     }

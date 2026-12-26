@@ -305,14 +305,14 @@ abstract class SignFlowE2eBase {
 
     @Before
     fun startFromNoVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @After
     fun removeVault() {
         session?.close()
         session = null
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     /** Makes the test wallet with [addAccounts], and keeps its session to close after the test. */

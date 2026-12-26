@@ -25,8 +25,17 @@ sealed interface ProxyPolicyStep {
     /** The owner picks a policy and continues. */
     data object Choose : ProxyPolicyStep
 
-    /** The owner continued with [policy]. The App Password is asked, and [busy] while it is checked. */
-    data class Password(val policy: ProxyPolicy, val busy: Boolean, val refused: Boolean = false) : ProxyPolicyStep
+    /**
+     * The owner continued with [policy]. The App Password is asked, and [busy] while it is checked. [cancelled] when the device check of the last
+     * try was cancelled or failed. [delayed] when the last try was made during a Failure Delay.
+     */
+    data class Password(
+        val policy: ProxyPolicy,
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+        val delayed: Boolean = false,
+    ) : ProxyPolicyStep
 }
 
 /** The policy's name, as the Settings row and the choice show it. */
@@ -70,6 +79,7 @@ fun ProxyPolicyScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     warning: String? = null,
+    waitMs: Long? = null,
 ) {
     when (step) {
         ProxyPolicyStep.Choose -> ChooseContent(
@@ -83,6 +93,8 @@ fun ProxyPolicyScreen(
         is ProxyPolicyStep.Password -> PasswordStep(
             busy = step.busy,
             refused = step.refused,
+            cancelled = step.cancelled,
+            waitMs = waitMs,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,

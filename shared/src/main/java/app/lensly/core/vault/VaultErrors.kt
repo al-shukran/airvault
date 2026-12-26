@@ -20,6 +20,13 @@ open class VaultException(message: String, cause: Throwable? = null) : IllegalSt
 class VaultAuthRequiredException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 /** Android deleted the hardware key, because the screen lock was removed or changed. The vault cannot be opened any more. */
 class VaultKeyInvalidatedException(message: String, cause: Throwable? = null) : VaultException(message, cause)
+/**
+ * The Keystore threw a transient error instead of giving a verdict on a key or a copy of the vault's state. When the fault comes before
+ * the password check (while the header or the Failure Delay state is read), the vault was not erased and the try was not counted. A fault
+ * later in the check counts the try as any cut-short check does, and on the last allowed try a hardware step that cannot finish still
+ * erases the vault, even with the right password. The owner can try again once the Keystore answers.
+ */
+class VaultKeystoreUnavailableException(message: String, cause: Throwable? = null) : VaultException(message, cause)
 
 /**
  * The Keystore refused a key that works only while the device is unlocked (#3812). It says nothing about the password or the vault's
@@ -31,7 +38,7 @@ class VaultDeviceLockedException(cause: Throwable? = null) :
 fun keystoreFailure(message: String, e: GeneralSecurityException): VaultException = when (e) {
     is UserNotAuthenticatedException -> VaultAuthRequiredException(message, e)
     is KeyPermanentlyInvalidatedException -> VaultKeyInvalidatedException(message, e)
-    else -> VaultException(message, e)
+    else -> VaultKeystoreUnavailableException(message, e)
 }
 /** What the gate says for a vault in another format. It names no secret. */
 const val VAULT_FORMAT_CHANGED = "The vault format changed. Restore your wallets from their seed phrases."

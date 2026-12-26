@@ -8,7 +8,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
@@ -103,6 +103,8 @@ class GalleryLabelTest {
 
         compose.onNodeWithContentDescription(label).performClick()
 
+        // The photo is decoded off the main thread, so wait until the viewer speaks its label.
+        compose.waitUntil(timeoutMillis = 5_000L) { labelledNodes(label, hidden = false).isNotEmpty() }
         compose.onAllNodes(hasContentDescription(label) and hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
         compose.onAllNodes(hasContentDescription(label) and !hasAnyAncestor(HIDDEN), useUnmergedTree = true).assertCountEquals(1)
 

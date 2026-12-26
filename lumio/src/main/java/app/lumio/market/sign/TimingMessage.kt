@@ -18,8 +18,8 @@ private const val SIGNATURE_BYTES_AHEAD = 1 + 64
 private const val FIXED_BYTES = 3 + 1 + 32 + 32 + 32 + 1 + 1 + 1
 
 /** The request to time the two scans with: [timingMessage] of [transactionBytes] for the Solana account [key], named as Lumio's own request, which no site made. */
-fun timingRequest(key: ByteArray, fingerprint: Long, transactionBytes: Int): LenslyRequest =
-    LenslyRequest.Solana(0, key, fingerprint, timingMessage(key, transactionBytes), LUMIO_ORIGIN)
+fun timingRequest(key: ByteArray, fingerprint: Long, transactionBytes: Int, mayAddSignatureKeys: Boolean = false): LenslyRequest =
+    LenslyRequest.Solana(0, key, fingerprint, timingMessage(key, transactionBytes), LUMIO_ORIGIN, mayAddSignatureKeys)
 
 /**
  * A legacy message of one memo, signed by [key], whose signed transaction is [transactionBytes] long: a request to time the two scans with. Its

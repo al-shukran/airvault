@@ -16,8 +16,25 @@ interface VaultKeys : KeystoreBackend {
     /** The hardware wrapping key. Throws [VaultException] if it has been removed. */
     fun hardwareKey(): SecretKey
 
+    /**
+     * Uses the device check key once, and makes it first when the Keystore holds none. The key protects nothing: it stands in for the
+     * hardware key where no vault may be looked at, with the hardware key's authenticators and a shorter window, so the Keystore refuses
+     * it for want of a device authentication whenever it would refuse the hardware key, and a little sooner (see
+     * [VaultKeystore.DEVICE_CHECK_AUTH_SECONDS]). That refusal is a [VaultAuthRequiredException], or the
+     * Keystore's own exception for it. Any other exception means the key cannot be made or used on this device. It is a vault key, so
+     * [deleteAll] removes it.
+     */
+    fun useDeviceCheckKey()
+
     /** Creates the slot key, the HMAC key that binds every slot's software key to this device, replacing any key under that name. */
     fun createSlotKey()
+
+    /**
+     * True while the device is locked, which is when the Keystore refuses the slot key, the header key and the Delay State keys. A failed
+     * use of one of them is then a [VaultDeviceLockedException], whatever the Keystore answered (see [refusingWhileLocked]). A backend
+     * that cannot tell answers false.
+     */
+    fun deviceLocked(): Boolean = false
 
     /** HMAC-SHA256 of [message] under the slot key. Throws [VaultException] if the key has been removed. */
     fun slotMac(message: ByteArray): ByteArray
@@ -89,15 +106,19 @@ class AndroidKeystoreBackend(
 
     override fun hardwareKey(): SecretKey = VaultKeystore.hardwareKey()
 
+    override fun useDeviceCheckKey() = VaultKeystore.useDeviceCheckKey(userAuth = hardwareKeyUserAuth)
+
     override fun createSlotKey() = VaultKeystore.createSlotKey()
 
-    override fun slotMac(message: ByteArray): ByteArray = VaultKeystore.slotMac(message)
+    override fun deviceLocked(): Boolean = VaultKeystore.isDeviceLocked(context)
+
+    override fun slotMac(message: ByteArray): ByteArray = VaultKeystore.slotMac(message, ::deviceLocked)
 
     override fun createHeaderKey() = VaultKeystore.createHeaderKey()
 
-    override fun headerMac(message: ByteArray): ByteArray = VaultKeystore.headerMac(message)
+    override fun headerMac(message: ByteArray): ByteArray = VaultKeystore.headerMac(message, ::deviceLocked)
 
-    override fun createFailureMacKey(seq: Long): SecretKey = VaultKeystore.createFailureMacKey(seq)
+    override fun createFailureMacKey(seq: Long): SecretKey = VaultKeystore.createFailureMacKey(seq, ::deviceLocked)
 
     override fun failureMacKey(seq: Long): SecretKey? = VaultKeystore.failureMacKey(seq)
 

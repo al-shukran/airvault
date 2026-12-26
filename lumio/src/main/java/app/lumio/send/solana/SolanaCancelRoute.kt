@@ -92,6 +92,8 @@ private sealed interface SolanaCancelLoad {
         val storedCopy: SolanaCancelCopy?,
         val price: Long,
         val refused: List<ByteArray>,
+        /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+        val mayAddSignatureKeys: Boolean,
     ) : SolanaCancelLoad
 
     class Failed(val notice: String) : SolanaCancelLoad
@@ -155,7 +157,7 @@ internal fun SolanaCancelRoute(
                 val storedCopy = stored?.let {
                     runCatching { SolanaCancel.copyOf(it.send.plan, attempts, own, notes, solanaNetworkName(network), it.signedAtMs) }.getOrNull()
                 }
-                SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts, stored.takeIf { storedCopy != null }, storedCopy, price, refused)
+                SolanaCancelLoad.Ready(cancel, planAt, copyOf, vault.attempts, stored.takeIf { storedCopy != null }, storedCopy, price, refused, wallet.mayAddSignatureKeys)
             }.getOrElse { error -> SolanaCancelLoad.Failed(SolanaCancel.notice(error, PREPARE_FAILED)) }
         }
     }
@@ -193,6 +195,7 @@ internal fun SolanaCancelRoute(
             backLabel = backLabel,
             offline = offline,
             onLock = onLock,
+            mayAddSignatureKeys = now.mayAddSignatureKeys,
             onPendingSend = {
                 // Pending Send in place of the cancel (#2764 T5): the one under it, when the cancel was opened from there, takes the new attempt on its next read.
                 navController.navigate(LumioRoute.solanaPendingSend(walletId, account, sendId)) {
@@ -262,6 +265,8 @@ internal fun SolanaCancelFlow(
     startPrice: Long = SolanaPriorityFee.MICRO_LAMPORTS_PER_UNIT,
     refused: List<ByteArray> = emptyList(),
     onPendingSend: (() -> Unit)? = null,
+    /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+    mayAddSignatureKeys: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var cancel by remember { mutableStateOf(start) }
@@ -300,7 +305,7 @@ internal fun SolanaCancelFlow(
         scanBusy = true
         val owner = scan
         scope.launch {
-            val checked = withContext(Dispatchers.Default) { runCatching { SolanaSend.signed(scanning.cancel, ur) } }
+            val checked = withContext(Dispatchers.Default) { runCatching { SolanaSend.signed(scanning.cancel, ur, allowUnknownKeys = mayAddSignatureKeys) } }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
             if (scan !== owner || step !== scanning) return@launch

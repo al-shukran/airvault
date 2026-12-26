@@ -3,6 +3,7 @@ package app.lensly.core.vault
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.security.SecureRandom
 import kotlin.random.Random
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -177,6 +178,54 @@ class MediaEnvelopeTest {
         val plain = "plain photo bytes, not for the folder".toByteArray()
 
         assertFalse(sealed(plain).holds(plain))
+    }
+
+    @Test
+    fun refusesARepeatedFileKeyAndNoncePrefix() {
+        val fixed = object : SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) = bytes.fill(0x42)
+        }
+        val first = ByteArrayOutputStream()
+        MediaEnvelope.seal(publicKey, ByteArrayInputStream("first".toByteArray()), first, fixed)
+        open(first.toByteArray()).use { assertContentEquals("first".toByteArray(), it.readAll()) }
+
+        val refused = ByteArrayOutputStream()
+        assertFailsWith<NonceReuseException> {
+            MediaEnvelope.seal(publicKey, ByteArrayInputStream("second".toByteArray()), refused, fixed)
+        }
+        assertEquals(0, refused.size(), "nothing is written before the refusal")
+
+        // A different vault key derives a different file key, so the same fixed random bytes are allowed.
+        val otherPrivate = MediaEnvelope.newPrivateKey()
+        val other = ByteArrayOutputStream()
+        val otherPublic = MediaEnvelope.publicKeyOf(otherPrivate)
+        MediaEnvelope.seal(otherPublic, ByteArrayInputStream("third".toByteArray()), other, fixed)
+        open(other.toByteArray(), otherPrivate).use { assertContentEquals("third".toByteArray(), it.readAll()) }
+    }
+
+    @Test
+    fun manyMediaSealsDoNotEvictALongLivedKeysNonceHistory() {
+        val walletKey = ByteArray(32) { 0x11 }
+        val aad = "wallet-1".toByteArray()
+        val plain = "seed material".toByteArray()
+        val fixed = object : SecureRandom() {
+            override fun nextBytes(bytes: ByteArray) = bytes.fill(0x42)
+        }
+        Aead.seal(walletKey, aad, plain, fixed)
+
+        val varying = object : SecureRandom() {
+            private var draw = 0
+            override fun nextBytes(bytes: ByteArray) {
+                bytes.fill((++draw).toByte())
+            }
+        }
+        val vaultPublic = MediaEnvelope.publicKeyOf(MediaEnvelope.newPrivateKey())
+        repeat(UsedNonces.MAX_KEYS + 1) { index ->
+            val out = ByteArrayOutputStream()
+            MediaEnvelope.seal(vaultPublic, ByteArrayInputStream("photo $index".toByteArray()), out, varying)
+        }
+
+        assertFailsWith<NonceReuseException> { Aead.seal(walletKey, aad, plain, fixed) }
     }
 
     private fun ByteArray.holds(part: ByteArray): Boolean =

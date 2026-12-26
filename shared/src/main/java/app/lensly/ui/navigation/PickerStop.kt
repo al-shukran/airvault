@@ -6,8 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 /**
  * The launches that the app makes itself. The system document picker runs in its own activity, so this app stops while it is
  * open. [arm] is called before such a launch, and the next stop it causes does not lock the vault, or the import could never
- * finish. [takeStop] is consulted on every stop and disarms at once, so any later stop locks as usual. [disarm] runs when the
- * launch returns, in case its stop was never seen.
+ * finish. Under a policy that locks on a stop, the App Password is asked again after it (see [LockRules.confirmAfterStop]). [takeStop] is
+ * consulted on every stop and disarms at once, so any later stop locks as usual. [disarm] runs when the launch returns, in case its stop
+ * was never seen.
  *
  * A launch counts as open from [arm] until [disarm], and a prompt that the system shows over the app, such as the camera
  * permission prompt, counts from [hold] until [release]. A scanner screen itself is not a launch: the idle lock runs while it is shown. An open launch keeps a policy's idle countdown waiting, see [LockRules]. The return of a launch is recorded as
@@ -24,11 +25,16 @@ object PickerStop {
     /** The clock time of the last return of a launch, or 0 before the first. */
     val lastReturnMs: Long get() = returnedAt
 
-    /** Called before a launch that stops the app. The next stop it causes does not lock the vault. */
+    /**
+     * Called before a launch that stops the app. The next stop it causes does not lock the vault. False, and nothing changes, while an earlier
+     * launch is still on its way to that stop: a second tap in that time must not open a second picker over the first.
+     */
     @Synchronized
-    fun arm() {
+    fun arm(): Boolean {
+        if (armed) return false
         armed = true
         openLaunches.intValue++
+        return true
     }
 
     /** Called when the launch returns. A return counts as activity, at [now]. */
@@ -53,7 +59,7 @@ object PickerStop {
         }
     }
 
-    /** True once after [arm], for the stop that the launch causes. */
+    /** True once after [arm], for the stop that the launch causes, or when the launch returns still armed because a rotation hid that stop. */
     @Synchronized
     fun takeStop(): Boolean = armed.also { armed = false }
 

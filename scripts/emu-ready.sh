@@ -41,7 +41,10 @@ adb -s "$serial" shell pm grant "$PKG" android.permission.CAMERA >/dev/null 2>&1
 # The seed logs under its own tag. The log is cleared first, so only this launch's lines are read.
 adb -s "$serial" logcat -c
 start="$(date +%s)"
-output="$(adb -s "$serial" shell am start -n "$PKG/.DebugDemoActivity" --es debugDemoSeed "'$DEMO_MNEMONIC'")"
+# The seed's entry takes only a launch that carries the ticket left in Lumio's private storage, which run-as lets only the shell write.
+ticket="$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+adb -s "$serial" shell "run-as $PKG sh -c 'mkdir -p files && echo $ticket > files/debug-shell-ticket'"
+output="$(adb -s "$serial" shell am start -n "$PKG/.DebugDemoActivity" --es debugShellTicket "$ticket" --es debugDemoSeed "'$DEMO_MNEMONIC'")"
 case "$output" in
     *Error*) echo "emu-ready: launch failed on $serial: $output" >&2; exit 1 ;;
 esac
@@ -65,18 +68,29 @@ while :; do
 done
 echo "emu-ready: the demo wallet opened $(( $(date +%s) - start ))s after the launch on $serial"
 
-# The on-screen check: the wallet's account list, and a balance on it. The dump waits for the screen to settle, which a spinner keeps from
-# happening, so each attempt can take a few seconds.
-for _ in $(seq 1 30); do
+# The on-screen check: the wallet on the Accounts tab with its account count, and the age of its balances. The hidden area opens on Home, which
+# shows neither, so the tab is tapped. The dump waits for the screen to settle, which a spinner keeps from happening, so each attempt can take
+# a few seconds.
+for _ in $(seq 1 60); do
     adb -s "$serial" shell rm -f "$DUMP" >/dev/null 2>&1 || true
     adb -s "$serial" shell uiautomator dump "$DUMP" >/dev/null 2>&1 || true
     window="$(adb -s "$serial" shell cat "$DUMP" 2>/dev/null || true)"
-    accounts="$(printf '%s\n' "$window" | grep -Eoi 'text="[^"]*[0-9]+ accounts[^"]*"' | head -n 1 || true)"
+    # The app puts an invisible word joiner between a number and its noun.
+    accounts="$(printf '%s\n' "$window" | grep -Eoi 'text="[^"]*[0-9]+ [^"0-9]{0,4}accounts[^"]*"' | head -n 1 || true)"
     balance="$(printf '%s\n' "$window" | grep -Eo 'text="Updated[^"]*"' | head -n 1 || true)"
     if [ -n "$accounts" ] && [ -n "$balance" ]; then
         echo "emu-ready: $accounts and $balance on screen"
         exit 0
     fi
+    if [ -z "$accounts" ]; then
+        # The tab's bounds, as "left top right bottom".
+        read -r left top right bottom < <(printf '%s\n' "$window" | grep -Eo 'text="Accounts"[^>]*bounds="[^"]*"' | head -n 1 |
+            sed -E 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"/\1 \2 \3 \4/') || true
+        if [ -n "${bottom:-}" ]; then
+            adb -s "$serial" shell input tap $(( (left + right) / 2 )) $(( (top + bottom) / 2 ))
+        fi
+    fi
+    sleep 2
 done
 echo "emu-ready: the account list with a balance is not on screen on $serial" >&2
 exit 1

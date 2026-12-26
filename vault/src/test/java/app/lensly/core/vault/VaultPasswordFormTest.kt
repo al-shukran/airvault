@@ -128,7 +128,7 @@ class VaultPasswordFormTest {
             val promoted = unlocked(typed)
             assertEquals(1, promoted.side)
             promoted.close()
-            vault.wipe()
+            runBlocking { vault.wipe() }
         }
     }
 

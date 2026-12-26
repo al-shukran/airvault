@@ -107,6 +107,8 @@ class HiddenRoutesThemeTest {
         val routes = HiddenRoute::class.java.declaredFields
             .filter { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.type == String::class.java && it.name !in NOT_PAGES }
             .map { it.isAccessible = true; it.get(null) as String }
+            // The App Password asked again shows while the vault is open, as these pages do, and follows the system theme like them.
+            .plus(GateRoutes.CONFIRM_PASSWORD)
             .sorted()
         assertTrue(routes.size > 40, "only ${routes.size} routes found")
         var current by mutableStateOf("")
@@ -132,8 +134,7 @@ class HiddenRoutesThemeTest {
             compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == pattern }
             compose.waitForIdle()
             compose.waitUntil(timeoutMillis = 5_000) { runCatching { compose.onRoot().fetchSemanticsNode().size.width > 0 }.getOrDefault(false) }
-            val pixels = compose.onRoot().captureToImage().toPixelMap()
-            val page = pixels[1, pixels.height / 2]
+            val page = drawnPageColour()
             if (close(page, CLEAR_INK)) null else "$pattern draws its page in #${Integer.toHexString(page.toArgb())}"
         }
         assertTrue(failures.isEmpty(), "These routes do not draw the Lensly Clear ink colour (#151317):\n" + failures.joinToString("\n"))
@@ -164,8 +165,7 @@ class HiddenRoutesThemeTest {
             compose.runOnUiThread { nav.navigate(route) }
             compose.waitUntil(timeoutMillis = 5_000) { nav.currentBackStackEntry?.destination?.route == route }
             compose.waitForIdle()
-            val pixels = compose.onRoot().captureToImage().toPixelMap()
-            val page = pixels[1, pixels.height / 2]
+            val page = drawnPageColour()
             if (close(page, CLEAR_INK)) null else "$route draws its page in #${Integer.toHexString(page.toArgb())}"
         }
         assertTrue(failures.isEmpty(), "These gate pages do not draw the Lensly Clear ink colour (#151317):\n" + failures.joinToString("\n"))
@@ -180,6 +180,21 @@ class HiddenRoutesThemeTest {
         .replace("{entryId}", ENTRY_ID)
         .replace("{address}", "")
         .replace("{gestureId}", EntryGesture.entries.last { it != EntryGesture.DEFAULT }.storedId.toString())
+
+    /**
+     * The colour of the page at its left edge, halfway down, once the page shows the Clear ink or 5 s have passed. A route can draw the
+     * outer theme's backdrop first: BulkRoute reads its wallet on Dispatchers.IO before it draws its screen, and waitForIdle does not wait for
+     * that read. A page that never shows the Clear ink is read as it is, so the test reports its colour.
+     */
+    private fun drawnPageColour(): Color {
+        runCatching { compose.waitUntil(timeoutMillis = 5_000) { runCatching { close(pageColour(), CLEAR_INK) }.getOrDefault(false) } }
+        return pageColour()
+    }
+
+    private fun pageColour(): Color {
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        return pixels[1, pixels.height / 2]
+    }
 
     private fun close(a: Color, b: Color): Boolean =
         abs(a.red - b.red) < TOLERANCE && abs(a.green - b.green) < TOLERANCE && abs(a.blue - b.blue) < TOLERANCE

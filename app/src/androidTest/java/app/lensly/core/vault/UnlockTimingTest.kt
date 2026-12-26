@@ -26,12 +26,12 @@ class UnlockTimingTest {
 
     @Before
     fun startFromNoVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @After
     fun removeVault() {
-        vault.wipe()
+        runBlocking { vault.wipe() }
     }
 
     @Test
@@ -41,7 +41,7 @@ class UnlockTimingTest {
         val cleanup = mutableListOf<Long>()
         val wrong = mutableListOf<Long>()
         repeat(RUNS) {
-            vault.wipe()
+            runBlocking { vault.wipe() }
             createVaultWithDuress()
 
             real += timed(APP) { result -> assertTrue(result is UnlockResult.Unlocked) }

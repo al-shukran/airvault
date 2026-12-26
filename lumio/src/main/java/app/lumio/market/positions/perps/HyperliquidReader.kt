@@ -1,5 +1,6 @@
 package app.lumio.market.positions.perps
 
+import app.lumio.evm.EvmSettings
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
 import app.lumio.market.positions.PositionRead
@@ -36,31 +37,40 @@ private val POSITION = setOf(
  * info endpoint states them.
  *
  * Sources: https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/info-endpoint (subAccounts) and its "perpetuals" page (perpDexs,
- * clearinghouseState, whose "dex" defaults to the first perpetuals only).
+ * clearinghouseState, whose "dex" defaults to the first perpetuals only). With Ethereum switched off in [settings], asked on each read, Hyperliquid
+ * is not read and no address is sent.
  */
 internal class HyperliquidReader(
     private val client: OkHttpClient,
+    private val settings: () -> EvmSettings,
     private val nowMs: () -> Long,
     private val url: String = "https://api.hyperliquid.xyz/info",
 ) : PositionReader {
     override val app = "Hyperliquid"
     override val family = ChainFamily.EVM
 
-    override suspend fun read(accounts: List<PositionAccount>): PositionRead = wholeRead(nowMs) {
-        coroutineScope {
-            val gate = Semaphore(PARALLEL)
-            // The first entry is null and stands for Hyperliquid's own perpetuals, whose name is empty.
-            val dexes = ask("perpDexs").array().map { if (it is JsonNull) "" else it.obj()["name"].string() }
-            require("" in dexes) { "No first perpetuals." }
-            accounts.map { account ->
-                async {
-                    val subs = gate.withPermit { ask("subAccounts", "user" to account.address) }
-                    val users = listOf(account.address) + if (subs is JsonNull) emptyList() else subs.array().map { subAccount(it) }
-                    users.flatMap { user -> dexes.map { user to it } }
-                        .map { (user, dex) -> async { gate.withPermit { positions(account, ask("clearinghouseState", "user" to user, "dex" to dex)) } } }
-                        .awaitAll().flatten()
-                }
-            }.awaitAll().flatten()
+    override fun switchedOff(): List<String> = listOfNotNull(ETHEREUM.name.takeIf { ETHEREUM.chainId !in settings().enabled })
+
+    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+        // No address leaves the phone for a network that is switched off.
+        val off = switchedOff()
+        if (off.isNotEmpty()) return PositionRead.NetworkOff(off)
+        return wholeRead(nowMs) {
+            coroutineScope {
+                val gate = Semaphore(PARALLEL)
+                // The first entry is null and stands for Hyperliquid's own perpetuals, whose name is empty.
+                val dexes = ask("perpDexs").array().map { if (it is JsonNull) "" else it.obj()["name"].string() }
+                require("" in dexes) { "No first perpetuals." }
+                accounts.map { account ->
+                    async {
+                        val subs = gate.withPermit { ask("subAccounts", "user" to account.address) }
+                        val users = listOf(account.address) + if (subs is JsonNull) emptyList() else subs.array().map { subAccount(it) }
+                        users.flatMap { user -> dexes.map { user to it } }
+                            .map { (user, dex) -> async { gate.withPermit { positions(account, ask("clearinghouseState", "user" to user, "dex" to dex)) } } }
+                            .awaitAll().flatten()
+                    }
+                }.awaitAll().flatten()
+            }
         }
     }
 

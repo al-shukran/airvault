@@ -23,7 +23,7 @@ class VaultCalibrationDeviceTest {
     fun calibratesArgon2ToAboutOneSecondOnThisDevice() {
         runBlocking {
             val vault = instrumentedVault(context, RealClock, null)
-            vault.wipe()
+            runBlocking { vault.wipe() }
             try {
                 assertEquals(CreateResult.Created, vault.create("q7Vn!2Lx#Rb9Tm4Wc8Zp".toCharArray()))
                 // Only the KDF parameters are read here, so the fields are decoded without the MAC that follows them.
@@ -46,7 +46,7 @@ class VaultCalibrationDeviceTest {
                 assertTrue(kdf.iterations in 1..KdfCalibration.MAX_ITERATIONS)
                 assertTrue("one derivation should take a noticeable time", timings.max() >= 500L)
             } finally {
-                vault.wipe()
+                runBlocking { vault.wipe() }
             }
         }
     }

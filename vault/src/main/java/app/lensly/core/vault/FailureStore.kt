@@ -1,5 +1,6 @@
 package app.lensly.core.vault
 
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import app.airvault.core.islands.Islands
 import java.io.File
 import java.io.IOException
@@ -28,10 +29,11 @@ import javax.crypto.SecretKey
  * A pair whose copies hold different sequence numbers, which a crash between the two writes leaves, is settled by saving it again
  * under a new sequence number. The pending delay is kept.
  *
- * No storage or Keystore error is thrown past [load], [checkDelay] or [recordSuccess]. A lock or a reset that this process could not
- * save is held in memory (see [PENDING]), so the delay still applies to this process until a save goes through. [recordFailure] throws
- * when the count cannot be saved, and the vault then refuses the try before it checks the password. [recordLimits] and [initialize]
- * throw too: a limits change and a vault creation report that to their caller.
+ * [load], [checkDelay] and [remainingWaitMs] throw [VaultKeystoreUnavailableException] when the Keystore fails while a copy is read or its
+ * MAC is made, after one more try; such a load locks, saves or erases nothing. [recordSuccess] never throws: a save it cannot make is
+ * held in memory (see [PENDING]), so the delay still applies to this process until a save goes through. [recordFailure] throws when the
+ * count cannot be saved, and the vault then refuses the try before it checks the password. [recordLimits], [recordKeyFile] and
+ * [initialize] throw too: a vault change or creation reports that to its caller.
  *
  * Assumptions and residual risk:
  * - A deleted Keystore key cannot be brought back. This class cannot prove it. It rests on KeyMint: the StrongBox guarantee the owner
@@ -70,8 +72,10 @@ internal class FailureStore(
     fun currentBootCount(): Int? = readBootCount()
 
     /**
-     * The stored state, or the lockout when the copies cannot be trusted. It never throws. A state this process could not save is
-     * returned first, so no Keystore or storage error can lift it.
+     * The stored state, or the lockout when the copies cannot be trusted. A missing key or a MAC mismatch is a verdict on the copies;
+     * a transient Keystore exception from reading a copy's key or making its MAC is not: after one retry it is thrown as
+     * [VaultKeystoreUnavailableException], and nothing is locked, saved or erased. A state this process could not save is returned
+     * first, so no Keystore or storage error can lift it.
      */
     fun load(clock: Clock): FailureState = checkNotNull(read(clock, mayWrite = true))
 
@@ -81,8 +85,8 @@ internal class FailureStore(
      */
     private fun read(clock: Clock, mayWrite: Boolean): FailureState? {
         val written = WRITTEN[seenKey]
-        val p = readCopy(primary, clock)
-        val b = readCopy(backup, clock)
+        val p = readCopyRetrying(primary, clock)
+        val b = readCopyRetrying(backup, clock)
         // The newest Delay State key the Keystore holds, or the pair this process wrote last. A pair older than either was replaced by a
         // later save, even when a failed deletion left its key behind.
         val listed = keystoreOrNull { keys.failureMacKeySeqs() }
@@ -410,9 +414,12 @@ internal class FailureStore(
     }
 
     /**
-     * The copy at [file] if it verifies under its own key, or null. A missing or unreadable file is not a copy. A version 7 copy, read only
-     * with [readsLumio110], has no reboot latch: the latch is derived from its times with [FailureDelay.rebootLatch] at [clock]'s time.
-     * Every other field keeps its value, and the next save writes the current version.
+     * One copy if it verifies under its own key, or null when the key is missing, the copy is absent, a version this build does not read,
+     * its size or magic is wrong, or its MAC does not match: those are definitive verdicts. A Keystore exception while the key is read or
+     * the MAC is made is not a verdict on the copy, so it is thrown as [VaultKeystoreUnavailableException] instead of being taken for a
+     * MAC mismatch; [readCopyRetrying] tries once more. A [VaultDeviceLockedException] always reaches the caller. A version 7 copy, read
+     * only with [readsLumio110], has no reboot latch: the latch is derived from its times with [FailureDelay.rebootLatch] at [clock]'s
+     * time. Every other field keeps its value, and the next save writes the current version.
      */
     private fun readCopy(file: File, clock: Clock): FailureState? {
         val bytes = try {
@@ -429,13 +436,55 @@ internal class FailureStore(
         if (bytes.size != payloadSize + MAC_SIZE || !bytes.copyOf(MAGIC.size).contentEquals(MAGIC)) return null
         val payload = bytes.copyOfRange(0, payloadSize)
         val mac = bytes.copyOfRange(payloadSize, bytes.size)
-        // A Keystore error reading the key, or making the MAC, leaves the copy unverified. It does not fail the load. The key is named by
-        // its sequence number, which is read before the MAC is checked. A wrong number names no key, or another one, so the MAC fails.
-        val key = keystoreOrNull { keys.failureMacKey(ByteBuffer.wrap(payload).getLong(MAGIC.size + 1)) } ?: return null
-        val expected = keystoreOrNull { refusingWhileLocked { macOf(key, payload) } } ?: return null
+        // The key is named by its sequence number, which is read before the MAC is checked. A missing key is definitive, and a wrong
+        // number names no key or another one, so the MAC fails. A Keystore error is no verdict on the copy.
+        val seq = ByteBuffer.wrap(payload).getLong(MAGIC.size + 1)
+        val key = try {
+            keys.failureMacKey(seq)
+        } catch (e: VaultDeviceLockedException) {
+            throw e
+        } catch (e: VaultKeystoreUnavailableException) {
+            throw e
+        } catch (e: VaultKeyInvalidatedException) {
+            return null
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return null
+        } catch (e: GeneralSecurityException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: ProviderException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: IOException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: VaultException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } ?: return null
+        val expected = try {
+            refusingWhileLocked(keys::deviceLocked) { macOf(key, payload) }
+        } catch (e: VaultDeviceLockedException) {
+            throw e
+        } catch (e: VaultKeyInvalidatedException) {
+            return null
+        } catch (e: KeyPermanentlyInvalidatedException) {
+            return null
+        } catch (e: GeneralSecurityException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: ProviderException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: IOException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        } catch (e: VaultException) {
+            throw VaultKeystoreUnavailableException(STATE_UNAVAILABLE, e)
+        }
         if (!MessageDigest.isEqual(mac, expected)) return null
         if (version == VERSION) return parse(payload, hasRebootFlag = true)
         return parse(payload, hasRebootFlag = false)?.let { it.copy(rebootSeen = FailureDelay.rebootLatch(it, clock)) }
+    }
+
+    /** [readCopy] with one more try when the Keystore threw a transient error. Only a second fault reaches the caller as unavailable. */
+    private fun readCopyRetrying(file: File, clock: Clock): FailureState? = try {
+        readCopy(file, clock)
+    } catch (e: VaultKeystoreUnavailableException) {
+        readCopy(file, clock)
     }
 
     /** The state in [payload]. A version 7 payload has no reboot flag ([hasRebootFlag] false), and its latch is left clear here. */
@@ -504,7 +553,7 @@ internal class FailureStore(
             .put(if (state.rebootSeen) TRUE_ON_DISK else FALSE_ON_DISK)
             .put(if (state.keyFileDigest.isEmpty()) ByteArray(DIGEST_BYTES) else state.keyFileDigest.chunked(2).map { it.toInt(16).toByte() }.toByteArray())
             .array()
-        return payload + keystore(STATE_UNAVAILABLE) { refusingWhileLocked { macOf(key, payload) } }
+        return payload + keystore(STATE_UNAVAILABLE) { refusingWhileLocked(keys::deviceLocked) { macOf(key, payload) } }
     }
 
     companion object {
@@ -591,9 +640,9 @@ private class Written(val state: FailureState, val bytes: ByteArray)
 private inline fun <T> keystore(message: String, block: () -> T): T = try {
     block()
 } catch (e: GeneralSecurityException) {
-    throw VaultException(message, e)
+    throw VaultKeystoreUnavailableException(message, e)
 } catch (e: ProviderException) {
-    throw VaultException(message, e)
+    throw VaultKeystoreUnavailableException(message, e)
 } catch (e: IOException) {
-    throw VaultException(message, e)
+    throw VaultKeystoreUnavailableException(message, e)
 }

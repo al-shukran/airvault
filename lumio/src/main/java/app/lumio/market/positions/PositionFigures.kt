@@ -251,9 +251,23 @@ object PositionFigures {
     /** What an app's row says when its reader found nothing. It claims no more than what was read, also for an app with no text of its own. */
     fun nothingFound(app: String): String = NOTHING_FOUND[app] ?: "No position found in what Lumio reads"
 
+    /**
+     * The disclosure shown while a position read starts: the app servers [senders] receive every Ethereum account address so that Lumio can read
+     * positions there. Empty when nothing is sent, so it is shown only when the send happens.
+     */
+    fun addressDisclosure(senders: List<String>): String {
+        if (senders.isEmpty()) return ""
+        val names = when (senders.size) {
+            1 -> senders.single()
+            else -> senders.dropLast(1).joinToString(", ") + " and " + senders.last()
+        }
+        return "To read positions, Lumio sends every Ethereum account address to $names."
+    }
+
     /** The note under the Explore rows. [unreadApps] is the number of listed apps that Lumio has no reader for. */
-    fun note(positions: Positions, unreadApps: Int): String {
+    fun note(positions: Positions, unreadApps: Int, addressSenders: List<String> = emptyList()): String {
         val states = positions.states.values
+        val disclosure = addressDisclosure(addressSenders).takeIf { it.isNotEmpty() }
         val off = "Positions on a switched-off network are not read.".takeIf { states.any { it is PositionState.NetworkOff } }
         val status = when {
             positions.reading || PositionState.Loading in states -> "Reading positions…"
@@ -264,7 +278,7 @@ object PositionFigures {
             else -> null
         }
         val unread = "Lumio cannot read positions on $unreadApps listed apps. Each is marked in its category list."
-        return listOfNotNull(off, status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
+        return listOfNotNull(disclosure, off, status, unread.takeIf { unreadApps > 0 }).joinToString(" ")
     }
 
     /** An amount that is not zero and too small for the eight decimals reads "< 0.00000001", never "0". */

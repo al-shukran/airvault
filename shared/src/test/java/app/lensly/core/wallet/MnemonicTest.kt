@@ -161,6 +161,22 @@ class MnemonicTest {
         )
     }
 
+    /**
+     * Encoding entropy into words builds the character array directly and never calls web3j's [MnemonicUtils.generateMnemonic],
+     * whose result is a String of all 24 words that cannot be zeroed and outlives [Mnemonic.wipe].
+     */
+    @Test
+    fun theEntropyPathBuildsNoString() {
+        val file = File(MNEMONIC)
+        assertTrue(file.isFile, "$MNEMONIC is not found from ${File("").absolutePath}")
+
+        assertEquals(
+            emptyList(),
+            SecretStringScan.findings(file.readText(), ENTROPY_PATH, SecretStringScan.stringCopies + SecretStringScan.insideMnemonic),
+            "$MNEMONIC builds a String from the entropy",
+        )
+    }
+
     @Test
     fun theStringScanFlagsAPlantedCopy() {
         val clean = """
@@ -188,6 +204,7 @@ class MnemonicTest {
             "val copy = StringBuilder().append(words)" to "StringBuilder",
             "val copy = Mnemonic.of(listOf())" to "Mnemonic.of(",
             "val copy = Mnemonic.toSeed(listOf())" to "Mnemonic.toSeed(",
+            "val copy = MnemonicUtils.generateMnemonic(entropy)" to "MnemonicUtils.generateMnemonic(",
             "val copy = mnemonic.deriveSeed()" to "deriveSeed( with a String",
             "val copy = mnemonic.deriveSeed(\"\")" to "deriveSeed( with a String",
             "val copy = mnemonic.deriveSeed(passphrase.orEmpty())" to "deriveSeed( with a String",
@@ -206,6 +223,13 @@ class MnemonicTest {
 
     private companion object {
         const val MNEMONIC = "src/main/java/app/lensly/core/wallet/Mnemonic.kt"
+
+        /** The declarations that turn entropy into the words. */
+        val ENTROPY_PATH = listOf(
+            "fun generate(random: SecureRandom",
+            "fun fromEntropy(entropy: ByteArray)",
+            "fun encodeWords(entropy: ByteArray)",
+        )
 
         /** The declarations of the functions that carry the word and passphrase arrays to the seed. */
         val CHAR_ARRAY_PATH = listOf(

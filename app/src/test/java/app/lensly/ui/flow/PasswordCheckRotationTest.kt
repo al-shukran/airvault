@@ -5,10 +5,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -16,6 +19,8 @@ import androidx.navigation.compose.rememberNavController
 import app.lensly.app.WalletKind
 import app.lensly.app.WalletMeta
 import app.lensly.core.wallet.AccountXpub
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.REFUSED_ANNOUNCEMENT
 import app.lensly.ui.theme.LumenTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -93,6 +98,12 @@ class PasswordCheckRotationTest {
 
     @Test
     fun aRotationDuringThePairingCheckStillRoutesTheVaultErase() {
+        showPairingPassword(checkPassword = heldCheck(PasswordCheck.Erased))
+        assertRoutedAfterARotation("erased")
+    }
+
+    /** Opens the pairing wizard and goes on to its password step. */
+    private fun showPairingPassword(checkPassword: suspend (CharArray) -> PasswordCheck) {
         val wallet = WalletMeta(
             id = "w1",
             name = "Seed wallet",
@@ -111,25 +122,87 @@ class PasswordCheckRotationTest {
                 preselected = wallet,
                 onDone = { leave(it, "done") },
                 onLeave = { leave(it, "back") },
-                lumioParts = { error("an erased vault builds no code") },
-                checkPassword = heldCheck(PasswordCheck.Erased),
+                lumioParts = { error("no try was accepted") },
+                checkPassword = checkPassword,
                 onUnavailable = { leave(it, "unavailable") },
                 onErased = { leave(it, "erased") },
                 onUnreadable = { leave(it, "unreadable") },
+                waitRemainingMs = { 38_000L },
             )
         }
         compose.onNodeWithText("LUMIO (AIRVAULT COMPANION)").performClick()
         settle()
         compose.onNodeWithText("Show Code", ignoreCase = true).performClick()
         settle()
-        assertRoutedAfterARotation("erased", showsCheck = false)
     }
 
-    /**
-     * Types a password, presses Done, rotates while the check runs, then lets the check end. The pairing wizard keeps its steps in the
-     * composition, so the recreated wizard starts again from its first step, without the password step; [showsCheck] is false there.
-     */
-    private fun assertRoutedAfterARotation(exit: String, showsCheck: Boolean = true) {
+    /** What the last try left on the step is still there after a rotation, which stops the app too (#4339). */
+    @Test
+    fun aRotationKeepsWhatTheLastExportTryLeft() {
+        show {
+            AccountExportGate(
+                count = 1,
+                checkPassword = { ended },
+                load = { error("no try was accepted") },
+                onUnavailable = { leave(it, "unavailable") },
+                onErased = { leave(it, "erased") },
+                onDone = { leave(it, "done") },
+                onBack = { leave(it, "back") },
+                waitRemainingMs = { 38_000L },
+            )
+        }
+        assertKeptOverARotation()
+    }
+
+    @Test
+    fun aRotationKeepsWhatTheLastPairingTryLeft() {
+        showPairingPassword(checkPassword = { ended })
+        assertKeptOverARotation()
+    }
+
+    private var ended = PasswordCheck.Cancelled
+
+    private fun assertKeptOverARotation() {
+        for ((check, shown) in listOf(PasswordCheck.Cancelled to DEVICE_CHECK_NOTICE, PasswordCheck.Delayed to "Next try in 38 s")) {
+            ended = check
+            typeAndSubmit()
+            awaitUntil { showing(shown) }
+            assertTrue(showing(shown), "the step shows \"$shown\"")
+            rotate()
+            awaitUntil { showing(shown) }
+            assertTrue(showing(shown), "the recreated step still shows \"$shown\"")
+        }
+        ended = PasswordCheck.Rejected
+        typeAndSubmit()
+        awaitUntil { spoken(REFUSED_ANNOUNCEMENT) }
+        rotate()
+        awaitUntil { spoken(REFUSED_ANNOUNCEMENT) }
+        assertTrue(spoken(REFUSED_ANNOUNCEMENT), "the refusal is kept too")
+    }
+
+    /** The activity stops, and the composition is recreated with the same view models, as on a rotation. */
+    private fun rotate() {
+        moveActivity(Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP)
+        moveActivity(Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME)
+        restoration.emulateSavedInstanceStateRestore()
+        settle()
+    }
+
+    private fun moveActivity(vararg events: Lifecycle.Event) {
+        compose.runOnIdle {
+            val lifecycle = compose.activity.lifecycle as LifecycleRegistry
+            events.forEach { lifecycle.handleLifecycleEvent(it) }
+        }
+    }
+
+    private fun typeAndSubmit() {
+        "pw".forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
+        compose.onNodeWithContentDescription("Done").performClick()
+        settle()
+    }
+
+    /** Types a password, presses Done, rotates while the check runs, then lets the check end. */
+    private fun assertRoutedAfterARotation(exit: String) {
         "pw".forEach { compose.onNodeWithContentDescription(it.toString()).performClick() }
         compose.onNodeWithContentDescription("Done").performClick()
         awaitUntil { started.isCompleted }
@@ -138,7 +211,7 @@ class PasswordCheckRotationTest {
         restoration.emulateSavedInstanceStateRestore()
         settle()
         assertEquals(SCREEN, route(), "the rotation keeps the screen")
-        if (showsCheck) assertTrue(showing(CHECKING), "the recreated screen shows that the check still runs")
+        assertTrue(showing(CHECKING), "the recreated screen shows that the check still runs")
 
         release.complete(Unit)
         awaitUntil { routed.isNotEmpty() }
@@ -173,6 +246,8 @@ class PasswordCheckRotationTest {
 
     private fun showing(text: String): Boolean =
         compose.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty()
+
+    private fun spoken(text: String): Boolean = compose.onAllNodesWithContentDescription(text).fetchSemanticsNodes().isNotEmpty()
 
     private fun settle() {
         Snapshot.sendApplyNotifications()

@@ -96,7 +96,16 @@ private const val REQUEST_FAILED = "The sign request could not be made. Try agai
 private const val SIGNATURE_FAILED = "That code could not be used. Scan the signature again."
 
 /** What the revoke route reads from the vault before its review: the words, the wallet's fingerprint, and how to read and send on the network. */
-private class RevokeSetup(val copy: RevokeCopy, val fingerprint: Long, val load: suspend () -> RevokeReview, val reads: EvmReads, val chain: EvmChain, val from: String) {
+private class RevokeSetup(
+    val copy: RevokeCopy,
+    val fingerprint: Long,
+    val load: suspend () -> RevokeReview,
+    val reads: EvmReads,
+    val chain: EvmChain,
+    val from: String,
+    /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+    val mayAddSignatureKeys: Boolean,
+) {
     val network: NetworkId get() = NetworkId(Networks.evm(chain.chainId), chain.testnet)
 }
 
@@ -159,6 +168,7 @@ internal fun RevokeRoute(navController: NavHostController, gate: VaultGate, mode
         backLabel = backLabel,
         offline = offline,
         onLock = onLock,
+        mayAddSignatureKeys = ready.mayAddSignatureKeys,
     )
 }
 
@@ -185,7 +195,7 @@ private fun revokeSetupOf(app: LumioApp, session: VaultSession, mode: NetworkMod
             prepare = { EvmRevoke.prepare(reads, chain, account.address, index, token, spender, permit2 = key.permit2) },
         )
     }
-    return RevokeSetup(copy, wallet.fingerprint, load, reads, chain, account.address)
+    return RevokeSetup(copy, wallet.fingerprint, load, reads, chain, account.address, wallet.mayAddSignatureKeys)
 }
 
 /**
@@ -299,6 +309,8 @@ internal fun RevokeFlow(
     newRequestId: () -> ByteArray = { ByteArray(REVOKE_REQUEST_ID_BYTES).also { SecureRandom().nextBytes(it) } },
     // Where Lensly's reply is checked; a test holds it to leave the scan while the check runs.
     replyCheck: CoroutineContext = Dispatchers.IO,
+    /** True when the paired Lensly announced that its signature responses may add map keys (pairing feature 2). */
+    mayAddSignatureKeys: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var loads by remember { mutableIntStateOf(0) }
@@ -349,7 +361,9 @@ internal fun RevokeFlow(
         scanBusy = true
         val owner = scan
         scope.launch {
-            val checked = withContext(replyCheck) { runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur) } }
+            val checked = withContext(replyCheck) {
+                runCatching { EvmSend.signed(scanning.send, scanning.requestId, ur, allowUnknownKeys = mayAddSignatureKeys) }
+            }
             scanBusy = false
             // Back, Cancel or Start Scan Again while the reply was checked left this scan: its result is dropped (#3763).
             if (scan !== owner || step !== scanning) return@launch

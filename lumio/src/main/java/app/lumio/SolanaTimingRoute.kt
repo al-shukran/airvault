@@ -52,7 +52,7 @@ internal fun SolanaTimingRoute(selection: NetworkSelection, backLabel: String, o
     fun start(bytes: Int) {
         val held = wallet ?: return
         val key = held.solana.firstOrNull() ?: return
-        val request = timingRequest(key, held.fingerprint, bytes)
+        val request = timingRequest(key, held.fingerprint, bytes, held.mayAddSignatureKeys)
         result = null
         scope.launch {
             val started = SystemClock.elapsedRealtime()

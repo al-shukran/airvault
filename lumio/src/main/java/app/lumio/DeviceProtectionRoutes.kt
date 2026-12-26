@@ -8,10 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import app.lensly.app.GateBiometric
@@ -25,6 +27,7 @@ import app.lensly.ui.gate.PasswordBuffer
 import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.wallet.PasswordStep
 import app.lumio.ui.gate.lumioEraseWarning
 import app.lumio.ui.kit.lumioComposable
@@ -68,8 +71,8 @@ private fun DeviceProtectionEnableScreen(
     onErased: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val flow = remember { BiometricEnableFlow(DeviceProtectionPorts(BiometricEnableAppPorts(gate, biometric), gate)) }
+    val work = viewModel { DeviceProtectionWork(BiometricEnableFlow(DeviceProtectionPorts(BiometricEnableAppPorts(gate, biometric), gate))) }
+    val flow = work.flow
     val password = remember { PasswordBuffer() }
     val step by flow.state.collectAsState()
     var length by remember { mutableIntStateOf(0) }
@@ -95,6 +98,8 @@ private fun DeviceProtectionEnableScreen(
         PasswordStep(
             busy = current.busy,
             refused = current.refused,
+            cancelled = current.cancelled,
+            waitMs = rememberDelayLeft(current.delayed) { gate.waitRemainingMs() },
             length = length,
             onKey = { c ->
                 if (awaitingPassword && password.append(c)) length = password.length
@@ -110,7 +115,7 @@ private fun DeviceProtectionEnableScreen(
                 val entered = password.toCharArray()
                 password.clear()
                 length = 0
-                scope.launch { flow.submitPassword(entered) }
+                work.submitPassword(entered)
             },
             onBack = onBack,
             modifier = Modifier,
@@ -119,5 +124,15 @@ private fun DeviceProtectionEnableScreen(
             stepCount = 2,
             warning = triesLeft?.let(::lumioEraseWarning),
         )
+    }
+}
+
+/**
+ * Holds the [BiometricEnableFlow] of one visit to the step and runs its work on the view model scope. A configuration change (rotation)
+ * recreates the screen around the same flow, so the shown wait, the cancelled notice and a running check are kept (#4358).
+ */
+private class DeviceProtectionWork(val flow: BiometricEnableFlow) : ViewModel() {
+    fun submitPassword(password: CharArray) {
+        viewModelScope.launch { flow.submitPassword(password) }
     }
 }

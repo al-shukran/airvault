@@ -29,6 +29,9 @@ sealed interface BiometricOutcome {
 
     /** The Keystore refused a key because the device counts as locked. Nothing changed, and biometric unlock stays on. */
     data object DeviceLocked : BiometricOutcome
+
+    /** The Keystore threw a transient exception. Nothing changed, biometric unlock stays on, and the owner can try again. */
+    data object KeystoreUnavailable : BiometricOutcome
 }
 
 /** The Vault Key sealed under the biometric key: the IV (empty for RSA, the GCM IV for the Lumio 1.1.0 form), then the ciphertext. */
@@ -182,6 +185,9 @@ class BiometricUnlock internal constructor(
         } catch (e: VaultDeviceLockedException) {
             // A locked device says nothing about the sealed key, so biometric unlock stays on.
             return BiometricOutcome.DeviceLocked
+        } catch (e: VaultKeystoreUnavailableException) {
+            // A transient Keystore fault says nothing about the sealed key either: keep it and let the owner try again.
+            return BiometricOutcome.KeystoreUnavailable
         } catch (e: Exception) {
             true
         }
@@ -212,6 +218,8 @@ class BiometricUnlock internal constructor(
                 throw e
             } catch (e: VaultDeviceLockedException) {
                 return BiometricOutcome.DeviceLocked
+            } catch (e: VaultKeystoreUnavailableException) {
+                return BiometricOutcome.KeystoreUnavailable
             } catch (e: Exception) {
                 null
             }

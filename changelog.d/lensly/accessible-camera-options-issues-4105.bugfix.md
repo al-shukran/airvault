@@ -1,1 +1,0 @@
-Screen readers and Switch Access can use the Camera options action on the viewfinder in place of the hidden entry gesture. The entry gesture practice shows no flash control and no gallery control that does nothing.

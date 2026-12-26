@@ -350,6 +350,7 @@ internal suspend fun setDuressWith(gate: VaultGate, password: CharArray): Change
                 DuressResult.Enabled -> ChangeOutcome.Changed
                 is DuressResult.PolicyRejected -> ChangeOutcome.Refused(result.reason)
                 DuressResult.SameAsAppPassword -> ChangeOutcome.SameAsApp
+                DuressResult.Declined -> ChangeOutcome.WriteDeclined
                 DuressResult.DecoyEmpty, DuressResult.Failed -> ChangeOutcome.Unavailable
                 DuressResult.Erased -> ChangeOutcome.Erased
             }

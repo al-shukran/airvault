@@ -46,7 +46,7 @@ internal fun approvalJobs(app: LumioApp, vault: LumioVault, selection: NetworkSe
                 ownPendingWarning = { ownPendingOf(it, vault.session) },
             )
             val name = account.name ?: autoAccountName(wallet.autoNameBase, account.index)
-            val draft = reader.read(request, ApprovalSigner(chain, name, account.index, wallet.fingerprint)) ?: return@withContext null
+            val draft = reader.read(request, ApprovalSigner(chain, name, account.index, wallet.fingerprint, wallet.mayAddSignatureKeys)) ?: return@withContext null
             val broadcast = if (request is SiteRequest.SendTransaction) broadcasterOf(vault, wallet.id, reads, UUID.randomUUID().toString()) else null
             approvalJob(app, request, draft, name, account.address, chain.name, broadcast)
         }

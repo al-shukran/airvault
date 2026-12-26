@@ -1,11 +1,13 @@
 package app.lensly.ui.settings
 
 import androidx.compose.ui.unit.Dp
+import app.lensly.ui.gate.RefusalAnnouncement
 import app.lensly.ui.theme.fullLine
 import app.lensly.ui.theme.LocalLenslyClearPalette
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.components.PinnedFieldLayout
 import app.lensly.ui.components.KitIcons
+import app.lensly.ui.components.isShortWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
@@ -42,10 +44,12 @@ import app.lensly.ui.components.PillButton
 import app.lensly.ui.components.ClearHintChip
 import app.lensly.ui.components.ScreenHeadline
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.gate.CheckNotices
 import app.lensly.ui.gate.GateStatusLine
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
 import app.lensly.ui.gate.PasswordField
 import app.lensly.ui.gate.PolicyError
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.theme.LenslySpacing
 import app.lensly.ui.theme.LocalLumenPalette
 import app.lensly.ui.wallet.WalletEyebrow
@@ -90,7 +94,9 @@ data class ChangeCopy(
  * What the change-password screen shows. The screen never sees a password, only its length. [error] is set only on
  * the new-password steps, where the owner can be told why a password was refused. [busy] covers a key derivation,
  * which takes about a second. [changed] is set once the vault accepts the new password. [eraseWarning] is the gate's tries-left line, shown
- * under the field of the current-password step, whose check counts a wrong try toward the erase (#3701).
+ * under the field of the current-password step, whose check counts a wrong try toward the erase (#3701). [cancelled] shows on that step too: the
+ * device check of the last try was cancelled or failed. [waitMs] too: the wait still to run after a try made during a Failure Delay. [writeDeclined] shows on the Confirm step: the device check of the change itself was
+ * declined, so nothing changed.
  */
 data class ChangePasswordState(
     val step: ChangeStep = ChangeStep.Current,
@@ -99,6 +105,9 @@ data class ChangePasswordState(
     val busy: Boolean = false,
     val changed: Boolean = false,
     val eraseWarning: String? = null,
+    val cancelled: Boolean = false,
+    val waitMs: Long? = null,
+    val writeDeclined: Boolean = false,
 )
 
 /**
@@ -190,6 +199,7 @@ private const val LARGE_TEXT_SCALE = 1.5f
 @Composable
 private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () -> Unit, modifier: Modifier) {
     val large = LocalDensity.current.fontScale >= LARGE_TEXT_SCALE
+    val short = isShortWindow()
     val warning: @Composable ColumnScope.() -> Unit = {
         copy.warning?.let { InlineBanner(message = it, tone = BannerTone.Warning) }
     }
@@ -211,7 +221,8 @@ private fun ClearBody(state: ChangePasswordState, copy: ChangeCopy, onFocus: () 
             }
         },
         field = {
-            PasswordField(length = state.length, onClick = onFocus)
+            // In a short window the current step's field is compact, which leaves more of the room above the keyboard to the rest.
+            PasswordField(length = state.length, onClick = onFocus, compact = short && state.step == ChangeStep.Current)
             Spacer(Modifier.height(LenslySpacing.xs))
             StatusSlot(state = state, copy = copy, minHeight = if (large) 0.dp else STATUS_HEIGHT)
         },
@@ -228,13 +239,15 @@ private fun StatusSlot(state: ChangePasswordState, copy: ChangeCopy, minHeight: 
         modifier = Modifier.fillMaxWidth().heightIn(min = minHeight),
         contentAlignment = Alignment.Center,
     ) {
+        RefusalAnnouncement(refused = false, waitMs = state.waitMs)
         val error = state.error
         when {
             state.busy -> LoadingState(
                 label = if (state.step == ChangeStep.Confirm) copy.savingLabel else "Checking the Password",
             )
             error != null -> InlineBanner(message = error.sentence(), tone = BannerTone.Error)
-            state.step == ChangeStep.Current && state.eraseWarning != null -> GateStatusLine(text = state.eraseWarning)
+            state.step == ChangeStep.Current -> CheckNotices(cancelled = state.cancelled, warning = state.eraseWarning, waitMs = state.waitMs)
+            state.writeDeclined -> GateStatusLine(text = WRITE_DECLINED_NOTICE)
         }
     }
 }

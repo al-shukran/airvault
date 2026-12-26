@@ -26,8 +26,16 @@ enum class ShredOutcome {
 
 /** Where a destructive flow is: the App Password, then the warning with its confirmation, then the outcome. */
 sealed interface ShredStep {
-    /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : ShredStep
+    /**
+     * The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown, and a cancelled device check
+     * with [cancelled] set. A try made during a Failure Delay returns with [delayed] set, whatever password it was.
+     */
+    data class Password(
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+        val delayed: Boolean = false,
+    ) : ShredStep
 
     /** The password was right. Nothing is erased until the owner confirms. [busy] while the erase runs. */
     data class Confirm(val busy: Boolean) : ShredStep
@@ -47,8 +55,8 @@ interface ShredPorts {
 
 /**
  * A destructive action behind the App Password: Delete Wallet and Wipe. The owner re-enters the App Password, reads a
- * warning, and confirms. Only the confirmation erases anything. A wrong password, or one refused during a Failure Delay,
- * erases nothing and shows nothing. It has no Android types, and [ShredPorts] does the vault work.
+ * warning, and confirms. Only the confirmation erases anything. A wrong password erases nothing and shows nothing, and one given during a
+ * Failure Delay shows the remaining wait. It has no Android types, and [ShredPorts] does the vault work.
  */
 class ShredFlow(private val ports: ShredPorts) {
     private val gate = Mutex()
@@ -72,6 +80,8 @@ class ShredFlow(private val ports: ShredPorts) {
                         ShredStep.Confirm(busy = false)
                     }
                     ShredCheck.Rejected -> ShredStep.Password(busy = false, refused = true)
+                    ShredCheck.Delayed -> ShredStep.Password(busy = false, delayed = true)
+                    ShredCheck.Cancelled -> ShredStep.Password(busy = false, cancelled = true)
                     ShredCheck.Erased -> ShredStep.Ended(ShredOutcome.VAULT_ERASED)
                     ShredCheck.Unavailable -> ShredStep.Ended(ShredOutcome.UNAVAILABLE)
                 }

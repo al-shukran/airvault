@@ -33,12 +33,13 @@ class EvmSignBytes internal constructor(
     internal val signData: ByteArray,
     private val digest: ByteArray,
     private val origin: String,
+    private val mayAddSignatureKeys: Boolean = false,
 ) : SignBytes {
     override fun parts(requestId: ByteArray): List<String> =
         partsOf(EthSignRequestEncoder.encode(ethRequest(requestId, from, accountIndex, fingerprint, chainId, dataType, signData, origin)))
 
     override fun signature(requestId: ByteArray, reply: UR): ByteArray {
-        val answer = (EthSignature.decode(reply) as? EthSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
+        val answer = (EthSignature.decode(reply, allowUnknownKeys = mayAddSignatureKeys) as? EthSignature.Result.Ok)?.signature ?: throw IllegalArgumentException(NOT_A_SIGNATURE)
         val signer = signerOf(digest, answer.signature)
         requireAccepted(answer.requestId.contentEquals(requestId), verifies = signer != null, paired = signer.equals(from, ignoreCase = true))
         return answer.signature

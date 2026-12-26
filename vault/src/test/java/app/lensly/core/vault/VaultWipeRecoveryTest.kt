@@ -59,7 +59,7 @@ class VaultWipeRecoveryTest {
         layout.root.setExecutable(false)
         assumeFalse(layout.root.listFiles() != null)
 
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         // The folder is readable again, so the attempt below judges the vault itself and not the missing permissions.
         giveBack(layout.root)
@@ -72,7 +72,7 @@ class VaultWipeRecoveryTest {
         createVault()
         deny(layout.root)
 
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         giveBack(layout.root)
         // The vault is never kept: its Keystore keys are gone, so the right password opens nothing.
@@ -124,7 +124,7 @@ class VaultWipeRecoveryTest {
             release.await(30, TimeUnit.SECONDS)
         }
         assertTrue(started.await(10, TimeUnit.SECONDS))
-        val erase = thread { vault.wipe() }
+        val erase = thread { runBlocking { vault.wipe() } }
         try {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
             while (layout.vaultKey.exists() && System.nanoTime() < deadline) Thread.sleep(10)
@@ -146,7 +146,7 @@ class VaultWipeRecoveryTest {
         // A wallet folder that cannot be deleted stops the erase after the keys are gone.
         deny(layout.wallets)
 
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         giveBack(layout.wallets)
         assertFalse(vault.exists())
@@ -160,7 +160,7 @@ class VaultWipeRecoveryTest {
     fun aFinishThatFailsAgainKeepsTheVaultShut() {
         createVault()
         deny(layout.wallets)
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         assertFalse(runBlocking { vault.finishPendingWipe() })
 
@@ -176,7 +176,7 @@ class VaultWipeRecoveryTest {
         createVault()
         keys.failDeleteAll = true
 
-        assertFailsWith<VaultException> { vault.wipe() }
+        assertFailsWith<VaultException> { runBlocking { vault.wipe() } }
 
         // Every file is gone, so the erase has nothing left to finish. The key that stayed is inert, and the next create replaces it.
         assertFalse(layout.root.exists())
@@ -260,7 +260,7 @@ class VaultWipeRecoveryTest {
         val error = InternalError("vm")
         shredOverwriteForTesting = { throw error }
         try {
-            assertFailsWith<InternalError> { withHook.wipe() }
+            assertFailsWith<InternalError> { runBlocking { withHook.wipe() } }
         } finally {
             shredOverwriteForTesting = null
         }

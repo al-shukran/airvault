@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -281,13 +282,39 @@ private fun LoadingFigures(alignment: Alignment.Horizontal) {
 private val LOADING_BAR = 11.dp
 private val LOADING_GAP = 5.dp
 
-/** The line above a category's list while its apps are being read and no row of them says so. */
+/**
+ * The address disclosure as its own line, with [onShown] called once the line is in the composition, so a read cannot start before the note is
+ * on screen. Draws nothing when no reader receives addresses.
+ */
 @Composable
-fun ReadingPositions(apps: List<String>, positions: Positions, modifier: Modifier = Modifier) {
+internal fun AddressDisclosure(addressReaders: List<String>, modifier: Modifier = Modifier, onShown: () -> Unit = {}) {
+    val disclosure = PositionFigures.addressDisclosure(addressReaders)
+    if (disclosure.isNotEmpty()) {
+        SideEffect { onShown() }
+        Text(disclosure, modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
+    }
+}
+
+/**
+ * The line above a category's list while its apps are being read and no row of them says so, and the address disclosure when a read sends every
+ * Ethereum account address to the servers of [addressReaders]. [onDisclosureShown] is called once the disclosure is in the composition.
+ */
+@Composable
+fun ReadingPositions(
+    apps: List<String>,
+    positions: Positions,
+    modifier: Modifier = Modifier,
+    addressReaders: List<String> = emptyList(),
+    onDisclosureShown: () -> Unit = {},
+) {
     val states = apps.map(positions::of)
     val rowSaysIt = states.any { it == PositionState.Failed || it is PositionState.Has && it.readAgainFailed }
-    if (PositionState.Loading in states || positions.reading && !rowSaysIt) {
-        Text("Reading positions…", modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
+    val reading = PositionState.Loading in states || positions.reading && !rowSaysIt
+    val disclosure = PositionFigures.addressDisclosure(addressReaders)
+    val line = listOfNotNull(disclosure.takeIf { it.isNotEmpty() }, "Reading positions…".takeIf { reading }).joinToString(" ")
+    if (line.isNotEmpty()) {
+        if (disclosure.isNotEmpty()) SideEffect { onDisclosureShown() }
+        Text(line, modifier, style = ROW_DESCRIPTION, color = LocalClearAirPalette.current.ink2)
     }
 }
 

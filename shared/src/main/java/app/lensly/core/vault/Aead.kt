@@ -17,9 +17,12 @@ object Aead {
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private val random = SecureRandom()
 
-    /** Seals [plaintext] under a software [key] with a fresh random IV. */
-    fun seal(key: ByteArray, aad: ByteArray, plaintext: ByteArray): ByteArray {
+    /** Seals [plaintext] under a software [key] with a fresh random IV. Throws [NonceReuseException] if the IV repeats under [key]. */
+    fun seal(key: ByteArray, aad: ByteArray, plaintext: ByteArray): ByteArray = seal(key, aad, plaintext, random)
+
+    internal fun seal(key: ByteArray, aad: ByteArray, plaintext: ByteArray, random: SecureRandom): ByteArray {
         val iv = ByteArray(IV_BYTES).also { random.nextBytes(it) }
+        UsedNonces.claim(key, iv)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(aad)
@@ -34,13 +37,22 @@ object Aead {
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }
 
-    /** Seals under a non-exportable Keystore [key]. The Keystore picks the IV, which is read back from the cipher. */
+    /**
+     * Seals under a non-exportable Keystore [key]. The Keystore picks the IV, which is read back from the cipher. Throws
+     * [NonceReuseException] if the IV repeats under [key].
+     */
     fun sealWithKeystore(key: SecretKey, aad: ByteArray, plaintext: ByteArray): ByteArray {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, key)
+        return sealWithInitializedCipher(key, aad, plaintext, cipher)
+    }
+
+    /** Finishes the seal with [cipher], already initialized for encryption under [key]. */
+    internal fun sealWithInitializedCipher(key: SecretKey, aad: ByteArray, plaintext: ByteArray, cipher: Cipher): ByteArray {
         cipher.updateAAD(aad)
         val iv = cipher.iv
         check(iv.size == IV_BYTES) { "unexpected IV length ${iv.size}" }
+        UsedNonces.claim(key, iv)
         return iv + cipher.doFinal(plaintext)
     }
 

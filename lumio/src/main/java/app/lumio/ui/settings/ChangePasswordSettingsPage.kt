@@ -1,5 +1,6 @@
 package app.lumio.ui.settings
 
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lumio.DebugDemoData
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
@@ -22,13 +23,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
 import app.lensly.ui.components.SecureKeyboard
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
 import app.lensly.ui.gate.MIN_PASSWORD_LENGTH
+import app.lensly.ui.gate.WRITE_DECLINED_NOTICE
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.PasswordChange
 import app.lumio.PasswordWork
 import app.lumio.R
+import app.lumio.ui.gate.WaitLine
 import app.lumio.zeroingAfter
 import app.lumio.ui.firstrun.NewPasswordProblem
 import app.lumio.ui.firstrun.policyMessage
@@ -70,7 +74,8 @@ data class PasswordFormCopy(
  * Lumio's own keyboard, as at the gate, never on the system keyboard (#3658): a tap on a field shows the keyboard for it, and Done moves to the next
  * field, or submits from the last. The capsule stays off until all three fields are filled, and a hint under the fields says so. A problem shows on the
  * field it belongs to, in the gate's words. Once the next wrong current password can erase the vault, the tries left show under the current password
- * in the gate's words (#3657): [triesLeft] reads them when the page shows and after each check. [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
+ * in the gate's words (#3657): [triesLeft] reads them when the page shows and after each check. After a try made during a Failure Delay the wait shows
+ * there too, read through [waitRemainingMs] and counted down (#4339). [onSubmit] runs the change, [onChanged] leaves the page once it is made, and
  * [onLocked] and [onUnavailable] take the owner to the gate's answer for a vault that cannot be used, and [onErased] leaves as every erase
  * does. [onBack] leaves the page, and Back and the lock icon do nothing while the check or the change runs. A rotation keeps the fields and
  * the running work, and the outcome is still shown or routed (#3602). [copy] turns the page into the Duress Password's set, which asks for the
@@ -89,6 +94,7 @@ fun ChangePasswordSettingsPage(
     onLock: () -> Unit,
     triesLeft: suspend () -> Int?,
     copy: PasswordFormCopy = PasswordFormCopy.Change,
+    waitRemainingMs: suspend () -> Long = { 0L },
 ) {
     val palette = LocalClearAirPalette.current
     // The fields, the running check or change and its outcome live in the page's back stack entry, so a rotation keeps them (#3602).
@@ -120,8 +126,9 @@ fun ChangePasswordSettingsPage(
     val ended = work.ended
     LaunchedEffect(ended) {
         val outcome = ended?.value ?: return@LaunchedEffect
-        // A wrong current password keeps the three fields as they were typed, so the owner corrects the one that is wrong.
-        if (outcome != PasswordChange.WrongCurrent) work.clearFields()
+        // A wrong current password keeps the three fields as they were typed, so the owner corrects the one that is wrong. So does a try made
+        // during a Failure Delay, which judged none of them.
+        if (outcome != PasswordChange.WrongCurrent && outcome != PasswordChange.Delayed) work.clearFields()
         when (outcome) {
             PasswordChange.Changed -> onChanged()
             PasswordChange.Locked -> onLocked()
@@ -150,7 +157,8 @@ fun ChangePasswordSettingsPage(
             null -> return
         }
         field.change()
-        work.problem = null
+        // The wait runs on whatever is typed.
+        if (work.problem != PasswordChange.Delayed) work.problem = null
     }
 
     KeyboardHost(focused = typing != null, onUnfocus = { typing = null }) {
@@ -193,9 +201,15 @@ fun ChangePasswordSettingsPage(
                     focused = typing == PasswordField.Current,
                     onFocus = { typing = PasswordField.Current },
                     masked = !shown,
-                    error = if (problem == PasswordChange.WrongCurrent) WRONG_CURRENT_PASSWORD else null,
+                    error = when (problem) {
+                        PasswordChange.WrongCurrent -> WRONG_CURRENT_PASSWORD
+                        PasswordChange.Cancelled -> DEVICE_CHECK_NOTICE
+                        PasswordChange.WriteDeclined -> WRITE_DECLINED_NOTICE
+                        else -> null
+                    },
                     trailing = { ClearAirEyeToggle(shown = shown, field = "Current Password", onToggle = { shown = !shown }) },
                 )
+                WaitLine(rememberDelayLeft(problem == PasswordChange.Delayed, waitRemainingMs))
                 tries?.let {
                     Spacer(Modifier.height(ClearAirSpacing.xs))
                     EraseWarning(it)

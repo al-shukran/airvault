@@ -2,6 +2,7 @@ package app.lumio.evm
 
 import app.airvault.chains.evm.signer.DataType
 import app.airvault.chains.evm.signer.EthSignRequest
+import app.airvault.chains.evm.signer.EvmSignResponse
 import app.airvault.chains.evm.signer.EvmSigned
 import app.airvault.chains.evm.signer.signedFields
 import app.airvault.chains.evm.wallet.EvmWallet
@@ -92,6 +93,12 @@ class EvmSendTest {
                 TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(signingKey)),
             ),
         )
+
+    /** [ur] with an extra map key that no Lensly today writes. */
+    private fun withUnknownKey(ur: UR, key: Long = 1000L): UR {
+        val dict = assertIs<Cbor.Dict>(Cbor.decode(ur.cborBytes))
+        return UR(ur.type, Cbor.encode(Cbor.Dict(dict.entries + (Cbor.Uint(key) to Cbor.Uint(0)))))
+    }
 
     @Test
     fun aChecksummedRecipientIsKeptAndTheSpaceAroundItIsTrimmed() {
@@ -199,6 +206,22 @@ class EvmSendTest {
         assertEquals(0x02, raw[0].toInt() and 0xFF)
         assertContentEquals(assertNotNull(send.tx.encodeSigned(signature)), raw)
         assertTrue(raw.size > send.payload.size)
+    }
+
+    /**
+     * An unknown map key refuses the answer of a Lensly whose pairing did not announce feature 2, and is ignored when the paired Lensly did: the
+     * signature, request ID and signer checks of the send still decide.
+     */
+    @Test
+    fun anUnknownMapKeyRefusesTheAnswerUnlessThePairingAnnouncedFeature2() {
+        val send = sendOf()
+        val requestId = ByteArray(16) { 0x42 }
+        val signature = TxSigner.signatureOf(send.payload, EvmSigned(send.tx.signedFields()), EvmFixtures.singleKeySigner(key))
+        val ur = withUnknownKey(UR(EvmSignResponse.UR_TYPE, EvmSignResponse.cbor(requestId, signature)))
+
+        assertEquals("This code is not a signature from Lensly.", refusal { EvmSend.signed(send, requestId, ur) })
+        val signed = EvmSend.signed(send, requestId, ur, allowUnknownKeys = true).value
+        assertContentEquals(assertNotNull(send.tx.encodeSigned(signature)), signed.raw)
     }
 
     @Test

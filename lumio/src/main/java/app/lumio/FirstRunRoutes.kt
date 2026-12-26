@@ -19,6 +19,7 @@ import app.lensly.ui.navigation.GateRoutes
 import app.lensly.ui.navigation.HiddenBackdrop
 import app.lensly.ui.navigation.MirrorNavMotion
 import app.lensly.ui.navigation.createVault
+import app.lensly.ui.navigation.leaveCreate
 import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.theme.ClearAirTheme
@@ -69,16 +70,14 @@ internal fun NavGraphBuilder.firstRunRoutes(navController: NavHostController, ga
         val ended = work.ended
         LaunchedEffect(ended) {
             if (ended == null) return@LaunchedEffect
-            when (ended.value) {
+            when (val outcome = ended.value) {
                 // A vault is already on disk, so the gate decides where the owner goes.
                 null -> navController.openHidden(GateRoutes.GATE)
                 GateOutcome.Opened -> navController.navigate(FirstRunStep.Duress.route) {
                     popUpTo(FirstRunStep.Welcome.route) { inclusive = true }
                 }
-                // Nothing was created, so the owner types the password again.
-                GateOutcome.Cancelled -> work.clearFields()
                 GateOutcome.Erased -> leaveHidden(navController, gate)
-                else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+                else -> if (!navController.leaveCreate(gate, outcome)) work.clearFields()
             }
             work.taken()
         }
@@ -126,7 +125,7 @@ internal fun openPairStep(navController: NavHostController, home: String) {
 
 /**
  * The Duress Password page that Set Up Now opens. The owner has just made the App Password, so the page asks for no current password. A password
- * that is set goes on to I9, and Back returns to the question. A password that opens the real vault stays on the page with its words.
+ * that is set goes on to I9, and Back returns to the question. A password that opens the real vault, or a declined device check, stays on the page with its words.
  */
 @Composable
 private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate) {
@@ -145,6 +144,7 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
                 popUpTo(FirstRunStep.DuressPassword.route) { inclusive = true }
             }
             is PasswordChange.NewPassword -> work.problem = outcome.problem
+            PasswordChange.WriteDeclined -> work.problem = NewPasswordProblem.NotConfirmed
             PasswordChange.Locked -> navController.openHidden(GateRoutes.GATE)
             PasswordChange.Erased -> leaveHidden(navController, gate)
             else -> navController.openHidden(GateRoutes.UNAVAILABLE)
@@ -164,6 +164,7 @@ private fun DuressPasswordStep(navController: NavHostController, gate: VaultGate
             if (work.busy) return@submit
             val password = work.password.toCharArray()
             val repeat = work.repeat.toCharArray()
+            work.problem = null
             work.start { zeroingAfter(password, repeat) { setLumioDuressPassword(gate, current = null, password = password, repeat = repeat) } }
         },
     )

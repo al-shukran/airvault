@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -30,9 +31,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.BottomSlot
 import app.lensly.ui.components.KeyboardHost
+import app.lensly.ui.components.PinnedFieldLayout
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
+import app.lensly.ui.gate.CANCEL_ERASES_NOTICE
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.gate.NEXT_TRY_IN
 import app.lensly.ui.gate.RefusalAnnouncement
+import app.lensly.ui.gate.waitCountdown
+import app.lensly.ui.gate.waitNotice
 import app.lensly.ui.navigation.UnlockUi
 import app.lensly.ui.theme.ClearAirSpacing
 import app.lensly.ui.theme.ClearAirType
@@ -50,7 +57,9 @@ import app.lumio.ui.theme.LumioGutter
 /**
  * The unlock page of Lumio's gate, in Clear Air. The App Password is typed on the in-app keyboard, so it never reaches the system keyboard,
  * and the field holds only a length. One status line says what the gate is doing: unlocking, the wait before the next try, the biometric
- * notice, or the tries left before the erase. No line names a factor. While a wait runs, typing stays on and Done is held.
+ * notice, or the tries left before the erase. After a declined device check, [DEVICE_CHECK_NOTICE] shows above it. No line names a
+ * password factor. While a wait runs, typing stays on and Done is held. At large text the title gives way first, then the field scrolls above the
+ * lines under it, and the keyboard keeps its whole height.
  */
 @Composable
 fun LumioUnlockScreen(state: UnlockUi) {
@@ -72,23 +81,36 @@ fun LumioUnlockScreen(state: UnlockUi) {
                 ClearAirIconButton(glyph = ClearAirGlyph.CLOSE, label = "Close", onClick = state.onClose)
             }
             Column(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = LumioGutter)) {
-                ClearAirEyebrow(text = "App Password", top = 0.dp)
-                Text(text = "Unlock Lumio", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
-
-                Spacer(Modifier.weight(1f))
-
-                ClearAirPasswordDisplay(
-                    length = state.length,
-                    onClick = { focused = true },
-                    modifier = shake.alpha(if (state.busy) DIMMED_ALPHA else 1f),
-                    focused = focused && !state.busy,
-                    placeholder = "Type your password",
+                PinnedFieldLayout(
+                    modifier = Modifier.weight(1f),
+                    pinned = false,
+                    minTopHeight = 0.dp,
+                    fieldFromBottom = true,
+                    top = {
+                        ClearAirEyebrow(text = "App Password", top = 0.dp)
+                        Text(text = "Unlock Lumio", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
+                    },
+                    field = {
+                        ClearAirPasswordDisplay(
+                            length = state.length,
+                            onClick = { focused = true },
+                            modifier = shake.alpha(if (state.busy) DIMMED_ALPHA else 1f),
+                            focused = focused && !state.busy,
+                            placeholder = "Type your password",
+                        )
+                        RefusalAnnouncement(state.refused)
+                        Spacer(Modifier.height(ClearAirSpacing.sm))
+                        if (state.declined) {
+                            Text(
+                                text = DEVICE_CHECK_NOTICE,
+                                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                                style = ClearAirType.label,
+                                color = palette.ink2,
+                            )
+                        }
+                        GateStatus(state)
+                    },
                 )
-                RefusalAnnouncement(state.refused)
-                Spacer(Modifier.height(ClearAirSpacing.sm))
-                GateStatus(state)
-
-                Spacer(Modifier.weight(1f))
 
                 BottomSlot(visible = focused) {
                     SecureKeyboard(
@@ -116,7 +138,8 @@ private fun GateStatus(state: UnlockUi) {
         else -> StatusKind.None
     }
     Row(
-        modifier = Modifier.fillMaxWidth().height(STATUS_HEIGHT),
+        // A warning that wraps grows the line instead of losing its last words.
+        modifier = Modifier.fillMaxWidth().heightIn(min = STATUS_HEIGHT),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Crossfade(targetState = kind, animationSpec = tween(NOTICE_FADE_MS), label = "gate status") { shown ->
@@ -131,7 +154,7 @@ private fun GateStatus(state: UnlockUi) {
                         ClearAirIcon(glyph = ClearAirGlyph.INFO, color = palette.ink2, size = ICON_SIZE)
                         Spacer(Modifier.width(ClearAirSpacing.xs))
                         Text(
-                            text = "Next try in ",
+                            text = NEXT_TRY_IN,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                             style = ClearAirType.label,
                             color = palette.ink2,
@@ -173,27 +196,26 @@ internal fun EraseWarning(triesLeft: Int, modifier: Modifier = Modifier) {
     }
 }
 
-/** The warning as the last tries come, in Lumio's words: "2 tries left before Lumio is erased". */
-internal fun lumioEraseWarning(triesLeft: Int): String =
-    (if (triesLeft == 1) "1 try left" else "$triesLeft tries left") + " before Lumio is erased"
-
 /**
- * The wait as the owner reads it: "38 s", "4 min 10 s", or "4 min" on a whole minute. The seconds round up, so the count reads 1 s until the wait
- * is over.
+ * The remaining wait after a try made during a Failure Delay, under the current-password field of a Settings check, where a wrong password's error
+ * shows. Nothing shows while [waitMs] is null. A screen reader hears the wait once, not at each second (#4339).
  */
-internal fun waitCountdown(ms: Long): String {
-    val seconds = (ms + MILLIS_PER_SECOND - 1) / MILLIS_PER_SECOND
-    val minutes = seconds / SECONDS_PER_MINUTE
-    val rest = seconds % SECONDS_PER_MINUTE
-    return when {
-        minutes == 0L -> "$seconds s"
-        rest == 0L -> "$minutes min"
-        else -> "$minutes min $rest s"
+@Composable
+internal fun WaitLine(waitMs: Long?) {
+    RefusalAnnouncement(refused = false, waitMs = waitMs)
+    if (waitMs == null) return
+    val palette = LocalClearAirPalette.current
+    Row(modifier = Modifier.padding(top = ClearAirSpacing.xs), verticalAlignment = Alignment.CenterVertically) {
+        ClearAirIcon(glyph = ClearAirGlyph.INFO, color = palette.ink2, size = ICON_SIZE)
+        Spacer(Modifier.width(ClearAirSpacing.xs))
+        Text(text = waitNotice(waitMs), style = ClearAirType.label, color = palette.ink2)
     }
 }
 
-private const val MILLIS_PER_SECOND = 1_000L
-private const val SECONDS_PER_MINUTE = 60L
+/** The warning as the last tries come, in Lumio's words: "2 tries left before Lumio is erased". The last one adds [CANCEL_ERASES_NOTICE]. */
+internal fun lumioEraseWarning(triesLeft: Int): String =
+    if (triesLeft == 1) "1 try left before Lumio is erased. $CANCEL_ERASES_NOTICE" else "$triesLeft tries left before Lumio is erased"
+
 private const val NOTICE_FADE_MS = 100
 private const val DIMMED_ALPHA = 0.4f
 private val BAR_HEIGHT = 52.dp

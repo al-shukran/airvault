@@ -214,10 +214,11 @@ class BrowserRulesTest {
     private inner class Phone {
         val folder = File(tmp.root, "app_webview")
         val pending = File(tmp.root, "pending")
+        val unchecked = File(tmp.root, "unchecked")
         var cleared = 0
 
         /** A process of Lumio on this phone: a restart is a new one. */
-        fun process() = WebsiteData(listOf(folder), pending) { cleared++ }
+        fun process() = WebsiteData(listOf(folder), pending, unchecked) { cleared++ }
 
         fun write() = File(folder.apply { mkdirs() }, "Cookies").writeText("session")
     }
@@ -292,6 +293,31 @@ class BrowserRulesTest {
     }
 
     @Test
+    fun thePurgeOfAnEarlierUnlockLeavesTheMarkOfALaterOne() {
+        val phone = Phone()
+        phone.write()
+        val running = phone.process()
+        val earlier = running.markUnchecked()
+        val later = running.markUnchecked()
+        running.checked(earlier)
+        assertTrue(phone.unchecked.exists())
+        running.checked(later)
+        phone.process().deleteAtStart()
+        assertTrue(phone.folder.exists(), "Checked data stays.")
+    }
+
+    @Test
+    fun uncheckedDataThatARunningEngineHoldsGoesAtTheNextStart() {
+        val phone = Phone()
+        phone.write()
+        phone.process().apply { webViewMade() }.markUnchecked()
+        assertTrue(phone.folder.exists())
+        phone.process().deleteAtStart()
+        assertFalse(phone.folder.exists())
+        assertFalse(phone.unchecked.exists() || phone.pending.exists())
+    }
+
+    @Test
     fun removingAWalletDeletesWebsiteData() = runBlocking {
         val phone = Phone()
         phone.write()
@@ -305,7 +331,7 @@ class BrowserRulesTest {
         val app = context as LumioApp
         val folder = File(app.dataDir, "app_webview").apply { mkdirs() }
         // The vault's own erase needs a Keystore that a JVM lacks; the stores outside the vault are erased all the same.
-        runCatching { app.eraseLumio() }
+        runCatching { runBlocking { app.eraseLumio() } }
         assertFalse(folder.exists())
     }
 

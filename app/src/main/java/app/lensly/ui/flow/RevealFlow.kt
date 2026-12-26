@@ -96,8 +96,16 @@ class RevealedSecret private constructor(
 
 /** Where the Show Secret screen is at each point. */
 sealed interface RevealStep {
-    /** The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : RevealStep
+    /**
+     * The App Password is asked. [busy] while the check runs. A wrong password returns here with nothing shown, and a cancelled device check
+     * with [cancelled] set. A try made during a Failure Delay returns with [delayed] set, whatever password it was.
+     */
+    data class Password(
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+        val delayed: Boolean = false,
+    ) : RevealStep
 
     /** The App Password was right. Nothing is read yet. The owner reads the warning and presses SHOW. */
     data object Warning : RevealStep
@@ -200,8 +208,8 @@ class RevealFlow(
         }
 
     /**
-     * The owner typed the App Password. A wrong one, or one refused during a Failure Delay, leaves the step as it was with
-     * nothing shown. A right one moves on to the warning. [password] is zeroed before this returns.
+     * The owner typed the App Password. A wrong one leaves the step as it was with nothing shown, and one given during a
+     * Failure Delay shows the remaining wait. A right one moves on to the warning. [password] is zeroed before this returns.
      */
     suspend fun submitPassword(password: CharArray) {
         try {
@@ -213,6 +221,8 @@ class RevealFlow(
                 val next = when (ports.checkPassword(password)) {
                     PasswordCheck.Accepted -> RevealStep.Warning
                     PasswordCheck.Rejected -> RevealStep.Password(busy = false, refused = true)
+                    PasswordCheck.Delayed -> RevealStep.Password(busy = false, delayed = true)
+                    PasswordCheck.Cancelled -> RevealStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> RevealStep.Cleared(ClearReason.ERASED)
                     PasswordCheck.Unavailable -> RevealStep.Cleared(ClearReason.UNAVAILABLE)
                 }

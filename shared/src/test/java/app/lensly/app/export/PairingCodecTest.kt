@@ -110,6 +110,7 @@ class PairingCodecTest {
         val read = PairingCodec.fromUr(scanned(LabelledPairingGolden.LENSLY_1_3_0_FRAMES), null)
         assertEquals(VERSION, versionOf(PairingCodec.encode(read, null)))
         assertFalse(read.signsCancel)
+        assertFalse(read.mayAddSignatureKeys)
         assertEquals(LabelledPairingGolden.LENSLY_1_3_0_FRAMES, PairingCodec.urParts(read, null))
     }
 
@@ -126,12 +127,50 @@ class PairingCodecTest {
     }
 
     @Test
+    fun aPairingThatMayAddSignatureKeysRoundTripsAsVersion9WithFeature2() {
+        val payload = RealisticPairing.payload().copy(mayAddSignatureKeys = true)
+        val bytes = PairingCodec.encode(payload, null)
+        assertEquals(PairingCodec.VERSION, versionOf(bytes))
+        assertEquals(listOf(PairingCodec.FEATURE_MAY_ADD_SIGNATURE_KEYS), featuresOf(bytes))
+        val read = PairingCodec.decode(bytes, null)
+        assertTrue(read.mayAddSignatureKeys)
+        assertFalse(read.signsCancel)
+        assertSamePayload(payload, read)
+        assertFalse(roundTrip(payload.copy(mayAddSignatureKeys = false)).mayAddSignatureKeys)
+
+        // Both features are written in increasing order and read back together.
+        val both = payload.copy(signsCancel = true)
+        val bothBytes = PairingCodec.encode(both, null)
+        assertEquals(listOf(1L, 2L), featuresOf(bothBytes))
+        val bothRead = PairingCodec.decode(bothBytes, null)
+        assertTrue(bothRead.signsCancel)
+        assertTrue(bothRead.mayAddSignatureKeys)
+        assertSamePayload(both, bothRead)
+    }
+
+    @Test
     fun aVersion9CodeReadsItsFeaturesAndIgnoresANumberItDoesNotKnow() {
-        assertTrue(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(1, 7)), null).signsCancel)
-        assertTrue(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(0, 1, 1000)), null).signsCancel)
-        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(2)), null).signsCancel)
-        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr()), null).signsCancel)
-        assertFalse(PairingCodec.decode(envelope(9L, MINIMAL_BODY), null).signsCancel)
+        val cancelOnly = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(1, 7)), null)
+        assertTrue(cancelOnly.signsCancel)
+        assertFalse(cancelOnly.mayAddSignatureKeys)
+        val withUnknown = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(0, 1, 1000)), null)
+        assertTrue(withUnknown.signsCancel)
+        assertFalse(withUnknown.mayAddSignatureKeys)
+        val keysOnly = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(2)), null)
+        assertFalse(keysOnly.signsCancel)
+        assertTrue(keysOnly.mayAddSignatureKeys)
+        val bothWithUnknown = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(1, 2, 1000)), null)
+        assertTrue(bothWithUnknown.signsCancel)
+        assertTrue(bothWithUnknown.mayAddSignatureKeys)
+        val unknownOnly = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(3)), null)
+        assertFalse(unknownOnly.signsCancel)
+        assertFalse(unknownOnly.mayAddSignatureKeys)
+        val none = PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr()), null)
+        assertFalse(none.signsCancel)
+        assertFalse(none.mayAddSignatureKeys)
+        val noList = PairingCodec.decode(envelope(9L, MINIMAL_BODY), null)
+        assertFalse(noList.signsCancel)
+        assertFalse(noList.mayAddSignatureKeys)
     }
 
     @Test
@@ -395,6 +434,8 @@ class PairingCodecTest {
         assertEquals(expected.accounts.map { it.export.publicKey.bytes.toList() }, actual.accounts.map { it.export.publicKey.bytes.toList() })
         assertEquals(expected.accounts.map { it.export.chainCode?.toList() }, actual.accounts.map { it.export.chainCode?.toList() })
         assertEquals(expected.addressBook, actual.addressBook)
+        assertEquals(expected.signsCancel, actual.signsCancel)
+        assertEquals(expected.mayAddSignatureKeys, actual.mayAddSignatureKeys)
     }
 
     /** The message of the refusal that [block] throws, or a failure when [block] is accepted. */

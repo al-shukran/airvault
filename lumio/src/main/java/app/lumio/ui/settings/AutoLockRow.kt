@@ -1,5 +1,6 @@
 package app.lumio.ui.settings
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -8,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -15,9 +17,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.SecureKeyboard
 import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.gate.DEVICE_CHECK_NOTICE
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 import app.lumio.data.config.AutoLock
+import app.lumio.ui.gate.WaitLine
 import app.lumio.ui.kit.ChoiceGroup
 import app.lumio.ui.kit.ChoiceRow
 import app.lumio.ui.kit.ClearAirChoiceSheet
@@ -93,7 +98,9 @@ fun AutoLockSheet(visible: Boolean, current: AutoLock, onClose: () -> Unit, onPi
  * The App Password step of an Auto-Lock change: one masked field, typed on Lumio's own keyboard as at the gate, never on the system keyboard
  * (#3658), cleared on each try, and the change once the password is accepted. Done on the keyboard runs the check as Change does. Once the next
  * wrong password can erase the vault, the tries left show under the field in the gate's words (#3657): [triesLeft] reads them when the dialog
- * opens and after each check. A check that erased the vault leaves through [onErased], never with the wrong-password error.
+ * opens and after each check. A check that erased the vault leaves through [onErased], never with the wrong-password error. A cancelled device
+ * check keeps the dialog open with its own words under the field, and a try made during a Failure Delay shows the wait there, read through
+ * [waitRemainingMs] and counted down (#4339).
  */
 @Composable
 internal fun AutoLockPasswordDialog(
@@ -103,11 +110,15 @@ internal fun AutoLockPasswordDialog(
     onClose: () -> Unit,
     onAccepted: () -> Unit,
     onErased: () -> Unit,
+    waitRemainingMs: suspend () -> Long = { 0L },
 ) {
     val scope = rememberCoroutineScope()
     // A zeroable buffer, never a String (#3720).
     val password = remember { TypedPassword() }
-    var error by remember { mutableStateOf<String?>(null) }
+    // The notice and the wait survive a rotation while the dialog stays open (#4358).
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
+    // The last try was made during a Failure Delay. Typing does not end the wait, so it does not clear this, as it clears an error.
+    var delayed by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var tries by remember { mutableStateOf<Int?>(null) }
     DisposableEffect(Unit) { onDispose { password.clear() } }
@@ -119,6 +130,7 @@ internal fun AutoLockPasswordDialog(
         val entered = password.toCharArray()
         password.clear()
         error = null
+        delayed = false
         busy = true
         scope.launch {
             val check = checkPassword(entered)
@@ -128,6 +140,8 @@ internal fun AutoLockPasswordDialog(
             when (check) {
                 PasswordCheck.Accepted -> onAccepted()
                 PasswordCheck.Rejected -> error = WRONG_CURRENT_PASSWORD
+                PasswordCheck.Delayed -> delayed = true
+                PasswordCheck.Cancelled -> error = DEVICE_CHECK_NOTICE
                 PasswordCheck.Erased -> onErased()
                 PasswordCheck.Unavailable -> onClose()
             }
@@ -139,7 +153,10 @@ internal fun AutoLockPasswordDialog(
         text = "Enter your current password to set Auto-Lock to ${choice.label}.",
         onDismiss = onClose,
     ) {
-        ClearAirKeyboardField(label = "Current Password", value = password, focused = true, onFocus = {}, error = error)
+        Column {
+            ClearAirKeyboardField(label = "Current Password", value = password, focused = true, onFocus = {}, error = error)
+            WaitLine(rememberDelayLeft(delayed, waitRemainingMs))
+        }
         tries?.let { EraseWarning(it) }
         ClearAirPrimaryButton(text = "Change", onClick = { submit() }, enabled = password.isNotEmpty() && !busy)
         ClearAirTextAction(text = "Cancel", onClick = onClose)

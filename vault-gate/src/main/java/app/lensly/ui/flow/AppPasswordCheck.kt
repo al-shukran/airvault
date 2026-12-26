@@ -2,6 +2,7 @@ package app.lensly.ui.flow
 
 import app.lensly.app.VaultGate
 import app.lensly.core.vault.UnlockResult
+import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
@@ -15,23 +16,31 @@ import kotlinx.coroutines.withContext
  * instead of the result, so a cancelled step never applies its change. [password] is zeroed by the vault.
  *
  * The Duress Password is a wrong password here: the check never promotes the Decoy Vault, which only an unlock does. A wrong password that is
- * the last try the Failure Limits allow erases the vault, closes the open session and gives [PasswordCheck.Erased].
+ * the last try the Failure Limits allow erases the vault, closes the open session and gives [PasswordCheck.Erased]. A device check that the
+ * owner cancels, or that fails, gives [PasswordCheck.Cancelled] for every password, except on that last try, which erases as before.
+ *
+ * During a Failure Delay the vault refuses every password without judging it, and the check gives [PasswordCheck.Delayed] (#4339). The delay is
+ * read before the password is checked, since a wrong password starts a new one. The vault's own check always runs, delay or not, and decides
+ * alone what is accepted, counted and erased.
  */
 suspend fun checkAppPassword(gate: VaultGate, password: CharArray): PasswordCheck =
     withContext(NonCancellable) {
+        val delayed = gate.waitRemainingMs() > 0
         try {
             when (val result = gate.vault.verify(password)) {
                 is UnlockResult.Unlocked -> {
                     result.session.close()
                     PasswordCheck.Accepted
                 }
-                UnlockResult.Rejected -> PasswordCheck.Rejected
+                UnlockResult.Rejected -> if (delayed) PasswordCheck.Delayed else PasswordCheck.Rejected
                 // The last allowed try erased the vault, so the open session goes with it, as on a wipe.
                 UnlockResult.Erased -> {
                     gate.lock()
                     PasswordCheck.Erased
                 }
             }
+        } catch (e: VaultAuthRequiredException) {
+            PasswordCheck.Cancelled
         } catch (e: VaultException) {
             PasswordCheck.Unavailable
         }
@@ -42,8 +51,14 @@ sealed interface ShredCheck {
     /** As [PasswordCheck.Rejected]. */
     data object Rejected : ShredCheck
 
+    /** As [PasswordCheck.Delayed]. */
+    data object Delayed : ShredCheck
+
     /** As [PasswordCheck.Erased]: the check itself erased the vault, so no erase of the target follows. */
     data object Erased : ShredCheck
+
+    /** As [PasswordCheck.Cancelled]. */
+    data object Cancelled : ShredCheck
 
     /** As [PasswordCheck.Unavailable]. */
     data object Unavailable : ShredCheck
@@ -59,7 +74,9 @@ class PasswordAccepted private constructor() : ShredCheck {
         suspend fun check(gate: VaultGate, password: CharArray): ShredCheck = when (checkAppPassword(gate, password)) {
             PasswordCheck.Accepted -> PasswordAccepted()
             PasswordCheck.Rejected -> ShredCheck.Rejected
+            PasswordCheck.Delayed -> ShredCheck.Delayed
             PasswordCheck.Erased -> ShredCheck.Erased
+            PasswordCheck.Cancelled -> ShredCheck.Cancelled
             PasswordCheck.Unavailable -> ShredCheck.Unavailable
         }
     }

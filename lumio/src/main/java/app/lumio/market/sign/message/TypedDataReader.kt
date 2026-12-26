@@ -30,8 +30,9 @@ private const val ANY_CHAIN = "Any Chain"
 /**
  * Reads an `eth_signTypedData_v4` of the account at [accountIndex] of the wallet with [fingerprint], on the connected network called
  * [networkName]. The sheet, the request and the digest the reply is checked against all come from the same document bytes.
+ * [mayAddSignatureKeys] is true when the wallet's Lensly may add keys to its signature responses (pairing feature 2).
  */
-fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIndex: Int, fingerprint: Long): SignReading {
+fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIndex: Int, fingerprint: Long, mayAddSignatureKeys: Boolean = false): SignReading {
     val host = request.origin.shown
     val unreadable = SignReading.Refused(SignRefusal.unreadable(host))
     val document = documentOf(request.params.getOrNull(1)) ?: return unreadable
@@ -41,7 +42,9 @@ fun readTypedData(request: SiteRequest.TypedData, networkName: String, accountIn
     if (domainChain != null && domainChain != BigInteger.valueOf(request.chainId)) {
         return SignReading.Refused(SignRefusal.otherNetwork(host, domainChain, networkName))
     }
-    val signing = EvmSignBytes(request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, typed.digest(), host)
+    val signing = EvmSignBytes(
+        request.account, accountIndex, fingerprint, request.chainId, DataType.TYPED_DATA, document, typed.digest(), host, mayAddSignatureKeys,
+    )
     return SignReading.Ready(signing, sheetOf(typed, host, if (domainChain == null) ANY_CHAIN else networkName, permitOfZero(document, request)))
 }
 

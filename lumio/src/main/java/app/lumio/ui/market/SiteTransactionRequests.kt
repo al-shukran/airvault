@@ -53,8 +53,14 @@ internal fun ownPendingOf(transaction: SiteTransaction, session: VaultSession): 
     EvmOwnPending.warningOf(OwnPendingCheck.UNREADABLE, transaction.tx.nonce.toLong())
 }
 
-/** The account that signs a site's request: its name, its account number, and the ID and fingerprint of its wallet. */
-internal class SiteSigner(val name: String, val index: Int, val fingerprint: Long, val walletId: String)
+/** The account that signs a site's request: its name, its account number, the ID and fingerprint of its wallet, and whether the wallet's Lensly may add keys to its signature responses (pairing feature 2). */
+internal class SiteSigner(
+    val name: String,
+    val index: Int,
+    val fingerprint: Long,
+    val walletId: String,
+    val mayAddSignatureKeys: Boolean = false,
+)
 
 /** A request that does not reach Lensly, in the words of the Request Refused sheet. */
 internal class RefusedRequest(val host: String, val reason: String, val note: String?)
@@ -136,7 +142,10 @@ internal class SiteTransactionRequests(
         val sendId = UUID.randomUUID().toString()
         return SiteSignJob(
             origin = request.origin,
-            request = LenslyRequest.Ethereum(request.account, signer.index, signer.fingerprint, request.chainId, transaction.payload, request.origin.shown),
+            request = LenslyRequest.Ethereum(
+                request.account, signer.index, signer.fingerprint, request.chainId, transaction.payload, request.origin.shown,
+                mayAddSignatureKeys = signer.mayAddSignatureKeys,
+            ),
             answer = { signature ->
                 val bytes = transaction.signedTransaction(signature)
                 raw = bytes

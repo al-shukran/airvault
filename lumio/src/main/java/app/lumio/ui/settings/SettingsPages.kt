@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,7 +126,7 @@ const val BIOMETRIC_UNAVAILABLE_REASON = "Set up a fingerprint or face unlock on
 /**
  * The Security page: the App Password, whose row opens its change, the Duress Password, whose row opens its set and reads "Set" once it is set, and Device Protection, whose switch turns Biometric Unlock off, or on after the App
  * Password step, the Hidden Entry Gesture, whose row opens the choice of another gesture, and Auto-Lock, whose row opens the choice of when Lumio locks
- * itself. Every change except turning off Device Protection asks for the App Password first: [checkPassword] checks it, [triesLeft] reads the tries left before the erase for its warning, and [onAutoLock] applies a checked choice. The switch is unavailable
+ * itself. Every change except turning off Device Protection asks for the App Password first: [checkPassword] checks it, [triesLeft] reads the tries left before the erase for its warning, [waitRemainingMs] the wait to show after a try made during a Failure Delay, and [onAutoLock] applies a checked choice. The switch is unavailable
  * until the phone has a strong biometric enrolled, and its row says why.
  */
 @Composable
@@ -143,11 +144,13 @@ fun SecuritySettingsPage(
     onAutoLock: (AutoLock) -> Unit,
     onBack: () -> Unit,
     onLock: () -> Unit,
+    waitRemainingMs: suspend () -> Long = { 0L },
 ) {
     val enabled = biometric.on || biometric.canEnable
     // The sheet belongs to the page, not to its scrolling column: a sheet needs the page's bounds to cover it. The dialog is a window of its own.
-    var sheetOpen by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<AutoLock?>(null) }
+    // The sheet and the Auto-Lock dialog survive a rotation, with the dialog's notice or wait (#4358).
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<AutoLock?>(null) }
     pending?.let { choice ->
         AutoLockPasswordDialog(
             choice = choice,
@@ -160,6 +163,7 @@ fun SecuritySettingsPage(
             },
             // The check erased the vault: the page leaves through its Lock exit, which leaves the hidden area as after every erase.
             onErased = onLock,
+            waitRemainingMs = waitRemainingMs,
         )
     }
     SettingsPageScreen(
@@ -287,6 +291,7 @@ fun AboutSettingsPage(version: String, offline: String?, onLicences: () -> Unit,
             ClearAirRow(title = stringResource(R.string.settings_sources_explorers_title), description = stringResource(R.string.settings_sources_explorers_body))
             ClearAirRow(title = stringResource(R.string.settings_sources_rpc_title), description = stringResource(R.string.settings_sources_rpc_body))
             ClearAirRow(title = stringResource(R.string.settings_sources_prices_title), description = stringResource(R.string.settings_sources_prices_body))
+            ClearAirRow(title = stringResource(R.string.settings_sources_trading_title), description = stringResource(R.string.settings_sources_trading_body))
             ClearAirNote(text = stringResource(R.string.settings_sources_thanks), modifier = Modifier.padding(top = ClearAirSpacing.xs))
         }
     }

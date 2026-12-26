@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * On-disk layout under `noBackupFilesDir/data/`:
- * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `records/`
+ * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `setupmark.bin` (always: random bytes, or the mark of a Duress Password setup), `removed.bin` (always: random bytes, or the mark of a removed Duress Password cleanup), `setup.bin` (only while a Duress Password setup is unfinished), `records/`
  * (records that belong to one vault as a whole, such as settings), `review-pool/` (the Review Records of every wallet, in equal-size files outside the wallet
  * folders, see [ReviewPool]), and `items/<id>/` holding the key file and the other records.
  *
@@ -130,6 +130,25 @@ class VaultLayout(
      * is checked against, and is renamed into place, or, when the commit never got as far as the failure state, the temp file is removed.
      */
     val promotionMarker = File(root, "promote.bin")
+
+    /**
+     * Always 32 bytes, so that a file listing shows nothing of a Duress Password setup. Random bytes, refreshed by each unlock, unless a
+     * setup is active; then it holds the HMAC, in the Keystore, of the SHA-256 of the `unlock.bin` that the setup started from.
+     */
+    val setupMarker = File(root, "setupmark.bin")
+
+    /**
+     * Always 32 bytes, so that a file listing shows nothing of a removed Duress Password. Random bytes, refreshed by each unlock, unless a
+     * removal cleanup is pending; then it holds the HMAC, in the Keystore, of the SHA-256 of the new `unlock.bin`.
+     */
+    val removalMarker = File(root, "removed.bin")
+
+    /**
+     * The device's saved Argon2id calibration, beside the vault folder so it survives a wipe or a new setup. It holds only the parameters,
+     * no vault data. A gallery try before setup and [Vault.create] both use it, so the placeholder work does not change with the load at
+     * the moment of a try.
+     */
+    val calibrationFile = File(root.parentFile ?: root, "${root.name}.kdf")
 
     /**
      * The private half of the photo key pair that photos taken before the first setup are sealed to, wrapped under a Keystore key (see

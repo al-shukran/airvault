@@ -43,10 +43,14 @@ import app.lumio.home.Masking
 import androidx.compose.ui.test.ComposeTimeoutException
 import app.lumio.data.config.DisplaySettings
 import app.lumio.data.config.DisplaySettingsStore
+import app.lumio.evm.EvmSettings
+import app.lumio.evm.EvmSettingsStore
 import app.lumio.network.NetworkMode
 import app.lumio.network.NetworkModeStore
 import app.lumio.market.positions.positionAccounts
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertThrows
 import app.lumio.market.positions.Position
 import app.lumio.market.positions.PositionAccount
@@ -91,12 +95,14 @@ class ExploreMarketScreenTest {
         onClear: () -> Unit = {},
         positions: Positions = Positions(),
         hidden: Boolean = false,
+        initialText: String = "",
+        addressReaders: List<String> = emptyList(),
     ) {
         compose.setContent {
             ClearAirTheme {
                 ExploreMarketScreen(
                     apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {},
-                    readerApps = READ, positions = positions, hidden = hidden,
+                    readerApps = READ, positions = positions, hidden = hidden, initialText = initialText, addressReaders = addressReaders,
                 )
             }
         }
@@ -180,9 +186,99 @@ class ExploreMarketScreenTest {
         assertTrue(asked.isNotEmpty())
     }
 
+    /** The Explore note discloses, as a read starts, that Hyperliquid and Lighter receive the wallet's Ethereum account addresses. */
+    @Test
+    fun theExploreNoteSaysThatReadingPositionsSendsAddressesToHyperliquidAndLighter() {
+        openVault(wallet = true)
+        goOnline()
+        val asked = fakePerps()
+        showRoute(market = true)
+
+        val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitUntil(timeoutMillis = 10_000) { asked.size == 4 }
+        assertEquals(PairFixtures.evmAccounts(2).map { it.address }.toSet(), asked.toSet())
+    }
+
+    /**
+     * The disclosure is on screen before any address is sent, and the reader is not called until the disclosure is in the composition.
+     */
+    @Test
+    fun theDisclosureIsShownBeforeAnyAddressIsSent() {
+        openVault(wallet = true)
+        goOnline()
+        val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        val called = CopyOnWriteArrayList<String>()
+        val sent = CopyOnWriteArrayList<String>()
+        val release = CountDownLatch(1)
+        app.positionReadersOf = {
+            listOf("Hyperliquid", "Lighter").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        called += accounts.map { it.address }
+                        // The fake reader suspends until the test has seen the disclosure node; only then can it send.
+                        check(release.await(10, TimeUnit.SECONDS))
+                        sent += accounts.map { it.address }
+                        return PositionRead.Read(emptyList(), 1L)
+                    }
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        showRoute(market = true)
+
+        var frames = 0
+        while (compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the disclosure did not appear", frames++ < 200)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        assertEquals("no reader may be called before the disclosure is shown", emptyList<String>(), called)
+        assertEquals("no address may be sent before the disclosure is shown", emptyList<String>(), sent)
+        compose.mainClock.autoAdvance = true
+        release.countDown()
+        compose.waitUntil(timeoutMillis = 10_000) { sent.size == 4 }
+        assertTrue(compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** The disclosure stays on screen when the address field replaces the Explore list with search results. */
+    @Test
+    fun theDisclosureStaysVisibleWhileTheSearchFieldHoldsText() {
+        val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        show(
+            positions = Positions(mapOf("Hyperliquid" to PositionState.Loading), reading = true),
+            initialText = "beefy.finance",
+            addressReaders = listOf("Hyperliquid", "Lighter"),
+        )
+
+        compose.onNodeWithText("Open beefy.finance").fetchSemanticsNode()
+        compose.onNodeWithText(sentence).fetchSemanticsNode()
+    }
+
+    /** With Ethereum switched off no address is sent to Hyperliquid or Lighter, so the note does not say it was. */
+    @Test
+    fun theAddressDisclosureIsNotShownWithEthereumOff() {
+        openVault(wallet = true)
+        EvmSettingsStore.write(checkNotNull(app.vaultGate.openSession()), EvmSettings(enabled = EvmSettings.DEFAULT_ENABLED - 1L))
+        goOnline()
+        val asked = fakePerps()
+        showRoute(market = true)
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("Positions on a switched-off network are not read.", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onAllNodesWithText("To read positions, Lumio sends", substring = true, useUnmergedTree = true).assertCountEquals(0)
+        assertEquals(emptyList<String>(), asked)
+    }
+
     @Test
     fun theRouteAsksNothingOfflineAndSaysThatPositionsWereNotRead() {
-        val asked = fakeAave()
+        val asked = fakePerps()
         openVault(wallet = true)
         showRoute(market = true)
 
@@ -191,6 +287,48 @@ class ExploreMarketScreenTest {
         }
 
         assertEquals(emptyList<String>(), asked)
+        compose.onAllNodesWithText("To read positions, Lumio sends", substring = true, useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** A category page opens with its own position read: the disclosure is shown while that read is starting. */
+    @Test
+    fun theCategoryRouteDisclosesTheAddressSendWhileItsReadStarts() {
+        openVault(wallet = true)
+        goOnline()
+        val called = CopyOnWriteArrayList<String>()
+        val release = CountDownLatch(1)
+        val sent = CopyOnWriteArrayList<String>()
+        app.positionReadersOf = {
+            listOf("Hyperliquid", "Lighter").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        called += accounts.map { it.address }
+                        check(release.await(10, TimeUnit.SECONDS))
+                        sent += accounts.map { it.address }
+                        return PositionRead.Read(emptyList(), 1L)
+                    }
+                }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        showCategoryRoute()
+
+        val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        var frames = 0
+        while (compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isEmpty()) {
+            assertTrue("the disclosure did not appear", frames++ < 200)
+            compose.mainClock.advanceTimeByFrame()
+            compose.waitForIdle()
+        }
+        assertEquals("no reader may be called before the disclosure is shown", emptyList<String>(), called)
+        assertEquals(emptyList<String>(), sent)
+        compose.mainClock.autoAdvance = true
+        release.countDown()
+        compose.waitUntil(timeoutMillis = 10_000) { sent.size == 4 }
+        assertTrue(compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -280,6 +418,26 @@ class ExploreMarketScreenTest {
                     }
                 },
             )
+        }
+        return asked
+    }
+
+    /** Makes Hyperliquid and Lighter the only readers, each finding nothing, and returns the addresses they were asked for. */
+    private fun fakePerps(): List<String> {
+        val asked = CopyOnWriteArrayList<String>()
+        app.positionReadersOf = { session ->
+            listOf("Hyperliquid", "Lighter").map { name ->
+                object : PositionReader {
+                    override val app = name
+                    override val family = ChainFamily.EVM
+
+                    override suspend fun read(accounts: List<PositionAccount>): PositionRead {
+                        if (1L !in EvmSettingsStore.read(session).enabled) return PositionRead.NetworkOff(listOf("Ethereum"))
+                        asked += accounts.map { it.address }
+                        return PositionRead.Read(emptyList(), 1L)
+                    }
+                }
+            }
         }
         return asked
     }

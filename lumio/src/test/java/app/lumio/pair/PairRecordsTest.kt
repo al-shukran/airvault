@@ -14,8 +14,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * The pre-signed cancel gate of a paired wallet (#2806 T1): the META record keeps whether the pairing announced that its Lensly signs a cancel
- * with every send. A record that does not announce it keeps version 6 byte for byte, and records of version 6 and 4 read as false.
+ * The pairing announcements a paired wallet keeps: whether its Lensly signs a cancel with every send (#2806 T1) and whether it may add keys
+ * to its signature responses (pairing feature 2). A record that announces neither keeps version 6 byte for byte, and records of version 4, 6, 7
+ * and 8 read the new flags as false.
  */
 class PairRecordsTest {
 
@@ -26,7 +27,7 @@ class PairRecordsTest {
         VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { (it * 7 + 3).toByte() })
     }
 
-    private fun meta(signsCancel: Boolean) = PairRecords.Meta(
+    private fun meta(signsCancel: Boolean, mayAddSignatureKeys: Boolean = false) = PairRecords.Meta(
         fingerprint = 0x12345678L,
         createdAtMs = 1L,
         name = "Demo",
@@ -36,6 +37,7 @@ class PairRecordsTest {
         solanaNames = emptyList(),
         algorandNames = emptyList(),
         signsCancel = signsCancel,
+        mayAddSignatureKeys = mayAddSignatureKeys,
     )
 
     @Test
@@ -43,6 +45,7 @@ class PairRecordsTest {
         val bytes = PairRecords.encodeMeta(meta(signsCancel = false))
         assertArrayEquals(hex(META_6), bytes)
         assertFalse(PairRecords.decodeMeta(bytes).signsCancel)
+        assertFalse(PairRecords.decodeMeta(bytes).mayAddSignatureKeys)
     }
 
     @Test
@@ -51,8 +54,32 @@ class PairRecordsTest {
         assertArrayEquals(hex("07" + META_6.drop(2)), bytes)
         val read = PairRecords.decodeMeta(bytes)
         assertTrue(read.signsCancel)
+        assertFalse(read.mayAddSignatureKeys)
         assertEquals("Demo", read.name)
         assertEquals(listOf<String?>(null), read.bitcoinNames)
+    }
+
+    @Test
+    fun aRecordThatMayAddSignatureKeysIsVersion9AndBothFeaturesAreVersion10OfTheSameSize() {
+        val keysOnly = PairRecords.encodeMeta(meta(signsCancel = false, mayAddSignatureKeys = true))
+        assertArrayEquals(hex("09" + META_6.drop(2)), keysOnly)
+        val readKeysOnly = PairRecords.decodeMeta(keysOnly)
+        assertTrue(readKeysOnly.mayAddSignatureKeys)
+        assertFalse(readKeysOnly.signsCancel)
+        assertEquals("Demo", readKeysOnly.name)
+        assertEquals(listOf<String?>(null), readKeysOnly.bitcoinNames)
+
+        val both = PairRecords.encodeMeta(meta(signsCancel = true, mayAddSignatureKeys = true))
+        assertArrayEquals(hex("0a" + META_6.drop(2)), both)
+        val readBoth = PairRecords.decodeMeta(both)
+        assertTrue(readBoth.signsCancel)
+        assertTrue(readBoth.mayAddSignatureKeys)
+        assertEquals("Demo", readBoth.name)
+
+        // Records without the feature read it false, including the released layouts.
+        assertFalse(PairRecords.decodeMeta(hex(META_1_1)).mayAddSignatureKeys)
+        val noNames = PairRecords.encodeMeta(PairRecords.Meta(0x12345678L, 1L, "Demo", "Demo", 2, listOf(null), emptyList(), emptyList(), noNames = true))
+        assertFalse(PairRecords.decodeMeta(noNames).mayAddSignatureKeys)
     }
 
     @Test
@@ -69,6 +96,7 @@ class PairRecordsTest {
         val refused = runCatching { PairRecords.decodeMeta(PairRecords.encodeMeta(named).also { it[0] = 8 }) }.exceptionOrNull()
         assertTrue("a record without names that holds a name is refused", refused is IllegalArgumentException)
         assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), signsCancel = true, noNames = true)) }.isFailure)
+        assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), mayAddSignatureKeys = true, noNames = true)) }.isFailure)
         // A record that Lumio 1.1.0 wrote is read, never written back, even one with no Ethereum address.
         assertTrue(runCatching { PairRecords.encodeMeta(PairRecords.Meta(1L, 1L, "Demo", "Demo", 0, emptyList(), emptyList(), emptyList(), written1_1 = true)) }.isFailure)
     }
@@ -82,7 +110,7 @@ class PairRecordsTest {
 
     @Test
     fun aRecordOfAnotherVersionIsRefused() {
-        for (version in listOf("05", "09")) {
+        for (version in listOf("05", "0b", "0c")) {
             val refused = runCatching { PairRecords.decodeMeta(hex(version + META_6.drop(2))) }.exceptionOrNull()
             assertTrue("version $version is refused", refused is IllegalArgumentException)
         }
@@ -92,13 +120,18 @@ class PairRecordsTest {
     fun aPairingThatAnnouncesTheFeatureIsStoredAndAReleasedCodeClearsIt() {
         val released = PairImport.of(scanned(LabelledPairingGolden.LENSLY_1_3_0_FRAMES))
         assertFalse("a code from Lensly 1.3.0 announces no feature", released.signsCancel)
+        assertFalse("a code from Lensly 1.3.0 announces no feature", released.mayAddSignatureKeys)
 
-        PairedWallets.save(session, released.copy(signsCancel = true), nowMs = 1L)
-        assertTrue(PairedWallets.list(session).single().signsCancel)
+        PairedWallets.save(session, released.copy(signsCancel = true, mayAddSignatureKeys = true), nowMs = 1L)
+        val stored = PairedWallets.list(session).single()
+        assertTrue(stored.signsCancel)
+        assertTrue(stored.mayAddSignatureKeys)
 
         // A pairing again from a Lensly that does not announce it replaces the flag, as it replaces every other field.
         PairedWallets.save(session, released, nowMs = 2L)
-        assertFalse(PairedWallets.list(session).single().signsCancel)
+        val cleared = PairedWallets.list(session).single()
+        assertFalse(cleared.signsCancel)
+        assertFalse(cleared.mayAddSignatureKeys)
     }
 
     private fun scanned(frames: List<String>) = requireNotNull(UrScanner().also { scanner -> frames.forEach { scanner.receive(it) } }.result())

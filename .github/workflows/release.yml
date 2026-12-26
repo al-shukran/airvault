@@ -9,7 +9,9 @@ name: release
 #            lumio-v* tag may read the environment's secrets, and each job reads one app's two secrets, never both apps'.
 #   approve_publish  waits for the `release` environment approval and does nothing else: no permissions, no code (#3827).
 #   publish  the one job that writes a release, after approve_publish. It reads no secret and has no environment, so the keystore
-#            secrets of `release` never reach it. It verifies the signed APK, attests its build provenance, creates the GitHub release
+#            secrets of `release` never reach it. It verifies the signed APK against the pinned v2/v3 signature and the pinned
+#            signing-certificate SHA-256 digest of the app (from the DER bytes of apksigner's one PEM certificate, never from its
+#            free-form signer text), attests its build provenance, creates the GitHub release
 #            with every asset attached before it is published, then checks the published release with
 #            scripts/ci/check-published-release.sh: immutable, with exactly the verified files, or it is deleted again (#3827).
 # No other event runs this workflow, and no release is built or uploaded from a laptop. docs/releasing.md has the steps.
@@ -483,24 +485,24 @@ jobs:
         env:
           APP: ${{ steps.tag.outputs.app }}
           APK: ${{ steps.tag.outputs.apk }}
+          # The signing-certificate SHA-256 digest of each app's release keystore, pinned here. A different single certificate,
+          # a key-rotation lineage or more than one signer fails too. Every published release names the same digest per app:
+          # Lensly v1.0.0 to v2.0.1 and Lumio v1.0.0 to v2.1.0. check-workflow-guards.sh pins the same two values and runs this
+          # step against the build-tools 37 apksigner fixtures (single signer, rotated lineage, multiple signers and a crafted DN
+          # that injects a fake digest line), so removing or weakening the check fails the guard.
+          EXPECTED_CERT_SHA256_LENSLY: 'e4ace20c2032943a7eea79e45815e62318b7c7fb425beb3ac2c06bc77fefa8c2'
+          EXPECTED_CERT_SHA256_LUMIO: '095140f494f79fdb842de6497c0811068fdd70d0076c55934fd341dfe3b0de65'
         run: |
           set -euo pipefail
           apk="dist/$APK"
           "$BUILD_TOOLS/zipalign" -c -P 16 4 "$apk"
           # apksigner checks the v2 block only below API 28, where v3 takes over. Verifying from API 24 makes it check v2 too.
-          verify=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs --min-sdk-version 24 "$apk")
+          # --print-certs-pem prints each signing certificate in PEM; check-release-cert.sh hashes the DER bytes of the one
+          # certificate and refuses rotation (v3.1) and multiple signers. It never reads certificate digests from the free-form
+          # signer text, whose DN lines can carry raw newlines injected by a crafted certificate subject.
+          verify=$("$BUILD_TOOLS/apksigner" verify --verbose --print-certs-pem --min-sdk-version 24 "$apk")
           echo "$verify"
-          grep -Eq '^Verified using v2 scheme .*: true$' <<<"$verify" \
-            || { echo "::error::$APK is not signed with the v2 scheme."; exit 1; }
-          grep -Eq '^Verified using v3 scheme .*: true$' <<<"$verify" \
-            || { echo "::error::$APK is not signed with the v3 scheme."; exit 1; }
-          # Older apksigner prints "Signer #1 certificate ...", newer prints one "V<scheme> Signer: certificate ..." line per scheme.
-          # Every scheme must name the same single certificate.
-          cert=$(sed -n -E 's/^(Signer #1|V[0-9.]+ Signer:) certificate SHA-256 digest: //p' <<<"$verify" | sort -u)
-          if [ -z "$cert" ] || [ "$(wc -l <<<"$cert")" -ne 1 ]; then
-            echo "::error::apksigner printed no single signing certificate digest for $APK."
-            exit 1
-          fi
+          cert=$(bash scripts/ci/check-release-cert.sh "$APP" "$APK" <<<"$verify")
           echo "CERT_SHA256=$cert" >> "$GITHUB_ENV"
           permissions=$("$BUILD_TOOLS/aapt2" dump permissions "$apk")
           if [ "$APP" = lensly ]; then

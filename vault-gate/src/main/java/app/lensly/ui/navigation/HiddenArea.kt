@@ -3,6 +3,7 @@ package app.lensly.ui.navigation
 import android.content.Context
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraphBuilder
@@ -40,7 +42,11 @@ import app.lensly.core.vault.VAULT_DAMAGED
 import app.lensly.core.vault.VaultDeviceLockedException
 import app.lensly.core.vault.VaultAuthRequiredException
 import app.lensly.core.vault.VaultException
+import app.lensly.core.vault.VaultKeystoreUnavailableException
 import app.lensly.core.vault.VaultKeystore
+import app.lensly.ui.flow.PasswordCheck
+import app.lensly.ui.flow.PasswordCheckWork
+import app.lensly.ui.flow.checkAppPassword
 import app.lensly.ui.gate.CreatePasswordScreen
 import app.lensly.ui.gate.CreatePasswordState
 import app.lensly.ui.gate.BIOMETRIC_OFF_NOTICE
@@ -52,6 +58,8 @@ import app.lensly.ui.gate.DURESS_UNFINISHED_TITLE
 import app.lensly.ui.gate.UnavailableScreen
 import app.lensly.ui.gate.UnlockScreen
 import app.lensly.ui.gate.eraseWarning
+import app.lensly.ui.theme.LenslyClearTheme
+import app.lensly.ui.wallet.PasswordStep
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -71,8 +79,14 @@ object GateRoutes {
     /** The Keystore refuses the vault's keys until the phone is unlocked with its PIN, pattern or password. */
     const val DEVICE_LOCKED = "device-locked"
 
+    /** The Keystore threw a temporary fault, so nothing was checked or erased; the owner can try again. */
+    const val KEYSTORE_UNAVAILABLE = "keystore-unavailable"
+
     /** Shown once the vault is open, before home, when a lock cut a Duress setup short (#3820). */
     const val DURESS_UNFINISHED = "duress-unfinished"
+
+    /** Asks for the App Password again, over the screen that opened a system file picker, before the hidden area shows (see [askAppPasswordAgain]). */
+    const val CONFIRM_PASSWORD = "confirm-password"
 
     /** Vault files without a whole vault. Nothing is created over them, so the owner clears the app's data. */
     const val DAMAGED = "damaged"
@@ -82,12 +96,13 @@ object GateRoutes {
 }
 
 internal const val DEVICE_LOCKED_DETAIL = "Lock the phone, unlock it with its PIN, pattern or password, then try again."
+internal const val KEYSTORE_UNAVAILABLE_DETAIL = "The phone's key service did not answer. Try again."
 
 private const val NO_SCREEN_LOCK_DETAIL =
     "Set a screen lock first. The vault is tied to it, so the vault cannot be created without one."
 
 /**
- * The gate's two pages, unlock and unavailable, as one look. [CoverGateLook] draws the camera cover's screens, which Lensly keeps. An app
+ * The gate's pages, unlock, unavailable and the App Password asked again, as one look. [CoverGateLook] draws the camera cover's screens, which Lensly keeps. An app
  * that wants another look passes its own to [hiddenArea]. The routes, the counts and the state stay the same, and a look only words and
  * draws them.
  */
@@ -97,10 +112,14 @@ interface GateLook {
     @Composable fun Unavailable(detail: String?, onClose: () -> Unit)
 
     @Composable fun DuressUnfinished(onClose: () -> Unit)
+
+    /** The App Password asked again while the vault is open. [ConfirmPasswordStep] draws it in the look's theme and words. */
+    @Composable fun ConfirmPassword(state: UnlockUi)
 }
 
 /**
- * What the unlock page shows. [refused] is true from a refused try until the next one starts, so a look can react to each refusal. [triesLeft]
+ * What the unlock page shows. [refused] is true from a refused try until the next one starts, so a look can react to each refusal.
+ * [declined] is true from a try whose device check the owner did not pass, which stays counted, until the next one starts. [triesLeft]
  * is set when the warning is due (see [app.lensly.core.vault.FailureDelay.WARN_TRIES_LEFT]). [waitMs] is the Failure Delay still to run, counted
  * down, or null when none runs.
  */
@@ -115,6 +134,7 @@ class UnlockUi(
     val onKey: (Char) -> Unit,
     val onBackspace: () -> Unit,
     val onSubmit: () -> Unit,
+    val declined: Boolean = false,
 )
 
 /** The camera cover's gate: the pages Lensly shows, which are today's unlock and unavailable screens. */
@@ -126,6 +146,7 @@ object CoverGateLook : GateLook {
             busy = state.busy,
             warning = if (state.biometricOff) BIOMETRIC_OFF_NOTICE else state.triesLeft?.let(::eraseWarning),
             refused = state.refused,
+            declined = state.declined,
             onKey = state.onKey,
             onBackspace = state.onBackspace,
             onSubmit = state.onSubmit,
@@ -140,6 +161,34 @@ object CoverGateLook : GateLook {
     @Composable
     override fun DuressUnfinished(onClose: () -> Unit) {
         UnavailableScreen(onClose = onClose, title = DURESS_UNFINISHED_TITLE, message = DURESS_UNFINISHED_MESSAGE)
+    }
+
+    @Composable
+    override fun ConfirmPassword(state: UnlockUi) {
+        LenslyClearTheme { ConfirmPasswordStep(state, ::eraseWarning) }
+    }
+}
+
+/** The App Password step that the settings changes use, for the App Password asked again. [warningOf] words the tries left before the erase. */
+@Composable
+fun ConfirmPasswordStep(state: UnlockUi, warningOf: (Int) -> String) {
+    HiddenBackdrop {
+        PasswordStep(
+            busy = state.busy,
+            length = state.length,
+            onKey = state.onKey,
+            onBackspace = state.onBackspace,
+            onSubmit = state.onSubmit,
+            onBack = state.onClose,
+            modifier = Modifier,
+            title = "Application Password",
+            prompt = "Enter your Application Password to continue.",
+            stepCount = 1,
+            warning = state.triesLeft?.let(warningOf),
+            refused = state.refused,
+            cancelled = state.declined,
+            waitMs = state.waitMs,
+        )
     }
 }
 
@@ -166,11 +215,18 @@ fun NavGraphBuilder.hiddenArea(
         composable(GateRoutes.GATE) { HiddenBackdrop { GateRoute(navController, gate, home, newVault) } }
         composable(GateRoutes.CREATE_PASSWORD) { HiddenBackdrop { CreatePasswordRoute(navController, gate, home) } }
         composable(GateRoutes.UNLOCK) { HiddenBackdrop { UnlockRoute(navController, gate, home, warmUp, biometric, gateLook) } }
+        // It shows at once: a slide would draw the screen beneath it meanwhile.
+        composable(GateRoutes.CONFIRM_PASSWORD, enterTransition = { EnterTransition.None }) {
+            HiddenBackdrop { ConfirmPasswordRoute(navController, gate, gateLook) }
+        }
         notice(GateRoutes.UNAVAILABLE, navController, gate) {
             gateLook.Unavailable(detail = gate.vault.refusal(appName), onClose = { leaveHidden(navController, gate) })
         }
         notice(GateRoutes.DEVICE_LOCKED, navController, gate) {
             gateLook.Unavailable(detail = DEVICE_LOCKED_DETAIL, onClose = { leaveHidden(navController, gate) })
+        }
+        notice(GateRoutes.KEYSTORE_UNAVAILABLE, navController, gate) {
+            gateLook.Unavailable(detail = KEYSTORE_UNAVAILABLE_DETAIL, onClose = { leaveHidden(navController, gate) })
         }
         notice(GateRoutes.DAMAGED, navController, gate) {
             gateLook.Unavailable(detail = VAULT_DAMAGED, onClose = { leaveHidden(navController, gate) })
@@ -225,6 +281,16 @@ fun leaveHidden(navController: NavHostController, gate: VaultGate) {
 }
 
 /**
+ * Keeps the vault open, but puts [GateRoutes.CONFIRM_PASSWORD] over the current screen, which leaves the composition and keeps its place and its
+ * saved state. A right App Password goes back to it, and everything else locks. The need for the password is kept with the open session
+ * ([VaultGate.confirmDue]), so a recreated activity, or a new one, meets it too. With no open session it leaves the hidden area.
+ */
+internal fun askAppPasswordAgain(navController: NavHostController, gate: VaultGate) {
+    if (!gate.requireConfirm()) return leaveHidden(navController, gate)
+    navController.navigate(GateRoutes.CONFIRM_PASSWORD) { launchSingleTop = true }
+}
+
+/**
  * Moves within the hidden graph. The gate and password screens behind the new screen are removed.
  *
  * From the camera cover this does nothing: a lock has already left the hidden area, and the screen it left, still composed while it
@@ -238,10 +304,32 @@ fun NavHostController.openHidden(route: String) {
 }
 
 /**
- * The outcome of creating or unlocking the vault from a screen. [Cancelled] is a device check the owner did not pass; nothing
- * is opened or changed, and the owner can try again.
+ * The outcome of creating or unlocking the vault from a screen. [Declined] is an unlock whose device check the owner did not pass: the try
+ * stays counted. [Cancelled] counts nothing: a creation whose device check was not passed, or a vault locked while the unlock ran. After
+ * either one nothing is opened, and the owner can try again.
  */
-enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, DeviceLocked }
+enum class GateOutcome { Opened, Rejected, Erased, Unavailable, Cancelled, Declined, DeviceLocked, KeystoreUnavailable }
+
+/**
+ * Leaves the App Password step after a [createVault] that opened nothing. A vault that was created stays, so the step is never shown again
+ * for it: an unlock that was declined or cancelled goes on at the unlock page, which treats [outcome] as its own. Returns false when nothing
+ * was created and the owner can type the password again, so the step stays.
+ */
+fun NavHostController.leaveCreate(gate: VaultGate, outcome: GateOutcome): Boolean {
+    when (outcome) {
+        GateOutcome.Declined, GateOutcome.Cancelled -> {
+            if (!gate.vault.exists()) return false
+            openHidden(GateRoutes.UNLOCK)
+            // From the camera cover openHidden does nothing, and there is no unlock page to tell.
+            currentBackStackEntry?.takeIf { it.destination.route == GateRoutes.UNLOCK }
+                ?.let { ViewModelProvider.create(it)[GateWork::class].run { outcome } }
+        }
+        GateOutcome.DeviceLocked -> openHidden(GateRoutes.DEVICE_LOCKED)
+        GateOutcome.KeystoreUnavailable -> openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
+        else -> openHidden(GateRoutes.UNAVAILABLE)
+    }
+    return true
+}
 
 @Composable
 private fun GateRoute(navController: NavHostController, gate: VaultGate, home: String, newVault: String) {
@@ -286,6 +374,9 @@ internal class GateWork : ViewModel() {
     var outcome by mutableStateOf<GateOutcome?>(null)
         private set
 
+    /** The owner declined the device check of the last try, which was counted. Kept here, so a rotation does not drop the notice (#4339). */
+    var declined by mutableStateOf(false)
+
     /** Runs [work], which zeroes any password it was given. */
     fun run(work: suspend () -> GateOutcome) {
         busy = true
@@ -320,9 +411,7 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
         when (outcome) {
             null -> return@LaunchedEffect
             GateOutcome.Opened -> navController.openHidden(home)
-            // Nothing was created, so the owner types the password again.
-            GateOutcome.Cancelled -> state = CreatePasswordState(step = CreateStep.Enter)
-            else -> navController.openHidden(GateRoutes.UNAVAILABLE)
+            else -> if (!navController.leaveCreate(gate, outcome)) state = CreatePasswordState(step = CreateStep.Enter)
         }
         work.routed()
     }
@@ -377,7 +466,7 @@ private fun CreatePasswordRoute(navController: NavHostController, gate: VaultGat
  * wait is over, and while none runs. The count uses the monotonic clock, so a moved wall clock does not change it.
  */
 @Composable
-private fun rememberWaitLeft(remainingMs: Long?): State<Long?> = produceState(remainingMs, remainingMs) {
+internal fun rememberWaitLeft(remainingMs: Long?): State<Long?> = produceState(remainingMs, remainingMs) {
     if (remainingMs == null) return@produceState
     val end = SystemClock.elapsedRealtime() + remainingMs
     while (true) {
@@ -438,12 +527,18 @@ private fun UnlockRoute(
                 triesLeft = gate.triesBeforeErase()
                 waitMs = gate.vault.waitRemainingMs()
             }
-            // A cancelled check counted no try, and the field was cleared on submit, so nothing is read again.
-            GateOutcome.Cancelled -> Unit
+            // A device authentication the owner declined leaves the try counted, for every password, so the page says so, and the warning
+            // and the wait are read again. It is no refused password: no refusal is announced. The field was cleared on submit.
+            GateOutcome.Declined, GateOutcome.Cancelled -> {
+                work.declined = outcome == GateOutcome.Declined
+                triesLeft = gate.triesBeforeErase()
+                waitMs = gate.vault.waitRemainingMs()
+            }
             // The last allowed try erased the vault, so the owner leaves as after any wipe.
             GateOutcome.Erased -> leaveHidden(navController, gate)
             GateOutcome.Unavailable -> navController.openHidden(GateRoutes.UNAVAILABLE)
             GateOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
+            GateOutcome.KeystoreUnavailable -> navController.openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
         }
         work.routed()
     }
@@ -453,6 +548,7 @@ private fun UnlockRoute(
     fun askBiometric() {
         if (biometric == null || asking || !biometric.isOn()) return
         asking = true
+        work.declined = false
         scope.launch {
             try {
                 launch(Dispatchers.IO) { runCatching { warmUp(context) } }
@@ -466,6 +562,7 @@ private fun UnlockRoute(
                     BiometricOutcome.Declined -> {}
                     BiometricOutcome.TurnedOff -> biometricOff = true
                     BiometricOutcome.DeviceLocked -> navController.openHidden(GateRoutes.DEVICE_LOCKED)
+                    BiometricOutcome.KeystoreUnavailable -> navController.openHidden(GateRoutes.KEYSTORE_UNAVAILABLE)
                 }
             } finally {
                 asking = false
@@ -478,6 +575,7 @@ private fun UnlockRoute(
             length = length,
             busy = work.busy,
             refused = refused,
+            declined = work.declined,
             triesLeft = triesLeft,
             biometricOff = biometricOff,
             waitMs = waitLeft,
@@ -502,6 +600,7 @@ private fun UnlockRoute(
                 length = 0
                 biometricOff = false
                 refused = false
+                work.declined = false
                 // The app's warm-up runs while the key is derived, so what Home shows is ready when it opens.
                 scope.launch(Dispatchers.IO) { runCatching { warmUp(context) } }
                 work.run { unlockWith(gate, password) }
@@ -511,20 +610,93 @@ private fun UnlockRoute(
 }
 
 /**
+ * The App Password asked again (see [askAppPasswordAgain]). A right password goes back to the screen beneath. A wrong one stays here and counts as
+ * at every App Password step. Back, an erase, a vault that cannot be checked and a lock from elsewhere all end locked on the cover.
+ */
+@Composable
+private fun ConfirmPasswordRoute(navController: NavHostController, gate: VaultGate, gateLook: GateLook) {
+    val work = viewModel { PasswordCheckWork() }
+    val buffer = remember { PasswordBuffer() }
+    var length by remember { mutableIntStateOf(0) }
+    var triesLeft by remember { mutableStateOf<Int?>(null) }
+
+    BackHandler { leaveHidden(navController, gate) }
+    DisposableEffect(Unit) {
+        onDispose { buffer.clear() }
+    }
+    // A vault that is locked while this page shows, or was when the process restarted on it, has nothing to go back to.
+    val open = gate.openSession() != null
+    LaunchedEffect(open) {
+        if (!open && navController.currentDestination?.route == GateRoutes.CONFIRM_PASSWORD) leaveHidden(navController, gate)
+    }
+    // Read each time the password is asked, so the warning counts the wrong try just made.
+    LaunchedEffect(work.checking) { if (!work.checking) triesLeft = gate.triesBeforeErase() }
+    // The result is routed by the screen on show, so one that ends while a rotation recreates the screen is still routed.
+    val result = work.result
+    LaunchedEffect(result) {
+        when (result) {
+            null -> return@LaunchedEffect
+            PasswordCheck.Accepted -> if (gate.confirmed()) navController.popBackStack(GateRoutes.CONFIRM_PASSWORD, inclusive = true)
+            PasswordCheck.Rejected, PasswordCheck.Delayed, PasswordCheck.Cancelled -> work.left = result
+            PasswordCheck.Erased, PasswordCheck.Unavailable -> leaveHidden(navController, gate)
+        }
+        work.routed()
+    }
+
+    gateLook.ConfirmPassword(
+        UnlockUi(
+            length = length,
+            busy = work.checking,
+            refused = work.left == PasswordCheck.Rejected,
+            declined = work.left == PasswordCheck.Cancelled,
+            triesLeft = triesLeft,
+            biometricOff = false,
+            waitMs = rememberDelayLeft(work.left == PasswordCheck.Delayed) { gate.waitRemainingMs() },
+            onClose = { leaveHidden(navController, gate) },
+            onKey = { c ->
+                if (!work.checking && buffer.append(c)) length = buffer.length
+            },
+            onBackspace = {
+                if (!work.checking) {
+                    buffer.backspace()
+                    length = buffer.length
+                }
+            },
+            onSubmit = submit@{
+                if (work.checking || buffer.isEmpty()) return@submit
+                val password = buffer.toCharArray()
+                buffer.clear()
+                length = 0
+                work.check({ checkAppPassword(gate, it) }, password)
+            },
+        ),
+    )
+}
+
+/**
  * Creates the vault with [password], then opens it with the same password. [app.lensly.core.vault.Vault.create]
- * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path.
+ * zeroes the array it is given, so it gets a copy. The original is zeroed here, on every path. A lock during the creation keeps the new
+ * vault locked and gives [GateOutcome.Cancelled] before the unlock runs, so no try is counted and no Failure Delay starts. The caller
+ * routes any outcome but [GateOutcome.Opened] with [leaveCreate], since the vault may be on disk.
  */
 suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try {
+    val epoch = gate.unlockEpoch()
     if (gate.vault.create(password.copyOf()) != CreateResult.Created) {
         GateOutcome.Unavailable
+    } else if (gate.unlockEpoch() != epoch) {
+        GateOutcome.Cancelled
     } else {
-        when (val outcome = unlockWith(gate, password)) {
-            GateOutcome.Rejected, GateOutcome.Cancelled -> GateOutcome.Unavailable
+        when (val outcome = unlockWith(gate, password, epoch)) {
+            GateOutcome.Rejected -> GateOutcome.Unavailable
             else -> outcome
         }
     }
 } catch (e: VaultAuthRequiredException) {
     GateOutcome.Cancelled
+} catch (e: VaultDeviceLockedException) {
+    GateOutcome.DeviceLocked
+} catch (e: VaultKeystoreUnavailableException) {
+    GateOutcome.KeystoreUnavailable
 } catch (e: VaultException) {
     GateOutcome.Unavailable
 } finally {
@@ -532,13 +704,12 @@ suspend fun createVault(gate: VaultGate, password: CharArray): GateOutcome = try
 }
 
 /**
- * Unlocks with [password], which the vault zeroes, and keeps the session if the vault was not locked meanwhile, else the result is
- * [GateOutcome.Cancelled].
+ * Unlocks with [password], which the vault zeroes, and keeps the session if the vault was not locked since [epoch], else the result is
+ * [GateOutcome.Cancelled]. A declined device check gives [GateOutcome.Declined].
  * A deleted vault key erases the vault inside the unlock, so it gives [GateOutcome.Erased]. Any other vault error, such as a damaged
  * vault or a Keystore refusal, gives [GateOutcome.Unavailable].
  */
-internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutcome {
-    val epoch = gate.unlockEpoch()
+internal suspend fun unlockWith(gate: VaultGate, password: CharArray, epoch: Long = gate.unlockEpoch()): GateOutcome {
     return try {
         when (val result = gate.vault.unlock(password)) {
             is UnlockResult.Unlocked -> {
@@ -553,9 +724,12 @@ internal suspend fun unlockWith(gate: VaultGate, password: CharArray): GateOutco
             UnlockResult.Erased -> GateOutcome.Erased
         }
     } catch (e: VaultAuthRequiredException) {
-        GateOutcome.Cancelled
+        // Only the vault's hardware step asks, after the try is counted and before a right password clears the count.
+        GateOutcome.Declined
     } catch (e: VaultDeviceLockedException) {
         GateOutcome.DeviceLocked
+    } catch (e: VaultKeystoreUnavailableException) {
+        GateOutcome.KeystoreUnavailable
     } catch (e: VaultException) {
         GateOutcome.Unavailable
     }

@@ -312,7 +312,9 @@ private fun suggestionColumns(width: Dp): Int {
 
 /**
  * One of the 24 slots. A filled slot shows its number and word at its start, so the numbers line up in columns, and tapping it edits that
- * word. The active slot has a 2 dp ink edge. An empty slot shows only its number, in the middle. Every slot is the same width.
+ * word. The active slot has a 2 dp ink edge. An empty slot shows only its number, in the middle. Every slot is the same width. The
+ * hidden row of a filled slot fills the slot's content width whatever the word, so its accessibility bounds do not reveal the word's
+ * letter count.
  */
 @Composable
 private fun WordSlot(
@@ -347,7 +349,7 @@ private fun WordSlot(
     ) {
         val label = "Word ${index + 1} of ${Mnemonic.WORD_COUNT}"
         Row(
-            modifier = if (filled) Modifier.hiddenFromAccessibility(label) else Modifier,
+            modifier = if (filled) Modifier.fillMaxWidth().hiddenFromAccessibility(label) else Modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

@@ -34,6 +34,7 @@ import app.lensly.ui.navigation.leaveHidden
 import app.lensly.ui.navigation.openAddressBookFor
 import app.lensly.ui.navigation.openHidden
 import app.lensly.ui.navigation.rememberAddressBook
+import app.lensly.ui.navigation.rememberDelayLeft
 import app.lensly.ui.navigation.rememberInternalAccounts
 import app.lensly.ui.qr.ScanScreen
 import app.lensly.ui.qr.ShowQrScreen
@@ -121,7 +122,7 @@ internal fun SignWalletRoute(
             val notes = remember(ready, book, ownAccounts) { notesNow(ready, book, ownAccounts) }
             AppReviewStep(ready, notes.notes, networks, ticked, flow::tick, flow::approve, flow::leave, openAddress, notes.bookUnread)
         }
-        is SignStep.AppConfirming -> ConfirmPasswordRoute(busy = shown.busy, refused = shown.refused, gate = gate, onConfirm = flow::confirm)
+        is SignStep.AppConfirming -> ConfirmPasswordRoute(shown, gate = gate, onConfirm = flow::confirm)
         is SignStep.Signature -> ShowQrScreen(
             title = "Signature",
             subtitle = "Scan this with your online wallet",
@@ -190,7 +191,8 @@ internal fun notesNow(ready: AppPrepared.Ready, book: Result<List<AddressBookEnt
  * The typed characters are copied out, and the buffer is cleared, on every submit.
  */
 @Composable
-private fun ConfirmPasswordRoute(busy: Boolean, refused: Boolean, gate: VaultGate, onConfirm: (CharArray) -> Unit) {
+private fun ConfirmPasswordRoute(step: SignStep.AppConfirming, gate: VaultGate, onConfirm: (CharArray) -> Unit) {
+    val busy = step.busy
     val buffer = remember { PasswordBuffer() }
     var length by remember { mutableIntStateOf(0) }
     var triesLeft by remember { mutableStateOf<Int?>(null) }
@@ -204,7 +206,9 @@ private fun ConfirmPasswordRoute(busy: Boolean, refused: Boolean, gate: VaultGat
         length = length,
         busy = busy,
         warning = triesLeft?.let(::eraseWarning),
-        refused = refused,
+        refused = step.refused,
+        cancelled = step.cancelled,
+        waitMs = rememberDelayLeft(step.delayed) { gate.waitRemainingMs() },
         onKey = { c ->
             if (!busy && buffer.append(c)) length = buffer.length
         },

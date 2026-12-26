@@ -1,1 +1,0 @@
-The action dock shows its four actions in two rows of two at a text size of 150% or more, so no label is cut. Buttons, rows and the testnet label wrap their text and grow at large text sizes instead of clipping it.

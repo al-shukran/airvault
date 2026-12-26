@@ -24,13 +24,18 @@ class EthSignature(
     }
 
     companion object {
-        /** Decodes a scanned ur:eth-signature. A UR of any other type is rejected. */
-        fun decode(ur: UR): Result {
+        /**
+         * Decodes a scanned ur:eth-signature. A UR of any other type is rejected. A map key outside 1 to 4 is refused with "unknown map key",
+         * unless [allowUnknownKeys] is true: the pairing announced that its Lensly may add keys to its signature responses (feature 2 of
+         * version 9, [app.lensly.app.export.PairingCodec.FEATURE_MAY_ADD_SIGNATURE_KEYS]), so such a key is ignored, as an older reader of that
+         * Lensly would. A Lensly that did not announce it never sends a key outside 1 to 4, and one that does is refused.
+         */
+        fun decode(ur: UR, allowUnknownKeys: Boolean = false): Result {
             if (ur.type != EthSignatureEncoder.UR_TYPE) {
                 return Result.Rejected("This QR code is not an Ethereum signature.")
             }
             return try {
-                Result.Ok(parse(ur.cborBytes))
+                Result.Ok(parse(ur.cborBytes, allowUnknownKeys))
             } catch (e: MalformedPayloadException) {
                 Result.Rejected(e.message ?: "malformed payload")
             } catch (e: RuntimeException) {
@@ -39,13 +44,15 @@ class EthSignature(
             }
         }
 
-        private fun parse(cbor: ByteArray): EthSignature {
+        private fun parse(cbor: ByteArray, allowUnknownKeys: Boolean): EthSignature {
             val dict = Cbor.decode(cbor) as? Cbor.Dict ?: malformed("payload is not a CBOR map")
             val fields = HashMap<Long, Cbor>()
             for ((key, value) in dict.entries) {
                 val number = (key as? Cbor.Uint ?: malformed("map key must be an unsigned integer")).value
                 if (fields.put(number, value) != null) malformed("duplicate map key")
             }
+            // A repeated key refuses as a duplicate first, as it did before unknown keys were refused; a key outside 1 to 4 is refused next.
+            if (!allowUnknownKeys && fields.keys.any { it !in 1L..4L }) malformed("unknown map key")
 
             val requestId = requestIdOf(fields[1L] ?: malformed("requestId is missing"))
             val signature = signatureOf(fields[2L], "signature")

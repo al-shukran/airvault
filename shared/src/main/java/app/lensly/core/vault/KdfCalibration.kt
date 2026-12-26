@@ -1,5 +1,8 @@
 package app.lensly.core.vault
 
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
 import kotlin.math.ceil
 
 /**
@@ -42,5 +45,67 @@ object KdfCalibration {
             }
         }
         return KdfParams(memoryKiB = memory, iterations = iterations)
+    }
+
+    private const val MIN_MEMORY_KIB = 8 * 1024
+    private const val MAX_MEMORY_KIB = 256 * 1024
+    private const val MAX_RECORD_ITERATIONS = 64
+    private val RECORD_MAGIC = "LNSK".toByteArray(Charsets.US_ASCII)
+    private const val RECORD_VERSION: Byte = 1
+    private const val RECORD_BYTES = 4 + 1 + 4 + 4 + 4
+
+    /**
+     * Reads the device's saved Argon2id parameters from [file], or null when it is missing, unreadable, or not a valid record. It holds
+     * no vault data and is stored outside the vault folder, so a gallery try before setup or a new vault can use it.
+     */
+    fun readRecord(file: File): KdfParams? = try {
+        if (!file.isFile) {
+            null
+        } else {
+            val bytes = file.readBytes()
+            if (bytes.size != RECORD_BYTES) {
+                null
+            } else {
+                val buffer = ByteBuffer.wrap(bytes)
+                val magic = ByteArray(RECORD_MAGIC.size).also { buffer.get(it) }
+                if (!magic.contentEquals(RECORD_MAGIC) || buffer.get() != RECORD_VERSION) {
+                    null
+                } else {
+                    val memory = buffer.getInt()
+                    val iterations = buffer.getInt()
+                    val parallelism = buffer.getInt()
+                    if (memory in MIN_MEMORY_KIB..MAX_MEMORY_KIB && iterations in 1..MAX_RECORD_ITERATIONS && parallelism == 1) {
+                        KdfParams(memoryKiB = memory, iterations = iterations, parallelism = parallelism)
+                    } else {
+                        null
+                    }
+                }
+            }
+        }
+    } catch (e: IOException) {
+        null
+    } catch (e: SecurityException) {
+        null
+    }
+
+    /** Saves [params] for later processes beside the vault. A failure leaves no usable record, and the caller keeps its cached parameters. */
+    fun writeRecord(file: File, params: KdfParams) {
+        if (params.memoryKiB !in MIN_MEMORY_KIB..MAX_MEMORY_KIB || params.iterations !in 1..MAX_RECORD_ITERATIONS || params.parallelism != 1) return
+        val bytes = ByteBuffer.allocate(RECORD_BYTES)
+            .put(RECORD_MAGIC)
+            .put(RECORD_VERSION)
+            .putInt(params.memoryKiB)
+            .putInt(params.iterations)
+            .putInt(params.parallelism)
+            .array()
+        try {
+            file.parentFile?.mkdirs()
+            writeAtomically(file, bytes)
+            file.parentFile?.let { syncDirectory(it) }
+        } catch (e: IOException) {
+            // The next calibration tries again; this process uses the parameters it already has.
+        } catch (e: SecurityException) {
+            // Same as above.
+        }
     }
 }

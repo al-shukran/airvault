@@ -1,0 +1,1 @@
+A password typed too soon after a wrong or cancelled try now shows how long to wait, such as "Next try in 38 s", on every page that asks for the Application Password. Before, nothing showed, and a screen reader said that the password did not work. Turning the phone no longer hides the notice on Export Account and Pair Wallet.

@@ -47,7 +47,7 @@ class ArrivalNotifications(private val context: Context) : ArrivalNotice {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setSmallIcon(R.drawable.ic_camera)
             .setContentTitle(COVER_TITLE)
             .setContentText(COVER_TEXT)
             .setContentIntent(open)

@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * Debug-only: a demo vault with a fixed App Password and the pairing of a throwaway wallet, so Lumio's screens open on an emulator without a
- * camera, a password keypad or a physical Lensly. Launch with `adb shell am start -n app.lumio/.DebugDemoActivity --es debugDemoSeed "'<24 words>'"`; the mnemonic is never committed.
+ * camera, a password keypad or a physical Lensly. The shell launches it through [DebugDemoActivity] with the `debugDemoSeed` extra; the mnemonic
+ * is never committed.
  *
  * The vault is created when none exists, and opened when it holds this password. The pairing is decoded by the scan, so it is checked as a
  * camera scan checks it, then saved as the review saves it. Testnet is selected, and the Ethereum and native balances are read as a first sync

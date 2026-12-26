@@ -41,6 +41,12 @@ class UnlockScreenTest {
     private val typed = StringBuilder()
 
     @Test
+    fun theWarningOfTheLastTrySaysWhatACancelDoes() {
+        assertEquals("2 tries left before this vault is erased", eraseWarning(2))
+        assertEquals("1 try left before this vault is erased. Cancelling the screen lock erases it too.", eraseWarning(1))
+    }
+
+    @Test
     fun aRefusedTryIsAnnouncedPoliteAndDrawsNothing() {
         setUnlock(refused = true)
 

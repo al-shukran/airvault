@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import app.lensly.ui.camera.EntryGesture
 import app.lensly.ui.flow.ShredStep
+import app.lensly.ui.navigation.CoverGateLook
 import app.lensly.ui.navigation.REMOVE_DURESS_COPY
+import app.lensly.ui.navigation.UnlockUi
 import app.lensly.ui.settings.EntryGesturePracticeStep
 import app.lensly.ui.theme.LenslyClearTheme
 import app.lensly.ui.wallet.PasswordStep
@@ -49,6 +51,25 @@ class SettingsRedesignScreenshotTest {
             title = "Hidden Entry Gesture",
             prompt = "Enter your Application Password to change the gesture.",
             stepCount = 2,
+        )
+    }
+
+    /** The App Password asked again on the way back from the file picker: the same step, alone, so it has no step line. */
+    @Test
+    fun confirmPasswordAgain() = compose.snapshot("confirm_password_again", theme = { it() }) {
+        CoverGateLook.ConfirmPassword(
+            UnlockUi(
+                length = 6,
+                busy = false,
+                refused = false,
+                triesLeft = null,
+                biometricOff = false,
+                waitMs = null,
+                onClose = {},
+                onKey = {},
+                onBackspace = {},
+                onSubmit = {},
+            ),
         )
     }
 

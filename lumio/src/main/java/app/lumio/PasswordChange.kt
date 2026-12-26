@@ -17,8 +17,17 @@ sealed interface PasswordChange {
     /** The new password is not acceptable, or its repeat differs. Nothing was checked against the current password. */
     data class NewPassword(val problem: NewPasswordProblem) : PasswordChange
 
-    /** The current password is not the App Password, or a Failure Delay is running. Nothing changed. */
+    /** The current password is not the App Password. Nothing changed. */
     data object WrongCurrent : PasswordChange
+
+    /** A Failure Delay is running, so the current password was not judged and no try was counted. Nothing changed. */
+    data object Delayed : PasswordChange
+
+    /** The device check of the current password was cancelled or failed. Nothing changed, the vault stays open, and the try stays counted. */
+    data object Cancelled : PasswordChange
+
+    /** The device check that writing the new password needs was declined. Nothing changed, the vault stays open, and no try is counted. */
+    data object WriteDeclined : PasswordChange
 
     /** The vault was locked before the change could run. Nothing changed. */
     data object Locked : PasswordChange
@@ -41,6 +50,8 @@ suspend fun changeLumioPassword(gate: VaultGate, current: CharArray, password: C
     when (checkAppPassword(gate, current)) {
         PasswordCheck.Accepted -> Unit
         PasswordCheck.Rejected -> return PasswordChange.WrongCurrent
+        PasswordCheck.Delayed -> return PasswordChange.Delayed
+        PasswordCheck.Cancelled -> return PasswordChange.Cancelled
         PasswordCheck.Unavailable -> return PasswordChange.Unavailable
         PasswordCheck.Erased -> return PasswordChange.Erased
     }
@@ -51,6 +62,7 @@ suspend fun changeLumioPassword(gate: VaultGate, current: CharArray, password: C
                 if (outcome.reason == PolicyReason.TOO_SHORT) NewPasswordProblem.TooShort else NewPasswordProblem.TooWeak,
             )
         ChangeOutcome.Locked -> PasswordChange.Locked
+        ChangeOutcome.WriteDeclined -> PasswordChange.WriteDeclined
         else -> PasswordChange.Unavailable
     }
 }

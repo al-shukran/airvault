@@ -25,8 +25,16 @@ enum class BiometricEnableOutcome {
 
 /** Where turning Biometric Unlock on is: the App Password, then the biometric prompt, then the outcome. */
 sealed interface BiometricEnableStep {
-    /** The App Password is asked. [busy] while the check and the biometric prompt run. A wrong password returns here with nothing shown. */
-    data class Password(val busy: Boolean, val refused: Boolean = false) : BiometricEnableStep
+    /**
+     * The App Password is asked. [busy] while the check and the biometric prompt run. A wrong password returns here with nothing shown, and a
+     * cancelled device check with [cancelled] set. A try made during a Failure Delay returns with [delayed] set, whatever password it was.
+     */
+    data class Password(
+        val busy: Boolean,
+        val refused: Boolean = false,
+        val cancelled: Boolean = false,
+        val delayed: Boolean = false,
+    ) : BiometricEnableStep
 
     /** Turning on has ended, and [outcome] says how. */
     data class Ended(val outcome: BiometricEnableOutcome) : BiometricEnableStep
@@ -43,7 +51,7 @@ interface BiometricEnablePorts {
 
 /**
  * Turns Biometric Unlock on. The owner re-enters the App Password, and only a right one reaches the biometric prompt that seals the Vault
- * Key. A wrong password, or one refused during a Failure Delay, changes nothing and shows nothing. It has no Android types.
+ * Key. A wrong password changes nothing and shows nothing, and one given during a Failure Delay shows the remaining wait. It has no Android types.
  */
 class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
     private val mutex = Mutex()
@@ -63,6 +71,8 @@ class BiometricEnableFlow(private val ports: BiometricEnablePorts) {
                         if (ports.enable()) BiometricEnableOutcome.ON else BiometricEnableOutcome.OFF,
                     )
                     PasswordCheck.Rejected -> BiometricEnableStep.Password(busy = false, refused = true)
+                    PasswordCheck.Delayed -> BiometricEnableStep.Password(busy = false, delayed = true)
+                    PasswordCheck.Cancelled -> BiometricEnableStep.Password(busy = false, cancelled = true)
                     PasswordCheck.Erased -> BiometricEnableStep.Ended(BiometricEnableOutcome.ERASED)
                     PasswordCheck.Unavailable -> BiometricEnableStep.Ended(BiometricEnableOutcome.UNAVAILABLE)
                 }

@@ -48,6 +48,9 @@ class VaultGate private constructor(
     /** The tries left before erase to warn with, as [Vault.triesBeforeErase] says. */
     suspend fun triesBeforeErase(): Int? = vault.triesBeforeErase()
 
+    /** The Failure Delay still to run, or 0 when none runs, as [Vault.waitRemainingMs] says. It counts no try and changes nothing. */
+    suspend fun waitRemainingMs(): Long = vault.waitRemainingMs()
+
     /**
      * Saves the Failure Delay cap and the erase count behind the App Password, as [Vault.setFailureLimits] does: a wrong password counts as
      * a wrong try, and the last allowed one erases the vault.
@@ -90,6 +93,15 @@ class VaultGate private constructor(
 
     /** The attachment kept for the open session, or null while the vault is locked or the app keeps none. */
     fun sessionAttachment(): SessionAttachment? = holder.sessionAttachment()
+
+    /** Whether the App Password must be given again before a screen may use the open session, as [VaultHolder.confirmDue] says. */
+    fun confirmDue(): Boolean = holder.confirmDue()
+
+    /** Asks for the App Password again, as [VaultHolder.requireConfirm] does. False while the vault is locked. */
+    internal fun requireConfirm(): Boolean = holder.requireConfirm()
+
+    /** Ends what [requireConfirm] asked for, after an accepted App Password. False when a lock came first. */
+    internal fun confirmed(): Boolean = holder.confirmed()
 
     /** Marks the start of an unlock. Pass the value to [adopt]. */
     fun unlockEpoch(): Long = holder.unlockEpoch()

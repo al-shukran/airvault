@@ -17,7 +17,7 @@ import java.io.File
  * [closeDatabase] closes the database first, and a close that throws skips none of the erase. The stores outside the vault are erased even when the vault cannot be deleted, and then the vault's
  * [app.lensly.core.vault.VaultException] reaches the caller. The vault's erase is then finished the next time the gate opens.
  */
-internal fun eraseLumioStores(
+internal suspend fun eraseLumioStores(
     gate: LumioGate,
     databaseFile: File,
     lock: LockSettingsStore,

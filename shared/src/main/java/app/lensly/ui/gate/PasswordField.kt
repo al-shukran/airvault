@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.components.DotProgress
 import app.lensly.ui.theme.ClearAirPalette
@@ -52,11 +55,13 @@ fun PasswordField(
     length: Int,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    // In a short window the Lensly box is 48 dp, not 56 (see PasswordStep).
+    compact: Boolean = false,
 ) {
     val description = if (length == 0) "Password empty" else "$length characters entered"
     val clear = LocalLenslyClearPalette.current
     if (clear != null) {
-        ClearPasswordField(length, description, modifier, onClick, clear)
+        ClearPasswordField(length, description, modifier, onClick, clear, if (compact) CLEAR_FIELD_HEIGHT_COMPACT else CLEAR_FIELD_HEIGHT)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -103,13 +108,13 @@ fun PasswordField(
 }
 
 @Composable
-private fun ClearPasswordField(length: Int, description: String, modifier: Modifier, onClick: (() -> Unit)?, palette: ClearAirPalette) {
+private fun ClearPasswordField(length: Int, description: String, modifier: Modifier, onClick: (() -> Unit)?, palette: ClearAirPalette, minHeight: Dp) {
     val scale = LocalDensity.current.fontScale.coerceAtLeast(1f)
     val shape = RoundedCornerShape(CLEAR_FIELD_CORNER)
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = CLEAR_FIELD_HEIGHT)
+            .heightIn(min = minHeight)
             .clip(shape)
             .border(CLEAR_FIELD_EDGE, palette.ink, shape)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
@@ -142,13 +147,14 @@ private fun ClearPasswordField(length: Int, description: String, modifier: Modif
  * The line under a password field. Its height is the same whatever it shows, so the keyboard below never moves.
  *
  * With [working] set, a progress row shows, and [text] sits beside it. Otherwise [text] is shown in [tone], or the line
- * is empty when [text] is null. Its text is announced as it changes.
+ * is empty when [text] is null. Its text is announced as it changes, unless [announced] is false.
  */
 @Composable
 fun GateStatusLine(
     text: String?,
     modifier: Modifier = Modifier,
     working: Boolean = false,
+    announced: Boolean = true,
     tone: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Row(
@@ -169,11 +175,26 @@ fun GateStatusLine(
         if (text != null) {
             Text(
                 text = labelCase(text),
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                modifier = if (announced) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
                 style = MaterialTheme.typography.labelMedium,
                 color = tone,
             )
         }
+    }
+}
+
+/**
+ * The lines under the password field of an App Password check that is not running: [DEVICE_CHECK_NOTICE] when the last device check was
+ * [cancelled], and [warning], the tries left before the erase. Both show together: the notice never takes the warning's place. After a try made
+ * during a Failure Delay, [waitMs] is the wait still to run, shown in the notice's place. It changes each second, so it is not a live region:
+ * [RefusalAnnouncement] speaks it once (#4339).
+ */
+@Composable
+fun CheckNotices(cancelled: Boolean, warning: String?, waitMs: Long? = null) {
+    Column {
+        if (cancelled) GateStatusLine(text = DEVICE_CHECK_NOTICE)
+        if (waitMs != null) GateStatusLine(text = waitNotice(waitMs), announced = false)
+        if (warning != null) GateStatusLine(text = warning)
     }
 }
 
@@ -184,16 +205,20 @@ const val REFUSED_ANNOUNCEMENT = "That password did not work. Try again."
  * Announces a refused try to a screen reader and draws nothing, so the screen looks as it did. The node stays composed, and its
  * description is set only while [refused] is true, so each refusal is a new change for the screen reader to announce. It takes no
  * room in the layout but is one pixel large, over the content above it: a node with empty bounds is left out of the accessibility tree.
+ *
+ * A try made during a Failure Delay was not judged, so it is no refusal: the wait is announced instead, as [waitMs] first gives it, and not again
+ * as it counts down (#4339).
  */
 @Composable
-fun RefusalAnnouncement(refused: Boolean) {
+fun RefusalAnnouncement(refused: Boolean, waitMs: Long? = null) {
+    val wait = remember(waitMs == null) { waitMs?.let(::waitNotice) }
     Spacer(
         Modifier.layout { measurable, _ ->
             val pixel = measurable.measure(Constraints.fixed(1, 1))
             layout(0, 0) { pixel.place(0, -1) }
         }.semantics {
             liveRegion = LiveRegionMode.Polite
-            if (refused) contentDescription = REFUSED_ANNOUNCEMENT
+            (if (refused) REFUSED_ANNOUNCEMENT else wait)?.let { contentDescription = it }
         },
     )
 }
@@ -207,6 +232,7 @@ private val DASH_HEIGHT = 2.dp
 private val STATUS_HEIGHT = 24.dp
 private val CLEAR_STATUS_HEIGHT = 18.dp
 private val CLEAR_FIELD_HEIGHT = 56.dp
+private val CLEAR_FIELD_HEIGHT_COMPACT = 48.dp
 private val CLEAR_FIELD_EDGE = 2.dp
 private val CLEAR_FIELD_CORNER = 16.dp
 private val CLEAR_DOT_DIAMETER = 10.dp

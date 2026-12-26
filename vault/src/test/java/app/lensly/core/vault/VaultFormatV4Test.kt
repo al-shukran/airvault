@@ -292,7 +292,7 @@ class VaultFormatV4Test {
         rig.keys.hardwareAuthRequired = false
         real.close()
 
-        assertEquals(DuressResult.Failed, result)
+        assertEquals(DuressResult.Declined, result)
         assertEquals(before, recordContents(rig))
     }
 

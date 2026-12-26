@@ -91,11 +91,14 @@ fun ShowSecretScreen(
     onFinish: () -> Unit = onDone,
     /** The line near the erase on the password step, such as "2 tries left before this vault is erased". */
     warning: String? = null,
+    waitMs: Long? = null,
 ) = LenslyClearTheme {
     when (step) {
         is RevealStep.Password -> PasswordStep(
             busy = step.busy,
             refused = step.refused,
+            cancelled = step.cancelled,
+            waitMs = waitMs,
             length = passwordLength,
             onKey = onKey,
             onBackspace = onBackspace,
