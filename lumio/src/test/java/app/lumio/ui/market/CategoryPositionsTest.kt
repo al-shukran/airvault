@@ -25,6 +25,7 @@ import app.lumio.ui.kit.RowStack
 import java.math.BigDecimal
 import java.time.ZoneId
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -47,6 +48,7 @@ class CategoryPositionsTest {
     private val at = 49_320_000L // 13:42 UTC
     private val demo = PositionAccount("Demo 0", "0x1")
     private var retried = 0
+    private var disclosed = 0
     private val opened = mutableListOf<String>()
 
     private fun supplied(usd: Double, asset: String = "USDC", amount: String = "2500") =
@@ -77,6 +79,7 @@ class CategoryPositionsTest {
                         nowMs = at + 120_000L,
                         zone = ZoneId.of("UTC"),
                         addressReaders = addressReaders,
+                        onAddressDisclosureShown = { disclosed++ },
                     )
                 }
             }
@@ -133,6 +136,7 @@ class CategoryPositionsTest {
 
         says("To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter.")
         says("No Solana App")
+        assertTrue("the chip with no app did not report the disclosure", disclosed > 0)
     }
 
     @Test
