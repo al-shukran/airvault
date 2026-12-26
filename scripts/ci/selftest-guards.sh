@@ -474,6 +474,34 @@ mutate_dependabot 'del(.updates[] | select(.package-ecosystem == "github-actions
 expect_dependabot_error "a github-actions entry with no groups" 'no group of the github-actions entry'
 mutate_dependabot '(.updates[] | select(.package-ecosystem == "github-actions") | .groups.codeql-action.patterns) = ["actions/checkout"]'
 expect_dependabot_error "a codeql-action group that does not cover github/codeql-action/*" 'no group of the github-actions entry'
+# Every updates entry of dependabot.yml, a new one too, waits at least 7 days, and nothing in its cooldown shortens the wait.
+for ecosystem in github-actions gradle; do
+    entry="(.updates[] | select(.package-ecosystem == \"$ecosystem\"))"
+    mutate_dependabot "del($entry | .cooldown)"
+    expect_dependabot_error "a $ecosystem entry with no cooldown" 'sets no cooldown default-days'
+    mutate_dependabot "$entry.cooldown.default-days = 6"
+    expect_dependabot_error "a $ecosystem entry with default-days: 6" 'cooldown default-days 6'
+done
+for key in semver-major-days semver-minor-days semver-patch-days; do
+    mutate_dependabot ".updates[0].cooldown.$key = 1"
+    expect_dependabot_error "a cooldown with $key: 1" "cooldown $key 1"
+done
+for key in include exclude; do
+    mutate_dependabot ".updates[0].cooldown.$key = [\"*\"]"
+    expect_dependabot_error "a cooldown with an $key list" "cooldown key $key"
+done
+mutate_dependabot '.updates[0].cooldown = {"semver-major-days": 30}'
+expect_dependabot_error "a cooldown with no default-days" 'sets no cooldown default-days'
+mutate_dependabot '.updates[0].cooldown.default-days = "7"'
+expect_dependabot_error "a default-days that is not a number" 'cooldown default-days'
+mutate_dependabot '.updates += [{"package-ecosystem": "cargo", "directory": "/islands", "schedule": {"interval": "weekly"}}]'
+expect_dependabot_error "a new entry with no cooldown" 'entry 3 (cargo) sets no cooldown'
+mutate_dependabot '.updates = []'
+expect_dependabot_error "a dependabot.yml with no updates entry" 'list of updates'
+awk '{ print } /default-days: 7/ { print "      <<: {exclude: [\"*\"]}" }' .github/dependabot.yml >"$work/dependabot.yml"
+expect_dependabot_error "a cooldown that merges in an exclude list" 'merge key'
+mutate_dependabot '.updates[].cooldown = {"default-days": 14, "semver-major-days": 30, "semver-patch-days": 7}'
+expect_pass "longer cooldowns" dependabot_with
 mutate codeql.yml 'sed:s|codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c|codeql-action/init@0000000000000000000000000000000000000000|'
 expect_environment_error "a codeql-action init pinned at another SHA than analyze" 'pinned at more than one SHA'
 # nightly.yml: a job runs check-reproducible-build.sh on the schedule only, and report needs it (#1944).
