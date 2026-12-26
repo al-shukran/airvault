@@ -13,6 +13,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,8 +148,9 @@ fun SecuritySettingsPage(
 ) {
     val enabled = biometric.on || biometric.canEnable
     // The sheet belongs to the page, not to its scrolling column: a sheet needs the page's bounds to cover it. The dialog is a window of its own.
-    var sheetOpen by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<AutoLock?>(null) }
+    // The sheet and the Auto-Lock dialog survive a rotation, with the dialog's notice or wait (#4358).
+    var sheetOpen by rememberSaveable { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<AutoLock?>(null) }
     pending?.let { choice ->
         AutoLockPasswordDialog(
             choice = choice,

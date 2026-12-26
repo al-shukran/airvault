@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -114,9 +115,10 @@ internal fun AutoLockPasswordDialog(
     val scope = rememberCoroutineScope()
     // A zeroable buffer, never a String (#3720).
     val password = remember { TypedPassword() }
-    var error by remember { mutableStateOf<String?>(null) }
+    // The notice and the wait survive a rotation while the dialog stays open (#4358).
+    var error by rememberSaveable { mutableStateOf<String?>(null) }
     // The last try was made during a Failure Delay. Typing does not end the wait, so it does not clear this, as it clears an error.
-    var delayed by remember { mutableStateOf(false) }
+    var delayed by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var tries by remember { mutableStateOf<Int?>(null) }
     DisposableEffect(Unit) { onDispose { password.clear() } }

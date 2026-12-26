@@ -43,6 +43,22 @@ class DelayLeftTest {
         compose.onNodeWithContentDescription("Next try in", substring = true).assertDoesNotExist()
     }
 
+    /**
+     * A try refused in the last second of the Failure Delay finds the wait over when the step reads it: it still shows and speaks the
+     * shortest wait, "Next try in 1 s", for a second, and then the wait goes (#4358).
+     */
+    @Test
+    fun aTryRefusedInTheLastSecondShowsAndSpeaksTheShortestWait() {
+        remaining = 0L
+        show()
+        text("Next try in 1 s").assertExists()
+        spoken("Next try in 1 s").assertExists()
+
+        pass(1_000)
+        compose.onNodeWithText("Next try in", substring = true, ignoreCase = true, useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Next try in", substring = true).assertDoesNotExist()
+    }
+
     @Test
     fun aSecondDelayedTryReadsAndSpeaksTheWaitAgain() {
         show()
