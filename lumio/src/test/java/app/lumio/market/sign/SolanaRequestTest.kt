@@ -709,6 +709,16 @@ class SolanaRequestTest {
         assertTrue(SolanaLine.Lookup("Token Mint", Base58.encode(table), 7) in lines, "$lines")
     }
 
+    /** A lookup-table slot that no instruction uses gives the sheet the lookup-table warning, as it gives Lensly's review. */
+    @Test
+    fun anUnusedLookupTableAccountIsWarnedAbout() {
+        val unusedSlot = byteArrayOf(0x80.toByte()) + transfer + byteArrayOf(1) + ByteArray(32) { 5 } + byteArrayOf(1, 7, 0)
+        val warning = "Some accounts come from address lookup tables. Lensly cannot check those addresses offline."
+
+        assertFalse(warning in sheetOf(transfer).warnings)
+        assertTrue(warning in sheetOf(unusedSlot).warnings, "${sheetOf(unusedSlot).warnings}")
+    }
+
     /** #4173: with no Try Again left after an unknown outcome, the site is told that the send is not confirmed. */
     @Test
     fun anUnknownSendThatIsThenRefusedForGoodIsAnsweredNotConfirmed() = runBlocking {

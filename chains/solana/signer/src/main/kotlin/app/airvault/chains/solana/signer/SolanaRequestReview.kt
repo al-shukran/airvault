@@ -24,7 +24,10 @@ enum class SolanaWarning {
      */
     DURABLE_NONCE,
 
-    /** An account comes from an address lookup table. The table is not in the request, so Lensly cannot check the address offline. */
+    /**
+     * An account comes from an address lookup table, whether or not an instruction uses it. The table is not in the request, so Lensly cannot
+     * check the address offline.
+     */
     LOOKUP_TABLE,
 
     /** A token transfer or a token account creation names a mint the token list does not hold. Lensly shows the mint, and no name. */
@@ -222,7 +225,7 @@ class SolanaRequestReview internal constructor(
             if (instructions.any { it is SolanaInstruction.AdvanceNonce }) add(SolanaWarning.DURABLE_NONCE)
             if (instructions.any { it is SolanaInstruction.TokenTransfer }) add(SolanaWarning.DECIMALS_UNKNOWN)
             if (mints.any { tokenOf(it) == null }) add(SolanaWarning.UNKNOWN_TOKEN)
-            if (lookups.isNotEmpty()) add(SolanaWarning.LOOKUP_TABLE)
+            if (lookups.isNotEmpty() || unusedAccounts.any { it is SolanaMessageAccount.Lookup }) add(SolanaWarning.LOOKUP_TABLE)
             if (instructions.any { it.isToken2022Transfer }) add(SolanaWarning.TOKEN_2022)
             if (instructions.any { it.handsOverControl }) add(SolanaWarning.HANDS_OVER_CONTROL)
             if (instructions.any { it is SolanaInstruction.TokenApprove && it.amount == 0uL }) add(SolanaWarning.ZERO_APPROVAL)
