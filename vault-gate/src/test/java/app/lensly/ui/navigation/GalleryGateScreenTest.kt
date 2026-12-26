@@ -200,14 +200,14 @@ class GalleryGateScreenTest {
     }
 
     @Test
-    fun aTryWithoutAVaultRunsTheStretchesOfAWrongTryAndSavesNothing() {
+    fun aTryWithoutAVaultRunsTheStretchOfAWrongTryAndSavesNothing() {
         val vault = newVault()
         val nfc = timedTry(vault, WRONG)
         val notNfc = timedTry(vault, NOT_NFC)
         assertEquals(emptyList(), tmp.root.walkTopDown().filter { it.isFile }.toList(), "a try without a vault saved a file")
         assertEquals(1, nfc.second, "one stretch for an NFC password")
-        assertEquals(2, notNfc.second, "two stretches for a password not in NFC")
-        assertTrue(nfc.first >= PASS_MS && notNfc.first >= 2 * PASS_MS, "the stretches run: nfc=$nfc notNfc=$notNfc")
+        assertEquals(1, notNfc.second, "one stretch for a password not in NFC")
+        assertTrue(nfc.first >= PASS_MS && notNfc.first >= PASS_MS, "the stretch runs: nfc=$nfc notNfc=$notNfc")
 
         // With a vault, the vault's own stretch runs, and the gate adds none.
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
@@ -244,7 +244,7 @@ class GalleryGateScreenTest {
         compose.onNodeWithContentDescription("1 characters entered").assertExists()
     }
 
-    /** A gallery try with no vault runs the placeholder with the parameters a vault created afterwards stores, once per stretch. */
+    /** A gallery try with no vault runs the placeholder with the parameters a vault created afterwards stores, once. */
     @Test
     fun aTryWithoutAVaultStretchesWithTheParametersAVaultCreatedAfterwardsUses() {
         val calls = mutableListOf<KdfParams>()
@@ -258,11 +258,11 @@ class GalleryGateScreenTest {
 
         calls.clear()
         assertEquals(null, runBlocking { galleryStoreFor(vault, layout.value, NOT_NFC.toCharArray()) })
-        assertEquals(listOf(KDF, KDF), calls, "a password not in NFC runs two stretches, as a wrong try does")
+        assertEquals(listOf(KDF), calls, "a password not in NFC runs one stretch, as a wrong try does")
 
         calls.clear()
         assertEquals(CreateResult.Created, runBlocking { vault.create(APP.toCharArray()) })
-        // The vault stores the same parameters the no-vault stretches ran at.
+        // The vault stores the same parameters the no-vault stretch ran at.
         assertTrue(calls.isNotEmpty() && calls.all { it == KDF }, "create used the same parameters: $calls")
     }
 
@@ -353,7 +353,7 @@ class GalleryGateScreenTest {
         const val PASS_MS = 100L
         const val WRONG = "Zx8#Vb2!Nm5\$Qw7%Ld4"
 
-        /** Not in NFC (an e and a combining acute), so a try derives the typed text's key and its NFC form's. */
+        /** Not in NFC (an e and a combining acute). A try derives its NFC form, once, as for any password. */
         const val NOT_NFC = "Zx8#Vb2!Nm5\$Qw7%Le\u0301"
     }
 }

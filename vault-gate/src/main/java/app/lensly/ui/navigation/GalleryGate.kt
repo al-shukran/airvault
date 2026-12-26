@@ -14,7 +14,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.lensly.app.VaultGate
-import app.lensly.core.vault.PasswordForm
 import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultException
@@ -49,8 +48,8 @@ import kotlinx.coroutines.withContext
  * with no screen lock, the gate goes on to the unlock without the check. A prompt that the unlock then shows is the unlock's own:
  * declining it leaves the try counted, and on the last allowed try it erases the vault, whichever password was typed.
  *
- * With no vault, [Vault.unlock] refuses at once. The gate then runs the stretches that a wrong try on a vault runs (one, or two for a
- * password not in NFC): [Vault.spendNoVaultStretch] derives one placeholder with the device's saved Argon2id parameters, which vault
+ * With no vault, [Vault.unlock] refuses at once. The gate then runs the one stretch that a wrong try on a vault runs:
+ * [Vault.spendNoVaultStretch] derives one placeholder with the device's saved Argon2id parameters, which vault
  * creation also stores in the header, so neither path recalibrates with the load at the moment of the try and both do the same KDF work
  * (#3477). The gate warms that calibration before it accepts a password; the first calibration on a new device happens there and is saved
  * for later tries and vault creation. The placeholder input is not secret, and no password is stretched. It then calls the device check
@@ -80,9 +79,7 @@ suspend fun galleryStoreFor(
             password.fill(NUL)
             return@withContext null
         }
-        // Both are read before the unlock, which zeroes the password.
         val noVault = !vault.exists()
-        val stretches = stretchesOfAWrongTry(password)
         try {
             when (val result = vault.unlock(password)) {
                 is UnlockResult.Unlocked -> {
@@ -96,9 +93,7 @@ suspend fun galleryStoreFor(
                 UnlockResult.Rejected -> {
                     if (noVault) {
                         withContext(Dispatchers.Default) {
-                            repeat(stretches) {
-                                if (stretchPass != null) stretchPass() else vault.spendNoVaultStretch()
-                            }
+                            if (stretchPass != null) stretchPass() else vault.spendNoVaultStretch()
                         }
                         vault.spendDeviceCheckKeyUse()
                     }
@@ -115,13 +110,6 @@ suspend fun galleryStoreFor(
     }
 
 private const val NUL = 0.toChar()
-
-/** The stretches of a wrong try on a vault: one, and one more for the NFC form of a password that is not in NFC. */
-private fun stretchesOfAWrongTry(password: CharArray): Int {
-    val nfc = PasswordForm.nfcOrNull(password) ?: return 1
-    nfc.fill(NUL)
-    return 2
-}
 
 /**
  * Whether no vault can ever exist on this device: there is none before setup, and [Vault.canNeverCreate] is true. Any doubt keeps the

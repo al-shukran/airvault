@@ -1912,7 +1912,7 @@ import sys
 base = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 out = pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
-CALL_MARK = "        val derivations = if (nfc == null) 1 else 2\n"
+CALL_MARK = "        val counted = token.counted\n"
 HELPER_MARK = "    /** The wrong try that [counted] holds"
 CLASS_MARK = "    private companion object {\n"
 STRETCH = "deriveSoftKey(password, ByteArray(16), KdfParams(0, 0, 0))"
