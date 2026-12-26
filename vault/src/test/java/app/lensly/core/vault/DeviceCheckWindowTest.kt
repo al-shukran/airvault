@@ -20,9 +20,8 @@ class DeviceCheckWindowTest {
     }
 
     @Test
-    fun theMarginIsFarLongerThanThePasswordStretchesOfOneTry() {
-        // A password that is not in NFC is stretched twice, each for about the calibration target.
-        val stretchesMs = 2 * KdfCalibration.TARGET_MS
-        assertTrue(VaultKeystore.DEVICE_CHECK_MARGIN_SECONDS * 1000L >= 5 * stretchesMs)
+    fun theMarginIsFarLongerThanThePasswordStretchOfOneTry() {
+        // Every password is stretched once, for about the calibration target.
+        assertTrue(VaultKeystore.DEVICE_CHECK_MARGIN_SECONDS * 1000L >= 10 * KdfCalibration.TARGET_MS)
     }
 }

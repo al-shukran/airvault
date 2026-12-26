@@ -1783,40 +1783,23 @@ class Vault constructor(
      * checked. Otherwise the try is counted first, so a try that a restart or an error cuts short still counts. A password that opens
      * neither slot is a wrong try, and it is [Checked.Refused] too, unless it is the owner's last allowed wrong try: that erases the
      * vault instead, and the result is [Checked.Erased]. Otherwise the result holds the slot the password opened, and the caller closes
-     * it. Both slots are tried with the one derivation, so the decoy costs what the real vault costs. Every password that is checked runs
-     * the same hardware step, at the unlock as at a check that never promotes: a wrong password runs it on random bytes, so it asks for
+     * it. Both slots are tried with the one derivation, of the NFC form of [password], so the decoy costs what the real vault costs. Every
+     * password that is checked runs the same hardware step, at the unlock as at a check that never promotes: a wrong password runs it on random bytes, so it asks for
      * device authentication whenever an App or Duress Password does, and a step that throws ends the try alike for all three. On the last
      * allowed try a step that does not finish (a cancelled prompt, a Keystore failure) erases the vault, for every password, the App
      * Password too.
      */
     private suspend fun checkPasswordLocked(password: CharArray, promote: Boolean): Checked {
-        val nfc = PasswordForm.nfcOrNull(password)
-        try {
-            return checkPasswordLocked(password, nfc, promote)
-        } finally {
-            nfc?.fill('\u0000')
-        }
-    }
-
-    /**
-     * The check of [checkPasswordLocked], with [nfc], the NFC form of [password], or null when [password] is NFC already. A password that
-     * is not NFC derives two keys, the typed text's and its NFC form's, always both and in that order, so the cost depends on the form
-     * typed and never on the outcome: a real, a decoy and a wrong password pay the same stretches, and the try is counted once. The stretch
-     * dominates the cost. Every password then runs one [hardwareStep], a wrong one on random bytes. The typed text's key wins
-     * when both open a slot, so a vault made from the raw text keeps opening. A vault made now holds the NFC form.
-     */
-    private suspend fun checkPasswordLocked(password: CharArray, nfc: CharArray?, promote: Boolean): Checked {
         // An erase that left no record runs again before anything else, and no password is tried until it is recorded.
         if (eraseOwed) return erasedCheck()
         if (!layout.exists()) return Checked.Refused
         // The saved state is checked, and the try counted, before any password is stretched. Only that check makes the token the stretch
         // takes (see [FailureChecked]), so a stretch cannot come first.
-        val derivations = if (nfc == null) 1 else 2
         val token = when (val check = checkFailureStateLocked()) {
             is FailureCheck.Counted -> check.token
             // During a delay the password is not checked, so it counts as neither a pass nor a failure. The KDF still runs
             // once, on a fixed input, so a refused attempt takes as long as a real one.
-            is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check, derivations)
+            is FailureCheck.Refused -> return refusedAfterSpendingKdfTime(check)
             FailureCheck.Erased -> return Checked.Erased
             FailureCheck.EraseOwed -> return Checked.Refused
         }
@@ -1825,20 +1808,14 @@ class Vault constructor(
         val counted = token.counted
 
         // A slot key that is gone for good, as a hardware key is, leaves a vault that no password opens: it is erased.
-        val typedKey = try {
+        val softKey = try {
             withContext(Dispatchers.Default) { unlockSoftKey(token, password) }
         } catch (e: VaultKeyInvalidatedException) {
             return erasedCheck()
         }
-        var nfcKey: ByteArray? = null
-        var handedKey: ByteArray? = null
+        var handedOver = false
         try {
-            nfcKey = nfc?.let { form -> withContext(Dispatchers.Default) { unlockSoftKey(token, form) } }
-            val typedOpened = slotsOpenedBy(typedKey, contents)
-            val nfcOpened = if (nfcKey == null) emptyList() else slotsOpenedBy(nfcKey, contents)
-            val useNfc = typedOpened.isEmpty() && nfcOpened.isNotEmpty()
-            val softKey = if (useNfc) nfcKey!! else typedKey
-            val opened = if (useNfc) nfcOpened else typedOpened
+            val opened = slotsOpenedBy(softKey, contents)
             if (opened.size > 1) {
                 // Two slots opening under one password is a damaged file, which is unverifiable, so the vault is erased.
                 return erasedCheck()
@@ -1869,14 +1846,13 @@ class Vault constructor(
                 return wrongTry(counted)
             }
             val success = if (VaultRole.isDecoy(role)) counted else store.recordSuccess(counted, clock)
-            handedKey = softKey
+            handedOver = true
             return Checked.Opened(OpenedSlot(token, softKey, vaultKey, role, step.realSlot, success))
         } catch (e: VaultKeyInvalidatedException) {
             // A key that is gone for good, whichever step finds it, leaves a vault that no password opens.
             return erasedCheck()
         } finally {
-            if (handedKey !== typedKey) Arrays.fill(typedKey, 0)
-            if (nfcKey != null && handedKey !== nfcKey) Arrays.fill(nfcKey, 0)
+            if (!handedOver) Arrays.fill(softKey, 0)
         }
     }
 
@@ -2028,7 +2004,7 @@ class Vault constructor(
                     val real = realSlotOf(contents, vaultKey)
                     val decoy = 1 - real
                     // A new App Password that opens the decoy slot would open both vaults. It is refused as a weak one is.
-                    if (opensSlot(newPassword, softKey, header, contents, decoy)) {
+                    if (openSoftLayer(softKey, contents, decoy) != null) {
                         return CreateResult.PolicyRejected(PolicyReason.WEAK_SCORE)
                     }
                     val realSlot = withHardwareAuth {
@@ -2068,7 +2044,7 @@ class Vault constructor(
                 val softKey = withContext(Dispatchers.Default) { deriveStoredKey(duressPassword, header.salt, header.kdf, header.format) }
                 try {
                     // The Duress Password may not open the slot of the session that sets it: one password must never open both vaults.
-                    if (opensSlot(duressPassword, softKey, header, contents, own)) return DuressResult.SameAsAppPassword
+                    if (openSoftLayer(softKey, contents, own) != null) return DuressResult.SameAsAppPassword
                     return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate, fillRecords)
                 } finally {
                     Arrays.fill(softKey, 0)
@@ -2470,11 +2446,11 @@ class Vault constructor(
 
     /**
      * [spendKdfTime], then the uses of the device check key, then the refusal. A try that is checked runs one [hardwareStep] after
-     * its stretches, so a refused try calls a hardware-backed key there as often, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
+     * its stretch, so a refused try calls a hardware-backed key there as often, with no prompt (see [useDeviceCheckKeyQuietly]). A slot
      * key that is gone for good leaves a vault no password opens, so that is erased instead.
      */
-    private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused, derivations: Int): Checked = try {
-        spendKdfTime(refused, derivations)
+    private suspend fun refusedAfterSpendingKdfTime(refused: FailureCheck.Refused): Checked = try {
+        spendKdfTime(refused)
         useDeviceCheckKeyQuietly()
         Checked.Refused
     } catch (e: VaultKeyInvalidatedException) {
@@ -2482,14 +2458,12 @@ class Vault constructor(
     }
 
     /**
-     * [derivations] stretches of a refused try, each through [unlockSoftKey] on its fixed input, which is not secret. The results are
-     * discarded. Runs on [Dispatchers.Default].
+     * The one stretch of a refused try, through [unlockSoftKey] on its fixed input, which is not secret. The result is discarded. Runs on
+     * [Dispatchers.Default].
      */
-    private suspend fun spendKdfTime(refused: FailureCheck.Refused, derivations: Int) {
-        repeat(derivations) {
-            val out = withContext(Dispatchers.Default) { unlockSoftKey(refused) }
-            Arrays.fill(out, 0)
-        }
+    private suspend fun spendKdfTime(refused: FailureCheck.Refused) {
+        val out = withContext(Dispatchers.Default) { unlockSoftKey(refused) }
+        Arrays.fill(out, 0)
     }
 
     /**
@@ -2798,11 +2772,17 @@ class Vault constructor(
     }
 
     /**
-     * The stretch of an unlock: [password], or its NFC form, under the header that [token] verified. It takes the [FailureChecked] token, which only
+     * The stretch of an unlock: the NFC form of [password], under the header that [token] verified. It takes the [FailureChecked] token, which only
      * [checkFailureStateLocked] makes after the count is saved, so an unlock cannot stretch a password before the check. Runs like [deriveSoftKey].
      */
-    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray =
-        deriveSoftKey(password, token.header.salt, token.header.kdf, token.header.format)
+    private fun unlockSoftKey(token: FailureChecked, password: CharArray): ByteArray {
+        val nfc = PasswordForm.nfcOrNull(password)
+        try {
+            return deriveSoftKey(nfc ?: password, token.header.salt, token.header.kdf, token.header.format)
+        } finally {
+            nfc?.fill('\u0000')
+        }
+    }
 
     /**
      * The stretch of a refused try: [CALIBRATION_PASSWORD], a fixed input that is not secret, under the header that [refused] verified. It spends
@@ -2825,28 +2805,6 @@ class Vault constructor(
             return deriveSoftKey(nfc ?: password, salt, kdf, format)
         } finally {
             nfc?.fill('\u0000')
-        }
-    }
-
-    /**
-     * True when [password] would open slot [index], typed as it is or as its NFC form, which is how an unlock tries it. [storedKey] is the
-     * key of the NFC form. An NFC [password] is also tried as its NFD form, which a 1.2.0 slot may be sealed from, since the keyboard that
-     * typed it may emit either. A new password must open no slot but its own, whichever form is typed.
-     */
-    private suspend fun opensSlot(password: CharArray, storedKey: ByteArray, header: VaultHeader, contents: VaultKeyFile.Contents, index: Int): Boolean {
-        // The other form is derived even after a match, so a match costs what a miss costs.
-        val opensAsStored = openSoftLayer(storedKey, contents, index) != null
-        val other = if (PasswordForm.isNfc(password)) PasswordForm.nfdOrNull(password) else password
-        if (other == null) return opensAsStored
-        try {
-            val otherKey = withContext(Dispatchers.Default) { deriveSoftKey(other, header.salt, header.kdf, header.format) }
-            try {
-                return openSoftLayer(otherKey, contents, index) != null || opensAsStored
-            } finally {
-                Arrays.fill(otherKey, 0)
-            }
-        } finally {
-            if (other !== password) other.fill('\u0000')
         }
     }
 

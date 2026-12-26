@@ -5,28 +5,17 @@ import android.icu.text.Normalizer2
 import java.nio.CharBuffer
 
 /**
- * The Unicode form of a password. A password is stored (derived) from its NFC form, so the same visible text derives one key whichever
- * form the keyboard emits. A vault made before this rule derived from the raw text, so an unlock also tries the typed text as it came.
+ * The Unicode form of a password. A password is stored and tried (derived) from its NFC form only, so the same visible text derives one
+ * key whichever form is typed.
  * A BIP39 passphrase is salted in its NFKD form ([nfkdOrNull]).
  */
 object PasswordForm {
     /** Test seam: receives the buffer a normalisation used, after it was wiped. */
     internal var bufferSeen: ((StringBuilder) -> Unit)? = null
 
-    /** True when [password] is NFC already. */
-    fun isNfc(password: CharArray): Boolean {
-        val nfc = nfcOrNull(password) ?: return true
-        nfc.fill('\u0000')
-        return false
-    }
-
     /** The NFC form of [password] as a new array, or null when [password] is NFC already. The caller zeroes the result. */
     fun nfcOrNull(password: CharArray): CharArray? =
         if (isAscii(password)) null else formOrNull(CharBuffer.wrap(password), Normalizer2.getNFCInstance())
-
-    /** The NFD form of [password] as a new array, or null when [password] is NFD already. The caller zeroes the result. */
-    fun nfdOrNull(password: CharArray): CharArray? =
-        if (isAscii(password)) null else formOrNull(CharBuffer.wrap(password), Normalizer2.getNFDInstance())
 
     /** The NFKD form of a BIP39 [passphrase] as a new array, or null when it is NFKD already (#3066). The caller zeroes the result. */
     fun nfkdOrNull(passphrase: CharArray): CharArray? =

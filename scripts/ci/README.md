@@ -209,7 +209,7 @@ states why the callers matter, and a new caller needs a review under it before i
 ## Unlock stretch — `check-unlock-stretch.sh`
 
 Runs in the `static` step, with no Gradle. It reads the tokens of `vault/src/main/java/app/lensly/core/vault/Vault.kt` (or the file it is
-given), and checks five rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`, `opensSlot`,
+given), and checks five rules. (a) A name that reaches a password stretch (`deriveSoftKey`, `deriveStoredKey`,
 `calibrateKdf`, `KdfCalibration`, `argon2*`, the PBKDF2 and scrypt names, and reflection) is named only inside a Vault function on its
 allowed list, each with a reason; `unlockSoftKey` names only `deriveSoftKey`. (b) Every `unlockSoftKey` takes `FailureChecked` or
 `FailureCheck.Refused` first. (c) `FailureChecked` is built by one factory, `count`, which only `checkFailureStateLocked` calls. (d) The

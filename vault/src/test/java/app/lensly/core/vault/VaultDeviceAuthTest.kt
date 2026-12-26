@@ -403,23 +403,21 @@ class VaultDeviceAuthTest {
     }
 
     @Test
-    fun aSlotKeyLostWhileTheNfcFormIsDerivedErasesTheVault() {
-        val lossy = LosesSlotKeyOnSecondUse(keys)
+    fun aSlotKeyLostWhileThePasswordIsDerivedErasesTheVault() {
+        val lossy = LosesSlotKey(keys)
         val own = Vault(VaultLayout(File(tmp.root, "nfc")), lossy, clock, KDF)
         assertEquals(CreateResult.Created, runBlocking { own.create(APP.toCharArray()) })
         lossy.armed = true
 
-        // A password that is not in NFC derives two keys, the typed text's first and then its NFC form's.
         assertEquals(UnlockResult.Erased, runBlocking { own.unlock(DECOMPOSED.toCharArray()) })
         assertFalse(own.exists())
     }
 
-    private class LosesSlotKeyOnSecondUse(private val inner: MemoryKeystore) : VaultKeys by inner {
+    private class LosesSlotKey(private val inner: MemoryKeystore) : VaultKeys by inner {
         var armed = false
-        private var uses = 0
 
         override fun slotMac(message: ByteArray): ByteArray {
-            if (armed && ++uses > 1) throw VaultKeyInvalidatedException("The vault's slot key is missing from the Keystore.")
+            if (armed) throw VaultKeyInvalidatedException("The vault's slot key is missing from the Keystore.")
             return inner.slotMac(message)
         }
     }
