@@ -432,6 +432,7 @@ class SettingsPagesTest {
         assertFalse(accepted)
         compose.typeOnKeyboard("the right one")
         compose.onNodeWithText("Change").performClick()
+        compose.waitForIdle()
         assertTrue(accepted)
     }
 
