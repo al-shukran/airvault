@@ -3,6 +3,7 @@ package app.lumio.market.sign
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.signer.SolSignResponse
@@ -815,6 +816,22 @@ class SolanaRequestTest {
 
         assertEquals(Base58.encode(ByteArray(32) { 7 }), read.keyWarning!!.key)
         assertEquals("app.drift.trade", read.keyWarning!!.host)
+    }
+
+    @Test
+    fun theKeySheetOfAGrantShowsTheWarningsOfTheTransaction() = runBlocking<Unit> {
+        val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+        val request = driftRequest("app.drift.trade")
+        val read = solana.read(request)
+        val call = async { solana.handOff(request, read) }
+        until { flow.open != null }
+
+        compose.setContent { ClearAirTheme { assertNotNull(flow.open?.job?.sheet).invoke({}, {}) } }
+
+        compose.onNodeWithText("Allow Trading Without Lensly?").assertExists()
+        compose.onNodeWithText("Neither Lumio nor Lensly can confirm the amounts. This request can move funds from this account.").assertExists()
+        flow.cancel()
+        call.await()
     }
 
     @Test
