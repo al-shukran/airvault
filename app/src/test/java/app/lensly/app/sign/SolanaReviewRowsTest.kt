@@ -166,6 +166,32 @@ class SolanaReviewRowsTest {
         assertEquals(emptyList(), solanaRows(transaction(v0FromLookupTable(data = le32(9)))).filter { it.first.startsWith("Unused") })
     }
 
+    /**
+     * A lookup-table slot that no instruction uses is shown with the lookup-table warning, whether the message loads it as writable or as
+     * read-only, and also when no instruction uses any other slot. An unused static account has no such warning.
+     */
+    @Test
+    fun anUnusedLookupAccountIsShownWithTheLookupTableWarning() {
+        val send = legacy(keys = listOf(key(1), key(9), SYSTEM), instructions = listOf(transfer(from = 0, to = 1, lamports = 5L)))
+        // One table whose slot 5 is loaded: first as a writable account, then as a read-only one.
+        for (slots in listOf(byteArrayOf(1, 5, 0), byteArrayOf(0, 1, 5))) {
+            val review = transaction(byteArrayOf(0x80.toByte()) + send + byteArrayOf(1) + Base58.decode(TABLE) + slots)
+            assertEquals(
+                "lookup table $TABLE, index 5 (can't be checked offline)",
+                solanaRows(review).toMap()["Unused Lookup Account"],
+            )
+            val warning = review.toReview().warnings.single()
+            assertEquals(Danger.CAUTION, warning.level)
+            assertEquals("Some accounts come from address lookup tables. Lensly cannot check those addresses offline.", warning.message)
+        }
+        val unusedStatic = legacy(
+            keys = listOf(key(1), key(9), key(5), SYSTEM),
+            instructions = listOf(transfer(from = 0, to = 1, lamports = 5L, program = 3)),
+        )
+        assertEquals(address(5), solanaRows(transaction(unusedStatic)).toMap()["Unused Account"])
+        assertEquals(emptyList(), transaction(unusedStatic).toReview().warnings)
+    }
+
     /** R03, the review's tick: an instruction Lensly does not read needs the owner's tick, and a transfer it reads does not. */
     @Test
     fun anInstructionThatIsNotReadNeedsTheUnderstandingTick() {
