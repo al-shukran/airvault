@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -92,8 +93,7 @@ class AutoLockRotationTest {
         openAndSubmit()
 
         rotate()
-        compose.typeOnKeyboard("x")
-        assertEquals(false, changeOn(), "the recreated dialog shows that the check still runs")
+        assertEquals(false, keyboardOn(), "the recreated dialog shows that the check still runs")
 
         release.complete(Unit)
         awaitUntil { showing(WRONG_CURRENT_PASSWORD) }
@@ -206,6 +206,9 @@ class AutoLockRotationTest {
 
     /** The Change button can be pressed: the field is filled and no check runs. */
     private fun changeOn(): Boolean = compose.onAllNodes(hasText("Change") and hasClickAction() and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+
+    /** A keyboard key can be pressed: no check runs. */
+    private fun keyboardOn(): Boolean = compose.onAllNodes(hasContentDescription("x") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
     /** Recreates the composition from its saved state, as a rotation recreates the activity. */
     private fun rotate() {
