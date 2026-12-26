@@ -1,11 +1,14 @@
 package app.lensly.app
 
 import android.content.Context
+import app.lensly.core.vault.Clock
 import app.lensly.core.vault.DeviceSecurity
 import app.lensly.core.vault.DuressResult
 import app.lensly.core.vault.FailureCapResult
+import app.lensly.core.vault.RealClock
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.LockPolicy
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,17 +33,27 @@ class VaultGate private constructor(
      *
      * [purge] removes the app's data that the vault of a session cannot read, such as what a Duress Password unlock left of the vault it
      * erased. [attach] runs it for a session the gate keeps, and [release] for one it does not keep, so every unlock runs it (#3723).
+     *
+     * [idlePolicy] and [clock] set the idle deadline that every read of the session checks (#4325), as [VaultHolder] says. The defaults
+     * are Lensly's policy and the elapsed real time; Lumio passes its saved Auto-Lock policy, and tests pass their own clock and policy.
      */
     constructor(
         vault: Vault,
         purge: (suspend (VaultSession) -> Unit)? = null,
-        // Last, so a trailing lambda is the attach, as before the purge was added.
+        idlePolicy: () -> LockPolicy = { LockPolicy.LENSLY },
+        clock: Clock = RealClock,
+        // Last, so a trailing lambda is the attach, as before the idle guard was added.
         attach: (VaultSession) -> SessionAttachment? = { null },
-    ) : this(vault, VaultHolder(attach), purge)
+    ) : this(vault, VaultHolder(idlePolicy = idlePolicy, clock = clock, attach = attach), purge)
 
     /** The app's gate. */
-    constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
-        this(Vault(context, onErased = onErased), attach = attach)
+    constructor(
+        context: Context,
+        onErased: () -> Unit,
+        idlePolicy: () -> LockPolicy = { LockPolicy.LENSLY },
+        clock: Clock = RealClock,
+        attach: (VaultSession) -> SessionAttachment? = { null },
+    ) : this(Vault(context, onErased = onErased), attach = attach, idlePolicy = idlePolicy, clock = clock)
 
     /** Runs [purge] for the sessions that [release] closes. */
     private val releases = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -88,11 +101,14 @@ class VaultGate private constructor(
     /** The Keystore capabilities of the vault, as [Vault.deviceSecurity] says. */
     fun deviceSecurity(): DeviceSecurity = vault.deviceSecurity()
 
-    /** The open session, or null while the vault is locked. */
+    /** The open session, or null while the vault is locked or its idle deadline has passed (#4325). */
     fun openSession(): VaultSession? = holder.openSession()
 
-    /** The attachment kept for the open session, or null while the vault is locked or the app keeps none. */
+    /** The attachment kept for the open session, or null while the vault is locked, its idle deadline has passed, or the app keeps none. */
     fun sessionAttachment(): SessionAttachment? = holder.sessionAttachment()
+
+    /** Records an interaction at [nowMs] on the idle clock, as [VaultHolder.noteActivity] says. The cover calls it for each touch. */
+    fun noteActivity(nowMs: Long) = holder.noteActivity(nowMs)
 
     /** Whether the App Password must be given again before a screen may use the open session, as [VaultHolder.confirmDue] says. */
     fun confirmDue(): Boolean = holder.confirmDue()

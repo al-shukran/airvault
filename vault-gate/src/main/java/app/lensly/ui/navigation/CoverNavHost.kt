@@ -147,6 +147,10 @@ internal fun CoverNavContainer(
  * hidden area opens, restarts with each touch, and keeps running in the background. It waits while an own launch is open, when the
  * policy keeps those unlocked. Returns a modifier that records every touch. [clock] reads the time in milliseconds: the app uses the
  * elapsed real time, and a test supplies its own clock.
+ *
+ * Each touch is also reported to [gate] as activity on the session's idle deadline. The session checks that deadline itself before
+ * every read of [VaultGate.openSession] or [VaultGate.sessionAttachment], so a process that was frozen and missed this timer still
+ * locks at the first caller that reaches the session (#4325). Both countdowns use [LockPolicy] and the same monotonic clock.
  */
 @Composable
 fun InactivityLock(
@@ -190,7 +194,9 @@ fun InactivityLock(
     return Modifier.pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
-            lastTouch = clock()
+            val now = clock()
+            lastTouch = now
+            gate.noteActivity(now)
         }
     }
 }

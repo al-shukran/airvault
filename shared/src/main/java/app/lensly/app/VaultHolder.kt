@@ -1,12 +1,26 @@
 package app.lensly.app
 
 import androidx.compose.runtime.mutableIntStateOf
+import app.lensly.core.vault.Clock
+import app.lensly.core.vault.RealClock
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.navigation.LockPolicy
+import app.lensly.ui.navigation.LockRules
+import app.lensly.ui.navigation.PickerStop
 
 /**
  * Holds the one open [VaultSession], and the [SessionAttachment] kept for it. [lock] first wipes the attachment, which cancels the
  * background work kept for the session, and then closes the session, which zeroes the Vault Key. It does not wait for that work: work
  * that was already running and reaches the session afterwards finds it closed, and reads nothing through it.
+ *
+ * The open session has an idle deadline, checked by [openSession] and [sessionAttachment] before they return (#4325). A process that
+ * Android froze does not run the cover's lock timer, so a caller that reaches the session after the deadline must still find it locked.
+ * The deadline uses the same monotonic [clock] and [LockPolicy] as the cover's `InactivityLock`: [idlePolicy] is Lensly's policy by
+ * default and Lumio's saved Auto-Lock choice with its own gate. The idle time counts from the session's [adopt], restarts when the cover
+ * reports a touch ([noteActivity]), pauses while an own launch is open under a policy that keeps launches unlocked, and counts that
+ * launch's return as activity. A read never counts as activity. At or after the deadline a read locks as [lock] does: it wipes the
+ * attachment, closes the session, ends any unlock still running, and increments the snapshot state so every reader hears of the lock.
+ * The check and the lock run under the holder's monitor, as every other change does, so the cover and another thread cannot race.
  *
  * An unlock takes [unlockEpoch] before it starts and hands it to [adopt] when it finishes. If the vault was locked
  * in between, the late session is closed and never kept, so a lock always wins.
@@ -17,28 +31,46 @@ import app.lensly.core.vault.VaultSession
  * session, so a screen that needs the vault open reacts to a lock at once, not at its next recomposition (#3665).
  */
 class VaultHolder(
+    private val idlePolicy: () -> LockPolicy = { LockPolicy.LENSLY },
+    private val clock: Clock = RealClock,
+    // Last, so a trailing lambda is the attach, as before the idle guard was added.
     private val attach: (VaultSession) -> SessionAttachment? = { null },
 ) {
     private var session: VaultSession? = null
     private var attachment: SessionAttachment? = null
     private var epoch = 0L
     private var confirmDue = false
+    private var lastActivityMs = 0L
 
     /** Counts the changes of [session] and of [confirmDue]. Reading it in composition makes the reader recompose on the next change. */
     private val changes = mutableIntStateOf(0)
 
-    /** The open session, or null while the vault is locked. */
+    /** The open session, or null while the vault is locked or its idle deadline has passed. */
     @Synchronized
     fun openSession(): VaultSession? {
         changes.intValue
+        expireIdleLocked()
         return session
     }
 
-    /** The attachment kept for the open session, or null while the vault is locked or the app keeps none. */
+    /** The attachment kept for the open session, or null while the vault is locked, its idle deadline has passed, or the app keeps none. */
     @Synchronized
     fun sessionAttachment(): SessionAttachment? {
         changes.intValue
+        expireIdleLocked()
         return attachment
+    }
+
+    /**
+     * Records an interaction at [nowMs] on the idle clock. The cover calls it for each touch with the same clock's reading. A reading
+     * older than the latest activity does not shorten the deadline, and a call while the vault is locked is ignored. A reading at or
+     * after the deadline locks instead of restarting it, so a touch or other activity after the deadline cannot revive the session.
+     */
+    @Synchronized
+    fun noteActivity(nowMs: Long) {
+        if (session == null) return
+        expireIdleLocked(nowMs)
+        if (session != null && nowMs > lastActivityMs) lastActivityMs = nowMs
     }
 
     /** True while the App Password must be given again before a screen may use the open session. Observable, as [openSession] is. */
@@ -92,6 +124,7 @@ class VaultHolder(
                 confirmDue = false
             }
             attachment = attach(opened)
+            lastActivityMs = clock.elapsedMillis()
         } catch (e: Throwable) {
             session = null
             refused(opened)
@@ -107,7 +140,29 @@ class VaultHolder(
      * running will not keep its session.
      */
     @Synchronized
-    fun lock() {
+    fun lock() = lockLocked()
+
+    /**
+     * Locks the open session when the idle deadline has passed at [nowMs], which defaults to the clock's reading. Runs under the
+     * holder's monitor. An open own launch pauses the countdown under a policy that keeps launches unlocked, as it does for
+     * [LockRules.idlePaused].
+     */
+    private fun expireIdleLocked(nowMs: Long = clock.elapsedMillis()) {
+        if (session == null) return
+        val policy = idlePolicy()
+        if (LockRules.idlePaused(policy, PickerStop.openCount > 0)) return
+        val remaining = LockRules.idleRemainingMs(
+            policy = policy,
+            enteredAt = lastActivityMs,
+            lastTouch = lastActivityMs,
+            launchReturnedAt = PickerStop.lastReturnMs,
+            now = nowMs,
+        )
+        if (remaining <= 0) lockLocked()
+    }
+
+    /** The body of [lock], for a caller that already holds the monitor. */
+    private fun lockLocked() {
         epoch++
         try {
             attachment?.wipe()
@@ -116,6 +171,7 @@ class VaultHolder(
             session?.close()
             session = null
             confirmDue = false
+            lastActivityMs = 0L
             changes.intValue++
         }
     }
