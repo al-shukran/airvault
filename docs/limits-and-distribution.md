@@ -1,6 +1,6 @@
 # Limits and Distribution
 
-This page covers three things: who AirVault is a poor fit for, what survives when a vault is erased, and how Lensly reaches a phone. Each claim points to the code or to a platform document. Claims we could not support are left out.
+This page covers who AirVault is a poor fit for, what the entry gesture protects, how a vault is erased, what the Duress Password does and does not do, what survives when a vault is erased, and how Lensly reaches a phone. Each claim points to the code or to a platform document. Claims we could not support are left out.
 
 ## Who AirVault Makes Less Safe
 
@@ -15,6 +15,65 @@ AirVault is a poor fit if any of these apply:
 - A capable adversary with physical access or forensic tools is among the people you need to protect against. The threat model is tested by a project-run playbook, [auditing-airvault.md](auditing-airvault.md). This repository records no independent audit, and the playbook lists assumptions the team does not control.
 
 If you still choose AirVault, keep a separate recovery phrase for every wallet, and keep the Lensly phone offline. [Recover your wallet with a Ledger](recover-with-ledger.md) shows how a Lensly wallet can move to a hardware wallet.
+
+## What the Entry Gesture Protects
+
+Lensly and Lumio start as a camera. The Hidden Entry Gesture, a sequence of touches on the camera, opens the way to the rest of the app.
+
+The gesture keeps that way out of sight of someone who picks up the phone and sees a camera. It protects nothing else. **The Hidden Entry Gesture is not a password.**
+
+- It opens only the password screen, or the first setup when there is no vault. It unlocks nothing and encrypts nothing (`vault-gate/src/main/java/app/lensly/ui/navigation/CoverNavHost.kt`, `HiddenArea.kt`).
+- There are only four gestures to choose from in Settings, and their source is public (`shared/src/main/java/app/lensly/ui/camera/EntryGesture.kt`). Someone who watches you can repeat it.
+- Wrong tries are not counted, delayed or limited (`shared/src/main/java/app/lensly/ui/camera/ViewfinderGestures.kt`).
+- The choice is stored unencrypted, because the app reads it before any unlock (`shared/src/main/java/app/lensly/app/EntryGestureStore.kt`).
+- With a screen reader or Switch Access, the camera offers the same entry as an action named Camera options ([accessibility](accessibility.md)).
+- It does not hide that the app is installed. See [Residual Traces](#residual-traces).
+- It does not lock an open app. Lensly locks when you leave it and comes back as the camera. Lumio's Auto-Lock is After 30 Minutes until you change it: before then, switching to another app keeps Lumio unlocked, and it comes back where you left it, with no camera and no password. Choose Immediately under Settings, Security, Auto-Lock to change that (`lumio/src/main/java/app/lumio/data/config/LockSettings.kt`, `CoverNavHost.kt`).
+
+Your App Password is what protects the vault.
+
+## How a Vault Is Erased
+
+The app cannot bring back an erased vault. To get a wallet back, you need its recovery phrase or private key, and its passphrase if you set one. Every erase below, except the one by the Duress Password, removes the whole vault: the Decoy Vault and the photos and videos taken with the app go with it.
+
+You can erase it yourself:
+
+- **Wipe the Vault** (Lensly: Settings, Wipe). It asks for the App Password, then for a confirmation. It erases every wallet and the App Password, and sets the Hidden Entry Gesture back to the default (`app/src/main/java/app/lensly/ui/navigation/ShredRoutes.kt`, `vault-gate/src/main/java/app/lensly/ui/flow/WipeVaultPorts.kt`).
+- **Reset Lumio** (Lumio: Settings). **It asks for no password**, only a checked box and a confirmation, so anyone who has Lumio unlocked can do it. It erases pairings, settings, cached balances, history and the in-app browser's website data, and keeps the Hidden Entry Gesture. Lensly and your keys are not affected (`lumio/src/main/java/app/lumio/LumioReset.kt`, `lumio-gate/src/main/java/app/lumio/gate/LumioGate.kt`).
+
+The app erases it:
+
+- When you reach the wrong-password limit: the number you chose in Lensly (10 by default), and 10 in Lumio. Every place that asks for the password counts toward it.
+- When the screen lock prompt on the last allowed try is cancelled or fails, or a hardware step on that try cannot finish, even with the right password.
+- When it cannot verify the vault's state, for example after a storage fault or a power cut, or when the vault's Keystore key is gone. This happens before your password is checked.
+- When a Duress Password setup fails and the half-made second vault cannot be removed.
+- When you unlock with the Duress Password (below).
+
+The rules for the last four are in `vault/src/main/java/app/lensly/core/vault/Vault.kt`.
+
+## The Duress Password
+
+A Duress Password is an optional second password, for when someone forces you to unlock your phone. **Unlocking with it erases your real vault and opens a Decoy Vault in its place. This cannot be undone** (`vault/src/main/java/app/lensly/core/vault/Vault.kt`, `unlock`).
+
+You set it in Lensly under Settings, Duress Password, and remove it with Remove Duress Password. You set it in Lumio at first setup, or under Settings, Security, Duress Password. Lumio has no way to remove it; setting it again replaces it. It must pass the same rules as the App Password and differ from it.
+
+After the unlock you have:
+
+- **In Lensly:** one new wallet, Everyday, with 24 random words that share nothing with your wallets, and a copy of your settings. None of your wallets or addresses (`app/src/main/java/app/lensly/app/DecoyVault.kt`). You cannot add anything to it beforehand.
+- **In Lumio:** an app with no pairing and default settings. Your pairings, cached data, history and website data are removed (`lumio/src/main/java/app/lumio/DuressPassword.kt`, `lumio/src/main/java/app/lumio/LumioApp.kt`).
+- **No Duress Password.** Set a new one if you still need it.
+
+Its limits:
+
+- **It erases. It does not move funds.** Your coins stay on the chain, and anyone with your recovery phrase or private key, and the passphrase if you set one, can still spend them. Store them safely before you rely on it.
+- **The decoy is thin.** A new wallet with no history, or an empty app, may not convince someone who knows what you hold.
+- **Only unlocking erases the real vault.** Where the app asks for your password again after you are in, the Duress Password counts as a wrong password. On the last allowed try, that erases both vaults.
+- **A Failure Delay blocks it too.** No password is checked until the delay ends. The delay and the erase count are shared with the App Password.
+- **Photos and videos stay.** The Decoy Vault gets a copy of everything you took with the camera, including shots taken before you set the password (`shared/src/main/java/app/lensly/ui/camera/PhotoStore.kt`, `Vault.kt`). Delete what must not be seen.
+- **Biometric unlock goes around it (Lumio).** With Device Protection on, your fingerprint or face opens your real vault with no password, so someone who can force that does not need a password. Turn it off if you rely on the Duress Password. After a Duress unlock it stays on and opens the decoy (`vault/src/main/java/app/lensly/core/vault/BiometricUnlock.kt`, `Vault.kt`).
+- **Lumio shows whether one is set.** The Security page reads Set or Not Set to anyone who has Lumio unlocked (`lumio/src/main/java/app/lumio/ui/settings/SettingsPages.kt`).
+- **Each app has its own.** Using it in Lensly changes nothing on the Lumio phone, which still holds pairings to your real accounts. Set one in Lumio too if you need it there.
+- **Traces can remain.** The erase has the limits in [Residual Traces](#residual-traces).
 
 ## Residual Traces
 
