@@ -26,18 +26,18 @@ data class EvmKey(val account: Int, val index: Int) {
 
         /**
          * The key of [path] in a wallet of [accountCount] accounts, or null when [path] is not one of its keys. Two forms are the wallet's keys,
-         * m/44'/60'/N'/0/0 and m/44'/60'/0'/0/N, and N must be below [accountCount]. Any other path is no key of the wallet, and so is an N past
-         * the last account.
+         * m/44'/60'/N'/0/0 and m/44'/60'/0'/0/N, and N must be 0 or more and below [accountCount]. Any other path is no key of the wallet, and so
+         * is a negative N or an N past the last account.
          */
         fun of(path: List<PathStep>, accountCount: Int): EvmKey? {
-            EvmAccountPath.accountOf(path)?.let { account -> return EvmKey(account, 0).takeIf { account < accountCount } }
-            EvmAccountPath.addressOf(path)?.let { index -> return EvmKey(0, index).takeIf { index < accountCount } }
+            EvmAccountPath.accountOf(path)?.let { account -> return EvmKey(account, 0).takeIf { account in 0 until accountCount } }
+            EvmAccountPath.addressOf(path)?.let { index -> return EvmKey(0, index).takeIf { index in 0 until accountCount } }
             return null
         }
 
         /**
          * The number N that [path] names in one of the wallet's two key forms, m/44'/60'/N'/0/0 or m/44'/60'/0'/0/N, or null for any other
-         * path. [of] gives the key of N when N is below the account count; the island decides that from this number.
+         * path. [of] gives the key of N when N is 0 or more and below the account count; the island decides that from this number.
          */
         fun numberOf(path: List<PathStep>): Int? = EvmAccountPath.accountOf(path) ?: EvmAccountPath.addressOf(path)
     }
