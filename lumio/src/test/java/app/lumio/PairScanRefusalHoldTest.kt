@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -54,6 +55,9 @@ import app.lumio.ui.pair.PairChrome
 import com.sparrowwallet.hummingbird.UR
 import com.sparrowwallet.hummingbird.UREncoder
 import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -81,6 +85,8 @@ class PairScanRefusalHoldTest {
     val tmp = TemporaryFolder()
 
     private var launchedAs: ComponentName? = null
+
+    private val postedSteps = Semaphore(0)
 
     /** Gives the activity its own component back, so ActivityScenario still finds it by its intent when it closes. */
     @After
@@ -126,11 +132,10 @@ class PairScanRefusalHoldTest {
 
         showScan(testVaultGate(newVault()), listOf(refused, valid))
 
-        waitFor(refusal)
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
-        }
+        readPart()
+        compose.onNodeWithText(refusal).assertExists()
+        readPart()
+        compose.onNodeWithText(refusal).assertDoesNotExist()
         compose.onNodeWithText(SCAN_HINT).assertExists()
         waitFor(REVIEW)
     }
@@ -146,15 +151,12 @@ class PairScanRefusalHoldTest {
 
         showScan(testVaultGate(newVault()), listOf(refused, part))
 
-        waitFor(refusal)
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(refusal).fetchSemanticsNodes().isEmpty()
-        }
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().isNotEmpty()
-        }
+        readPart()
+        compose.onNodeWithText(refusal).assertExists()
+        readPart()
+        compose.onNodeWithText(refusal).assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(HOLD_MS)
+        compose.onNodeWithText(SCAN_STALLED).assertExists()
     }
 
     /** With no refusal on screen, the stall hint still shows when no part comes. */
@@ -162,10 +164,8 @@ class PairScanRefusalHoldTest {
     fun withoutARefusalTheStallHintShows() {
         showScan(testVaultGate(newVault()), emptyList())
 
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(SCAN_STALLED).fetchSemanticsNodes().isNotEmpty()
-        }
+        compose.mainClock.advanceTimeBy(HOLD_MS)
+        compose.onNodeWithText(SCAN_STALLED).assertExists()
     }
 
     /**
@@ -234,11 +234,11 @@ class PairScanRefusalHoldTest {
 
         showScan(testVaultGate(newVault()), listOf(frames[0], foreign, frames[1]))
 
-        waitFor(NOT_PART)
-        compose.waitUntil(timeoutMillis = WAIT_MS) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.onAllNodesWithText(NOT_PART).fetchSemanticsNodes().isEmpty()
-        }
+        readPart()
+        readPart()
+        compose.onNodeWithText(NOT_PART).assertExists()
+        readPart()
+        compose.onNodeWithText(NOT_PART).assertDoesNotExist()
         assertEquals(0, compose.onAllNodesWithText(START_AGAIN).fetchSemanticsNodes().size)
     }
 
@@ -266,6 +266,17 @@ class PairScanRefusalHoldTest {
     }
 
     /**
+     * Reads the next part: runs the test clock to it, waits until the decode thread has posted its step, then runs and draws that step. The
+     * clock stands still while the part is decoded, so the part after it is never read before this one is taken.
+     */
+    private fun readPart() {
+        compose.mainClock.advanceTimeBy(PART_MS)
+        assertTrue(postedSteps.tryAcquire(WAIT_MS, TimeUnit.MILLISECONDS), "the part was not decoded")
+        shadowOf(Looper.getMainLooper()).idle()
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    /**
      * The scan route of the first run, reading [parts] in place of the camera, with [gate] as the vault the route reads, and a stand-in review. With
      * [camera], the camera prompt is answered by the test.
      */
@@ -278,7 +289,8 @@ class PairScanRefusalHoldTest {
         compose.activity.intent.component = ComponentName(compose.activity, "app.lumio.DebugEntry")
         compose.setContent {
             val owner = camera ?: LocalActivityResultRegistryOwner.current!!
-            CompositionLocalProvider(LocalContext provides GateContext(LocalContext.current, gate), LocalActivityResultRegistryOwner provides owner) {
+            val context = GateContext(LocalContext.current, gate, postedSteps)
+            CompositionLocalProvider(LocalContext provides context, LocalActivityResultRegistryOwner provides owner) {
                 ClearAirTheme {
                     val navController = rememberNavController()
                     NavHost(navController, startDestination = ROUTE) {
@@ -317,10 +329,17 @@ class PairScanRefusalHoldTest {
         }
     }
 
-    /** The context the route reads its vault gate from. */
-    private class GateContext(base: Context, override val vaultGate: VaultGate) : ContextWrapper(base), VaultApplication {
+    /** The context the route reads its vault gate from. Its main executor counts in [posted] the steps the decode thread posts. */
+    private class GateContext(base: Context, override val vaultGate: VaultGate, private val posted: Semaphore) : ContextWrapper(base), VaultApplication {
         override val entryGestureHolder: EntryGestureHolder get() = error("The scan does not read the entry gesture.")
         override fun getApplicationContext(): Context = this
+        override fun getMainExecutor(): Executor {
+            val main = super.getMainExecutor()
+            return Executor { step ->
+                main.execute(step)
+                posted.release()
+            }
+        }
     }
 
     private companion object {
@@ -329,6 +348,7 @@ class PairScanRefusalHoldTest {
         const val WAIT_MS = 20_000L
         const val HOLD_MS = 7_000L
         const val STEP_MS = 100L
+        const val PART_MS = 350L
         const val REVIEW = "Review"
         const val NOT_PART = "That code is not part of this request."
         const val START_AGAIN = "Start Scan Again"
