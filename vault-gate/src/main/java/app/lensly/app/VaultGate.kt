@@ -47,13 +47,8 @@ class VaultGate private constructor(
     ) : this(vault, VaultHolder(idlePolicy = idlePolicy, clock = clock, attach = attach), purge)
 
     /** The app's gate. */
-    constructor(
-        context: Context,
-        onErased: () -> Unit,
-        idlePolicy: () -> LockPolicy = { LockPolicy.LENSLY },
-        clock: Clock = RealClock,
-        attach: (VaultSession) -> SessionAttachment? = { null },
-    ) : this(Vault(context, onErased = onErased), attach = attach, idlePolicy = idlePolicy, clock = clock)
+    constructor(context: Context, onErased: () -> Unit, attach: (VaultSession) -> SessionAttachment? = { null }) :
+        this(Vault(context, onErased = onErased), attach = attach)
 
     /** Runs [purge] for the sessions that [release] closes. */
     private val releases = CoroutineScope(SupervisorJob() + Dispatchers.IO)

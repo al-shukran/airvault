@@ -12,7 +12,9 @@ import app.lumio.data.config.LockSettings
 import app.lumio.data.config.LockSettingsStore
 import app.lumio.gate.LumioGate
 import java.io.File
+import java.time.Duration
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.After
@@ -24,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * #4325: Lumio's session idle deadline is the saved Auto-Lock choice, the same policy the cover's timer uses. A change to the choice
@@ -60,6 +63,24 @@ class IdleLockPolicyTest {
         app.lockSettings.save(LockSettings(AutoLock.AFTER_ONE_HOUR))
         assertEquals(60 * 60_000L, app.idlePolicy().idleTimeoutMs)
         app.lockSettings.erase()
+    }
+
+    /** The app's own gate on the system clock: five minutes keep the session past Lensly's two, and a change to one minute locks it. */
+    @Test
+    fun theAppsGateFollowsTheSavedChoiceAndItsChanges() {
+        app.lockSettings.save(LockSettings(AutoLock.AFTER_FIVE_MINUTES))
+        try {
+            assertTrue(app.vaultGate.adopt(VaultSession(layout, keys, ByteArray(32) { (it + 7).toByte() }), app.vaultGate.unlockEpoch()))
+
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(3))
+            assertNotNull(app.vaultGate.openSession(), "three minutes are within the chosen five")
+
+            app.lockSettings.save(LockSettings(AutoLock.AFTER_ONE_MINUTE))
+            assertNull(app.vaultGate.openSession(), "the shorter choice applies to the open session")
+        } finally {
+            app.vaultGate.lock()
+            app.lockSettings.erase()
+        }
     }
 
     @Test

@@ -317,4 +317,45 @@ class VaultHolderTest {
             observer.dispose()
         }
     }
+
+    /** A read can come from a snapshot that takes no writes. The lock it finds is still made, and heard of outside that snapshot. */
+    @Test
+    fun anIdleExpiryFoundInAReadOnlySnapshotStillLocks() {
+        val clock = FakeClock()
+        val holder = VaultHolder(clock = clock)
+        val session = open(3)
+        holder.adopt(session, holder.unlockEpoch())
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs)
+
+        val snapshot = Snapshot.takeSnapshot()
+        try {
+            assertNull(snapshot.enter { holder.openSession() })
+        } finally {
+            snapshot.dispose()
+        }
+
+        assertFalse(isOpen(session))
+        assertNull(holder.openSession())
+    }
+
+    /** The idle time of a new session counts from its adopt, also for an attach that reads the session while it is made. */
+    @Test
+    fun anAttachThatReadsTheNewSessionFindsItOpen() {
+        val clock = FakeClock()
+        lateinit var holder: VaultHolder
+        val seen = mutableListOf<VaultSession?>()
+        holder = VaultHolder(clock = clock) {
+            seen += holder.openSession()
+            null
+        }
+        val old = open(3)
+        holder.adopt(old, holder.unlockEpoch())
+        clock.advance(LockPolicy.LENSLY.idleTimeoutMs)
+        val next = open(5)
+
+        assertTrue(holder.adopt(next, holder.unlockEpoch()))
+
+        assertEquals(listOf<VaultSession?>(old, next), seen)
+        assertSame(next, holder.openSession())
+    }
 }

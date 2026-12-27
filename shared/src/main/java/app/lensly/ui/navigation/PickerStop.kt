@@ -20,10 +20,10 @@ object PickerStop {
     private val openLaunches = mutableIntStateOf(0)
 
     /** How many launches are open. Read in composition, so a change restarts the idle countdown. */
-    val openCount: Int get() = openLaunches.intValue
+    val openCount: Int @Synchronized get() = openLaunches.intValue
 
-    /** The clock time of the last return of a launch, or 0 before the first. */
-    val lastReturnMs: Long get() = returnedAt
+    /** The clock time of the last return of a launch, or 0 before the first. A thread that sees a launch closed in [openCount] sees its return here. */
+    val lastReturnMs: Long @Synchronized get() = returnedAt
 
     /**
      * Called before a launch that stops the app. The next stop it causes does not lock the vault. False, and nothing changes, while an earlier

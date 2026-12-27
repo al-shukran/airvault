@@ -1,6 +1,7 @@
 package app.lensly.app
 
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import app.lensly.core.vault.Clock
 import app.lensly.core.vault.RealClock
 import app.lensly.core.vault.VaultSession
@@ -122,9 +123,10 @@ class VaultHolder(
                 session?.close()
                 session = opened
                 confirmDue = false
+                // Before the attach, so an attach that reads the session does not measure it against an older time.
+                lastActivityMs = clock.elapsedMillis()
             }
             attachment = attach(opened)
-            lastActivityMs = clock.elapsedMillis()
         } catch (e: Throwable) {
             session = null
             refused(opened)
@@ -146,19 +148,25 @@ class VaultHolder(
      * Locks the open session when the idle deadline has passed at [nowMs], which defaults to the clock's reading. Runs under the
      * holder's monitor. An open own launch pauses the countdown under a policy that keeps launches unlocked, as it does for
      * [LockRules.idlePaused].
+     *
+     * It runs in the global snapshot, because a read can come from a composition or a read-only snapshot. The launch count is then the
+     * current one, and the lock is a change that every reader hears of and that no snapshot can refuse.
      */
     private fun expireIdleLocked(nowMs: Long = clock.elapsedMillis()) {
         if (session == null) return
-        val policy = idlePolicy()
-        if (LockRules.idlePaused(policy, PickerStop.openCount > 0)) return
-        val remaining = LockRules.idleRemainingMs(
-            policy = policy,
-            enteredAt = lastActivityMs,
-            lastTouch = lastActivityMs,
-            launchReturnedAt = PickerStop.lastReturnMs,
-            now = nowMs,
-        )
-        if (remaining <= 0) lockLocked()
+        Snapshot.global {
+            val policy = idlePolicy()
+            if (!LockRules.idlePaused(policy, PickerStop.openCount > 0)) {
+                val remaining = LockRules.idleRemainingMs(
+                    policy = policy,
+                    enteredAt = lastActivityMs,
+                    lastTouch = lastActivityMs,
+                    launchReturnedAt = PickerStop.lastReturnMs,
+                    now = nowMs,
+                )
+                if (remaining <= 0) lockLocked()
+            }
+        }
     }
 
     /** The body of [lock], for a caller that already holds the monitor. */

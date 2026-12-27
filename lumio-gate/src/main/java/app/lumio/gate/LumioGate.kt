@@ -36,13 +36,11 @@ class LumioGate(
         beforeOpen: () -> Int = { 0 },
         purge: (suspend (VaultSession) -> Unit)? = null,
         idlePolicy: () -> LockPolicy = { LockPolicy.LENSLY },
-        clock: Clock = RealClock,
         attach: (VaultSession) -> SessionAttachment? = { null },
     ) : this(
         Vault(context, onErased = onErased, readsLumio110 = true, beforeOpen = beforeOpen),
         purge = purge,
         idlePolicy = idlePolicy,
-        clock = clock,
         attach = attach,
     )
 
