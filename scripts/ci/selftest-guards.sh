@@ -900,6 +900,30 @@ mutate codeql-command.yml 'sed:/\[ "\$head_repo" = "\$GH_REPO" \]/d'
 expect_fail "a CodeQL gate that admits a fork head" guard_with
 mutate codeql-command.yml 'sed:s/contains(fromJSON(.\[[^]]*\].), github.event.comment.author_association) && //'
 expect_fail "a CodeQL concurrency group without the trusted-author check" guard_with
+# --- ci.yml, the secrets scan (#3670): the ignore list is the base commit's .gitleaksignore (empty when it has none), inline
+# gitleaks:allow comments are not honored, and the scan reads the git directory. gitleaks also reads the .gitleaksignore of the
+# directory it scans, so a scan of the checkout would take the pull request's copy.
+scan_guard() {
+    # scan_guard <ci.yml>: error: unless the scan step passes the base-commit ignore list and scans the git directory.
+    local run
+    run=$(yq '.jobs.checks.steps[] | select(.name == "Scan the commits of the event for secrets") | .run' "$1")
+    if ! grep -qF 'git show "$config_sha:.gitleaksignore" > "$ignore"' <<<"$run" \
+        || ! grep -qF -- '--gitleaks-ignore-path "$ignore"' <<<"$run" \
+        || ! grep -qF -- '--ignore-gitleaks-allow' <<<"$run" \
+        || ! grep -qF -- '--exit-code 1 "$(git rev-parse --absolute-git-dir)"' <<<"$run"; then
+        echo "error: the secrets scan does not take its ignore list from the base commit, or it scans the checkout (#3670)" >&2
+        return 1
+    fi
+}
+expect_pass "the secrets scan of ci.yml" scan_guard .github/workflows/ci.yml
+mutate ci.yml 'sed:s/ --ignore-gitleaks-allow//'
+expect_fail "a secrets scan that honors gitleaks:allow comments" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/--gitleaks-ignore-path "\$ignore" //'
+expect_fail "a secrets scan without the base-commit ignore list" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/git show "\$config_sha:\.gitleaksignore" > "\$ignore"/cp .gitleaksignore "$ignore"/'
+expect_fail "a secrets scan that copies the checkout's .gitleaksignore" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/--exit-code 1 "\$(git rev-parse --absolute-git-dir)"/--exit-code 1 ./'
+expect_fail "a secrets scan of the checkout" scan_guard "$work/workflows/ci.yml"
 # --- Signing secrets live in the release environment, in jobs that run no Gradle (#1493, and the advisory on repository-level secrets).
 # The old release.yml, one job that built and signed with repository secrets and no environment, must stay rejected.
 rm -rf "$work/workflows"

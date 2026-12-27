@@ -213,6 +213,9 @@ jobs:
       # The range is the commit range of the event (the pull request or the push), so only changed content is checked.
       # The config is the .gitleaks.toml of the base commit, never the checkout's copy, which a pull request can change (#3670).
       # It keeps the default rules and allowlists shared/src/test/resources/vectors.
+      # The ignore list is the base commit's .gitleaksignore, or an empty file when it has none. gitleaks also reads the
+      # .gitleaksignore of the directory it scans, so the scan reads the git directory, which has no working tree, and
+      # --ignore-gitleaks-allow turns off the inline gitleaks:allow comments.
       - name: Scan the commits of the event for secrets
         env:
           GITLEAKS_VERSION: 8.30.0
@@ -238,11 +241,17 @@ jobs:
           else
             printf '[extend]\nuseDefault = true\n' > "$config"
           fi
+          ignore="$RUNNER_TEMP/gitleaksignore"
+          if git cat-file -e "$config_sha:.gitleaksignore" 2>/dev/null; then
+            git show "$config_sha:.gitleaksignore" > "$ignore"
+          else
+            : > "$ignore"
+          fi
           if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             BASE_SHA="$(git rev-parse HEAD~1)"
           fi
-          "$RUNNER_TEMP/gitleaks" git --config "$config" --redact \
-            --log-opts="${BASE_SHA}..${HEAD_SHA}" --exit-code 1 .
+          "$RUNNER_TEMP/gitleaks" git --config "$config" --gitleaks-ignore-path "$ignore" --ignore-gitleaks-allow --redact \
+            --log-opts="${BASE_SHA}..${HEAD_SHA}" --exit-code 1 "$(git rev-parse --absolute-git-dir)"
 
       # Diffs the dependency graph that dependency-graph.yml submits on master. It needs Settings -> Code security -> Dependency
       # graph on and the repository variable DEPENDENCY_GRAPH_ENABLED=true; until then it skips. A high-severity finding fails.
