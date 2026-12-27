@@ -82,11 +82,14 @@ class CoverLockTest {
     private val defaults: LockPolicy = LockPolicy(idleTimeoutMs = 30 * MINUTE, lockWhenBackgrounded = false, ownLaunchesKeepUnlocked = true)
     private val immediately: LockPolicy = LockSettings(AutoLock.IMMEDIATELY).policy
 
+    /** Time that passed while the process was frozen: the clock moved, and no timer ran. */
+    private var frozenMs = 0L
+
     /** The session's idle deadline runs on the same clock as the cover's countdown, as in the app. */
     private val sessionClock = object : Clock {
-        override fun wallMillis(): Long = compose.mainClock.currentTime
+        override fun wallMillis(): Long = elapsedMillis()
 
-        override fun elapsedMillis(): Long = compose.mainClock.currentTime
+        override fun elapsedMillis(): Long = compose.mainClock.currentTime + frozenMs
     }
 
     private fun showHiddenArea(policy: LockPolicy, hidden: @Composable () -> Unit = {}) {
@@ -98,7 +101,7 @@ class CoverLockTest {
             val vaultGate = remember { testVaultGate(Vault(context), idlePolicy = { policy }, clock = sessionClock) }
             gate = vaultGate
             ReturnToCameraWhenBackgrounded(controller, vaultGate, policy)
-            val touchModifier = InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
+            val touchModifier = InactivityLock(controller, vaultGate, policy) { sessionClock.elapsedMillis() }
             Box(modifier = Modifier.fillMaxSize().then(touchModifier).testTag(ROOT)) {
                 NavHost(navController = controller, startDestination = LenslyRoute.CAMERA) {
                     composable(LenslyRoute.CAMERA) {}
@@ -257,6 +260,18 @@ class CoverLockTest {
         assertEquals(LenslyRoute.CAMERA, route())
     }
 
+    /** #4365: a touch after the deadline locks the session, and the cover follows at once instead of starting its countdown again. */
+    @Test
+    fun defaults_aTouchAfterTheDeadlineGoesToTheCameraAtOnce() {
+        showHiddenArea(defaults)
+        onUi { assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { it.toByte() }), gate.unlockEpoch())) }
+        frozenMs = 31 * MINUTE
+        assertEquals(LenslyRoute.HIDDEN, route(), "the timer did not run")
+        touch()
+        assertEquals(LenslyRoute.CAMERA, route(), "the camera cover follows the lock at once")
+        assertNull(gate.openSession())
+    }
+
     @Test
     fun immediately_aStopLocksAtOnce() {
         showHiddenArea(immediately)
@@ -346,6 +361,22 @@ class CoverLockTest {
         // The answer is stamped on the system clock, which this test's clock does not drive, so only the end of the wait is checked here.
         compose.mainClock.advanceTimeBy(31 * MINUTE)
         assertEquals(LenslyRoute.CAMERA, route(), "once answered, the scanner locks like any screen")
+    }
+
+    /** #4365: a prompt whose answer never arrives does not hold the idle lock once the app shows again. */
+    @Test
+    fun defaults_aCameraPromptWithoutAnAnswerLocksOnceTheAppShows() {
+        showHiddenArea(defaults) { rememberCameraAccess() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(1, PickerStop.openCount, "the prompt is open")
+        lifecycle(Lifecycle.Event.ON_STOP)
+        lifecycle(Lifecycle.Event.ON_START)
+        compose.mainClock.advanceTimeBy(29 * MINUTE)
+        assertEquals(LenslyRoute.HIDDEN, route())
+        compose.mainClock.advanceTimeBy(2 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route(), "the chosen time runs once the app shows again")
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test

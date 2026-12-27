@@ -66,12 +66,15 @@ class VaultHolder(
      * Records an interaction at [nowMs] on the idle clock. The cover calls it for each touch with the same clock's reading. A reading
      * older than the latest activity does not shorten the deadline, and a call while the vault is locked is ignored. A reading at or
      * after the deadline locks instead of restarting it, so a touch or other activity after the deadline cannot revive the session.
+     * Returns true when this call locked the session, so the cover can follow at once.
      */
     @Synchronized
-    fun noteActivity(nowMs: Long) {
-        if (session == null) return
+    fun noteActivity(nowMs: Long): Boolean {
+        if (session == null) return false
         expireIdleLocked(nowMs)
-        if (session != null && nowMs > lastActivityMs) lastActivityMs = nowMs
+        if (session == null) return true
+        if (nowMs > lastActivityMs) lastActivityMs = nowMs
+        return false
     }
 
     /** True while the App Password must be given again before a screen may use the open session. Observable, as [openSession] is. */

@@ -11,7 +11,7 @@ import androidx.compose.runtime.mutableIntStateOf
  * was never seen.
  *
  * A launch counts as open from [arm] until [disarm], and a prompt that the system shows over the app, such as the camera
- * permission prompt, counts from [hold] until [release]. A scanner screen itself is not a launch: the idle lock runs while it is shown. An open launch keeps a policy's idle countdown waiting, see [LockRules]. The return of a launch is recorded as
+ * permission prompt, counts from [hold] until [release]. Both end at the latest when the app shows again ([endAll]). A scanner screen itself is not a launch: the idle lock runs while it is shown. An open launch keeps a policy's idle countdown waiting, see [LockRules]. The return of a launch is recorded as
  * [lastReturnMs], which counts as activity. The count is observable, so a composable that reads [openCount] restarts with it.
  */
 object PickerStop {
@@ -59,9 +59,22 @@ object PickerStop {
         }
     }
 
-    /** True once after [arm], for the stop that the launch causes, or when the launch returns still armed because a rotation hid that stop. */
+    /** True once after [arm], for the stop that the launch causes. [endAll] takes it when a rotation hid that stop. */
     @Synchronized
     fun takeStop(): Boolean = armed.also { armed = false }
+
+    /**
+     * Called when the app shows again: every launch is over, also one whose result never arrives. An open launch that ends here counts as
+     * activity, at [now]. True when a launch was still armed, because a rotation hid its stop.
+     */
+    @Synchronized
+    fun endAll(now: Long = SystemClock.elapsedRealtime()): Boolean {
+        if (openLaunches.intValue > 0) {
+            openLaunches.intValue = 0
+            returnedAt = now
+        }
+        return takeStop()
+    }
 
     /** Clears every launch. Tests use it between cases. */
     @Synchronized

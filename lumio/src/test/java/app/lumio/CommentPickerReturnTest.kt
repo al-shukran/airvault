@@ -184,6 +184,30 @@ class CommentPickerReturnTest {
         assertNull(gate.openSession())
     }
 
+    /** #4365: a launch whose result never arrives is over once the app shows again, so the chosen Auto-Lock time runs from there. */
+    @Test
+    fun byDefault_aPickerWithoutAResultLocksAfterTheChosenTimeOnceTheAppShows() {
+        show(LockSettings().autoLock)
+        compose.onNodeWithText(IMPORT).performClick()
+        settle()
+        assertNotNull(shadowOf(compose.activity).nextStartedActivity, "the picker opens")
+        compose.runOnIdle {
+            event(Lifecycle.Event.ON_STOP)
+            event(Lifecycle.Event.ON_START)
+            event(Lifecycle.Event.ON_RESUME)
+        }
+        settle()
+
+        compose.mainClock.advanceTimeBy(LockSettings().policy.idleTimeoutMs - 60_000L)
+        settle()
+        assertEquals(PAGE, route(), "the vault stays open before the chosen time")
+        assertNotNull(gate.openSession())
+        compose.mainClock.advanceTimeBy(2 * 60_000L)
+        settle()
+        assertEquals(LenslyRoute.CAMERA, route(), "the camera cover shows after the chosen time")
+        assertNull(gate.openSession())
+    }
+
     private fun assertAsksBeforeTheFileIsUsed(row: String, action: String, used: String) {
         useThePicker(row, action, picked = FILE)
 

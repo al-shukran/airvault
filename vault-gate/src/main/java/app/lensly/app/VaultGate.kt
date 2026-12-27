@@ -103,7 +103,7 @@ class VaultGate private constructor(
     fun sessionAttachment(): SessionAttachment? = holder.sessionAttachment()
 
     /** Records an interaction at [nowMs] on the idle clock, as [VaultHolder.noteActivity] says. The cover calls it for each touch. */
-    fun noteActivity(nowMs: Long) = holder.noteActivity(nowMs)
+    fun noteActivity(nowMs: Long): Boolean = holder.noteActivity(nowMs)
 
     /** Whether the App Password must be given again before a screen may use the open session, as [VaultHolder.confirmDue] says. */
     fun confirmDue(): Boolean = holder.confirmDue()
