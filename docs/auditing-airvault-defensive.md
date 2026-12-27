@@ -226,7 +226,7 @@ git diff "$BASE" "$COMMIT" -- scripts/ci/vault-entry-callers.txt scripts/ci/vaul
 | SUP-06 | Guard | No dependency version is open-ended. | Search `any-version` prints nothing |
 | SUP-07 | Review | Is each toolchain pinned to one version, the same in build files, scripts and workflows? | NDK: `app/build.gradle.kts`, `lumio/build.gradle.kts`, `scripts/ci/install-ndk.sh`. Rust: `islands/rust-toolchain.toml`. Kani and Lean: `scripts/ci/run-step.sh` |
 | SUP-08 | Guard | The vendored Brotli sources equal the upstream release, and nothing else is compiled with them. | `scripts/ci/check-brotli.sh` exits 0 |
-| SUP-09 | Guard | Actions are pinned by commit, no pull request saves a cache that a trusted job restores, and the release jobs keep their order. | `scripts/ci/check-workflow-guards.sh` exits 0 |
+| SUP-09 | Guard | Every action is pinned by commit, no Gradle setup step writes a cache, each signing job holds only its own app's secrets, and every job that can write waits for the release approval. | `scripts/ci/check-workflow-guards.sh` exits 0 |
 | SUP-10 | Review | Does every job that a comment or another workflow starts check who asked before it checks out code, and does no job with a write token or a secret run pull request code? | `.github/workflows/comment-run.yml`, `.github/workflows/codeql-command.yml`, `.github/workflows/master-red.yml`; search `workflows` |
 | SUP-11 | Review | Do the release jobs `build` and `rebuild` restore no cache and no artifact of another workflow? | `.github/workflows/release.yml` |
 | SUP-12 | Review | Is every APK that a workflow publishes a release build? | Search `workflows`: each `upload-artifact` and `gh release` line |
@@ -247,8 +247,8 @@ git diff "$BASE" "$COMMIT" -- scripts/ci/vault-entry-callers.txt scripts/ci/vaul
 | REL-06 | Review | Does each signing job refuse a tag that is not on `master` before any step that can read a secret? | `sign_lensly` and `sign_lumio` in `.github/workflows/release.yml` |
 | REL-07 | Guard | The signing script is the approved one. | `shasum -a 256 scripts/ci/sign-release.sh` equals `SIGN_SCRIPT_SHA256` in `gh variable list --env release` |
 | REL-08 | Guard | The newest published APK of each app has its published checksum and a build attestation. | On the downloaded files: `shasum -a 256 -c SHA256SUMS` and `gh attestation verify <apk> --repo <owner/repo>` exit 0 |
-| REL-09 | Guard | The newest published APK of each app has the pinned signing certificate. | The step `Verify the signature and the permissions` of the release run succeeded |
-| REL-10 | Guard | Each new release was read back as immutable, with exactly the verified files. | The last step of the `publish` job succeeded. Never run `scripts/ci/check-published-release.sh` by hand: it deletes a release that does not match |
+| REL-09 | Guard | The newest published APK of each app has the pinned signing certificate. | The step `Verify the signature and the permissions` of the `publish` job succeeded in its release run |
+| REL-10 | Guard | Each new release was read back as immutable, with exactly the verified files. | The step `Check the published release` of the `publish` job succeeded. Never run `scripts/ci/check-published-release.sh` by hand: it deletes a release that does not match |
 | REL-11 | Diff | No R8 rule that removes log calls was dropped, and every new keep rule has a reason. | `git diff "$BASE" "$COMMIT" -- app/proguard-rules.pro lumio/proguard-rules.pro` |
 | REL-12 | Review | Do `build` and `rebuild` check out the full history, so that the version code is the commit count? | `fetch-depth: 0` in `.github/workflows/release.yml` |
 
@@ -274,21 +274,21 @@ done
 | VLT-09 | Test | Each try is counted before its password is stretched, and an owed erase runs before any stretch (items 11, 18). | `VaultStretchTokenTest`, `VaultEraseOrderTest`, `VaultEraseOwedTest` |
 | VLT-10 | Guard | Only listed code calls the vault's entry points or stretches a password. | `scripts/ci/check-vault-entry-callers.sh` and `scripts/ci/check-unlock-stretch.sh` exit 0 |
 | VLT-11 | Test | An erase deletes the keys before the files, waits for work that holds the vault lock, and finishes after a stop. | `VaultEraseTest`, `VaultWipeTest`, `VaultWipeRecoveryTest`, `VaultWipeLockTest` |
-| VLT-12 | Test | On a locked phone the vault's keys refuse, and no try is counted. | `VaultLockedDeviceTest`, `VaultPlatformLockTest` |
-| VLT-13 | Test | A fingerprint or the device credential alone opens nothing beyond its own step, and a cancelled prompt does not tell a right password from a wrong one (items 15, 19). | `BiometricUnlockTest`, `UnlockBiometricTest`, `HardwareAuthKeySpecTest`, `DeviceCheckWindowTest`, `VaultDeviceAuthTest` |
-| VLT-14 | Test | A Keystore or storage error never opens a vault (item 11). | `VaultKeystoreFaultTest`, `FailureStoreKeystoreErrorTest`, `VaultIoFailureTest` |
+| VLT-12 | Test | On a locked phone the vault's keys refuse, no try is counted and nothing is erased. | `VaultLockedDeviceTest`, `VaultPlatformLockTest` |
+| VLT-13 | Test | Biometric Unlock works only while the owner has it on and its key is valid, and a declined prompt ends an unlock alike for every password (items 15, 19). | `BiometricUnlockTest`, `UnlockBiometricTest`, `HardwareAuthKeySpecTest`, `DeviceCheckWindowTest`, `VaultDeviceAuthTest` |
+| VLT-14 | Test | A passing Keystore error reports the vault as unavailable and keeps it. A reset of the count is never saved under the old key (item 11). | `VaultKeystoreFaultTest`, `FailureStoreKeystoreErrorTest` |
 | VLT-15 | Review | Does every threat item in the header of `FailureDelay.kt` have a test that would fail without its rule? | One test name per item. At revision 1 of this file the header has 19 items |
-| VLT-16 | Review | Is the chance of a right guess before the erase at most the largest erase count divided by 2^40? | The largest erase count, the password floor, and VLT-05 to VLT-10 passing |
+| VLT-16 | Review | For a password at the floor, is the chance of a right guess before the erase at most the largest erase count divided by 2^40? | The largest erase count and the password floor in the code, with VLT-05 to VLT-10 passing |
 
 ### 5.7 DUR: Duress Password and Decoy Vault
 
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
 | DUR-01 | Test | The Duress Password's unlock replaces the old slot in one commit, and no file left behind opens the old vault (item 17). | `VaultDuressTest`, `VaultPromotionTest` |
-| DUR-02 | Test | A process stopped at any step of setup, promotion, cleanup or removal is finished or undone at the next start. | `VaultDuressSetupKillTest`, `VaultPromotionTest`, `VaultCleanupStepsTest`, `VaultDuressRemovalRecoveryTest` |
-| DUR-03 | Test | Vaults that have, had and never had a Duress Password have the same file names and sizes. | `VaultPromotionTest`, `VaultPromotionWalletStoreTest`, `VaultRecordPaddingTest` |
-| DUR-04 | Test | Each photo is saved for both vaults, before and after setup, and a promotion keeps the photo folders alike. | `CoverPhotoBothVaultsTest`, `VaultDuressPhotosTest`, `PhotoStoreTest`, `PendingPhotoKeyTest`, `RecordingFileTest` |
-| DUR-05 | Test | Only an unlock promotes the decoy. A password check inside the vault never does. | `DuressPasswordCheckTest`, `ShowSecretDuressTest`, `AppPasswordCheckEraseTest`, `GalleryGateTest`, `DuressUnfinishedGateTest`, `DecoyVaultTest` |
+| DUR-02 | Test | A process stopped at any step of setup, promotion, cleanup or removal is finished or undone at the next start or unlock. | `VaultDuressSetupKillTest`, `VaultPromotionTest`, `VaultCleanupStepsTest`, `VaultDuressRemovalRecoveryTest` |
+| DUR-03 | Test | A vault's files have the same shape with a Duress Password, without one and after its removal: names, sizes, and the times of the record files. | `VaultDuressTest`, `VaultPromotionTest`, `VaultPromotionWalletStoreTest`, `VaultRecordPaddingTest`, `ReviewPoolTest`, `PhotoKeyFileTagTest` |
+| DUR-04 | Test | Each photo is saved for both vaults, before and after setup, and opens after a promotion. | `CoverPhotoBothVaultsTest`, `VaultDuressPhotosTest`, `PhotoStoreTest`, `PendingPhotoKeyTest`, `RecordingFileTest` |
+| DUR-05 | Test | The decoy is promoted only at the unlock and at the gallery's gate. A password check inside the vault promotes nothing. | `DuressPasswordCheckTest`, `ShowSecretDuressTest`, `AppPasswordCheckEraseTest`, `GalleryGateTest`, `DuressUnfinishedGateTest`, `DecoyVaultTest` |
 | DUR-06 | Test | Lumio's Duress Password clears the real rows. | `DuressPasswordTest`, `DuressUnlockClearsRealRowsTest` |
 | DUR-07 | Review | Do promotion, erase, signing and photo saving hold one lock, or check the vault again after they get it? | `Vault.kt`, `VaultSession.kt`, `PhotoStore.kt` |
 | DUR-08 | Test | On an emulator the old unlock file is overwritten, and its bytes are nowhere in the data folder. | R10 job `emulator`: `DuressPromotionTest`, `DuressPromotionOverwriteTest` |
@@ -299,9 +299,9 @@ done
 |---|---|---|---|
 | CRY-01 | Test | BIP39, BIP32, SLIP-10 and Argon2id give the published vectors. | `Bip39VectorTest`, `MnemonicTest`, `Bip32VectorTest`, `HdWalletTest`, `Slip10Ed25519Test`, `Argon2KdfTest` |
 | CRY-02 | Test | A repeated IV under one key is refused, and a wrong tag gives no plaintext. | `AeadTest`, `UsedNoncesTest` |
-| CRY-03 | Test | Each purpose gives its own derived key, and none equals the vault key. | `DeriveKeyTest` |
+| CRY-03 | Test | Each purpose gives its own derived key. | `DeriveKeyTest` |
 | CRY-04 | Review | Does every derived key and every MAC have its own label? | Every caller of the derivation and MAC functions in `vault/src/main` and `shared/src/main/java/app/lensly/core/vault` |
-| CRY-05 | Review | Does the vault key open only with the hardware key and the Argon2id output together? | `Vault.kt`, `VaultLayout.kt`, `VaultKeystore.kt` |
+| CRY-05 | Review | Does the vault key open only with the hardware key and the Argon2id output together, or with the biometric key while the owner has Biometric Unlock on? | `Vault.kt`, `VaultLayout.kt`, `VaultKeystore.kt` |
 | CRY-06 | Review | Is every MAC or tag compared with `MessageDigest.isEqual`, and does every other comparison read only public or local values? | Search `compare` |
 | CRY-07 | Guard | No weak random source is in vault, wallet, core or chain code. | Search `weak-random` prints nothing |
 | CRY-08 | Test | A new mnemonic mixes user entropy into device entropy and never replaces it. | `EntropyMixerTest` |
@@ -310,7 +310,7 @@ done
 | CRY-11 | Test | Words, seeds, passwords and keys are zeroed on every exit of the flows that hold them. | `MnemonicWipeTest`, `WalletStoreSecretWipeTest`, `RevealedSecretWipeTest`, `WalletKeyShredTest`, `PasswordBufferTest` |
 | CRY-12 | Review | Is every `String` that holds a secret listed with the reason it cannot be zeroed? | `Mnemonic.kt`, `WalletStore.kt`, `HdWallet.kt` and the password screens |
 | CRY-13 | Test | Signatures match published vectors, and ECDSA signatures are low-S. | `Eip155VectorTest`, `Eip1559VectorTest`, `TxSignerTest`, `BtcSignerTest` |
-| CRY-14 | Test | Each chain signs under its own prefix or domain, and a missing or extra domain member is handled as documented. | `TypedDataHashTest`, `TypedDataParserTest`, `SolanaMessageTest`, `AlgoSignRequestTest`, `EvmPersonalMessageSignedBytesFromReviewTest` |
+| CRY-14 | Test | Each chain signs under its own prefix or domain, and a missing or unknown domain member is refused or hashed as documented. | `TypedDataHashTest`, `TypedDataParserTest`, `EvmPersonalMessageSignedBytesFromReviewTest`, `SolanaOffchainMessageTest`, `AlgoSignedBytesFromRowTextTest` |
 | CRY-15 | Guard | Only listed code reaches a raw key. | `scripts/ci/check-key-access-callers.sh` exits 0 |
 | CRY-16 | Test | A signer reaches only the key paths and curves its manifest declares. | `ScopedKeyAccessTest`, `ConformanceKitTest` |
 | CRY-17 | Diff | Every new use of `BigInteger` on a private scalar is explained. | `grown big-integer` |
@@ -320,10 +320,10 @@ done
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
 | GAT-01 | Review | Does every route that shows vault data need an open vault session? | One row per destination of `CoverNavHost.kt` and `HiddenArea.kt` |
-| GAT-02 | Test | The vault locks on every documented event and after the idle time, and shows the cover again. | `LockRulesTest`, `AutoLockTest`, `LockToCoverTest`, `HiddenExitTest`, `CoverLockTest`, `GateSessionLockTest` |
+| GAT-02 | Test | The vault locks on every documented event and after the idle time, and shows the cover again. | `LockRulesTest`, `AutoLockTest`, `LockToCoverTest`, `CoverLockTest`, `GateSessionLockTest` |
 | GAT-03 | Test | The gesture is matched, stored and reset as designed, and a wipe returns it to the default. | `EntryGestureTest`, `EntryGestureStoreTest`, `WipeGestureTest` |
 | GAT-04 | Review | Do the documents for the owner state what the gesture protects and that it is not a password? | `docs/limits-and-distribution.md`, docs 8.5 |
-| GAT-05 | Test | Password entry uses the in-app keyboard or a field with suggestions, learning and autofill off, and keeps no `String`. | `SecureKeyboardTest`, `SecureHexKeyboardTest`, `PasswordBufferTest`, `PasswordPagesHoldNoStringTest`, `SecretInputTest` |
+| GAT-05 | Test | Lensly's passwords are typed on its own keyboard, Lumio's secret fields set the secret input flags, and no password page keeps a `String`. | `SecureKeyboardTest`, `SecureHexKeyboardTest`, `SecretInputTest`, `PasswordBufferTest`, `PasswordPagesHoldNoStringTest` |
 | GAT-06 | Review | Does no saved UI state hold a password, a word, a key or the gesture? | Search `saved-state` |
 | GAT-07 | Test | The gallery's gate shows the same nodes and does the same work with and without a vault. | `GalleryGateScreenTest`, `GalleryGateDeviceCheckTest`, `GalleryGateTest` |
 | GAT-08 | Test | A photo taken with no vault saves with the same result as with one. | `PendingPhotoKeyTest`, `CoverPhotoBothVaultsTest` |
@@ -342,16 +342,16 @@ done
 | PLT-05 | Review | Does no window, dialog or popup turn that protection off? | Search `window` |
 | PLT-06 | Test | A press through a covering window signs nothing. | `HoldToSignTest` |
 | PLT-07 | Test | A copied value is marked sensitive and cleared as designed. | `ClipboardTest`, `ClipboardStaleCopyTest`, `ClipboardLaunchTest` |
-| PLT-08 | Review | Does no clipboard call receive a word, a key or a password? | Search `clipboard` and every caller of `Clipboard.kt` |
+| PLT-08 | Review | Does no clipboard call copy a word, a key or a password, and does every paste show its text before the app uses it? | Search `clipboard` and every caller of `Clipboard.kt` |
 | PLT-09 | Review | Does Lensly post no notification, shortcut, widget or tile, and does each Lumio notification say nothing about crypto or amounts? | Search `outside-app` |
 | PLT-10 | Review | Is every `PendingIntent` immutable? | Search `outside-app` |
-| PLT-11 | Test | The shown phrase and the filled restore slots are hidden from accessibility, within the accepted scope of `docs/accessibility.md`. | `SemanticsTest`, `RestoreSlotAccessibilityTest` |
-| PLT-12 | Test | The same holds on an emulator. | R10 job `emulator`: `AccessibilityTest` |
+| PLT-11 | Test | The accessibility tree holds no word of the shown phrase, no private key and no entered word, and a filled restore slot does not show its word length. | `SemanticsTest`, `RestoreSlotAccessibilityTest` |
+| PLT-12 | Review | Does every screen that shows or takes a word, a key or a password hide it from accessibility, except where `docs/accessibility.md` accepts it? | `MnemonicDisplayScreen.kt`, `MnemonicConfirmScreen.kt`, `ShowSecretScreen.kt`, `KeyBackupScreen.kt`, `RestoreEntryScreen.kt` |
 | PLT-13 | Test | Debug and demo entries do nothing outside the build and caller they are made for. | `DebugEntryTest`, `DebugEntryGateTest`, `DebugDemoLaunchTest`, `DebugDemoSeedShellOnlyTest`, `MarketRoutesReleaseTest` |
 | PLT-14 | Guard | No main source reads data from an incoming intent. | Search `intent-input` prints nothing |
 | PLT-15 | Guard | No main source loads code at run time or starts a process. | Search `dynamic-code` prints nothing |
 | PLT-16 | Review | Is every place that stores data private to the app, and is what it stores sealed or public? | Search `storage` |
-| PLT-17 | Guard | No log line or refusal text repeats an identifier or untrusted input. | `scripts/ci/check-release-log-identifiers.sh` and `scripts/ci/check-refusal-echo.sh` exit 0 |
+| PLT-17 | Guard | No release log line names an account identifier, and no refusal text repeats its input. | `scripts/ci/check-release-log-identifiers.sh` and `scripts/ci/check-refusal-echo.sh` exit 0 |
 | PLT-18 | Review | Is every other output call outside the shipped apps, or free of user data? | Search `output` |
 | PLT-19 | Review | Does every debug, emulator or build-field condition only relax a control in a debug or benchmark build? | Search `build-checks`; `KeystorePolicy.kt`, `SecureWindow.kt` |
 | PLT-20 | Guard | No main source stores data that can be read before the first unlock. | Search `direct-boot` prints nothing |
@@ -362,12 +362,12 @@ done
 |---|---|---|---|
 | PAR-01 | Guard | Every committed fuzz seed still passes. | R6 exits 0 |
 | PAR-02 | Guard | The last nightly fuzz job ran every target and found nothing. | R10 job `fuzz` succeeded, with a `Done N runs` line for each target of `scripts/ci/fuzz-nightly.sh --list` |
-| PAR-03 | Test | Size, depth, count and time limits hold. | `ParserLimitsTest`, `DecodeBudgetTest`, `QrDecodeLimitsTest`, `LumaFramesTest`, `UrScannerTest`, `ScanSessionTest` |
+| PAR-03 | Test | Size, depth, count and time limits hold. | `ParserLimitsTest`, `DecodeBudgetTest`, `QrDecodeLimitsTest`, `LumaFramesTest`, `UrScannerTest`, `ScanSessionTest`, `EthSignRequestTest`, `SignPipelineTest` |
 | PAR-04 | Test | A sandbox that stops, hangs or changes its answer gives a refusal and no partial result. | `SandboxedParserTest`, `BinderTransportTest`, `QrDecodeClientTest`, `GuardedDecodeTest`, `GuardedDecodeSitesTest`, `SignPipelineTest`, `SignFlowTest` |
 | PAR-05 | Test | Each request a signer must refuse is refused with its named reason. | `RefusalsTest`, `BitcoinRefusalListTest`, `EvmRefusalListTest`, `SolanaRefusalListTest`, `AlgorandRefusalListTest` |
 | PAR-06 | Test | Duplicate, unsorted and unknown map keys are refused, keys from 1000 included. | `CborTest`, `CanonicalRequestTest`, `EthSignRequestTest`, `SolSignRequestTest`, `AlgoSignRequestTest` |
 | PAR-07 | Test | Text is valid UTF-8, and control, invisible and direction characters are refused or shown as bytes. | `CborCheckUtf8Test`, `PrintableTest`, `ReviewCoverageTest`, `OffChainSignatureReviewTest`, `PairingNamesFitTest` |
-| PAR-08 | Test | Random well-formed and malformed requests give a review or a refusal, never another outcome. | `ParserPropertyTest` |
+| PAR-08 | Test | A generated request makes a parser return a result or its own refusal, and nothing else. | `ParserPropertyTest` |
 | PAR-09 | Review | Is every allocation that a length field sizes compared with the remaining input or a limit first? | Every length read in `Cbor.kt`, `ParserWire.kt`, `BtcPsbt.kt`, `SolanaMessageParser.kt`, `MediaEnvelope.kt` and `VaultLayout.kt` |
 | PAR-10 | Test | The Brotli code is built with its hardening flags, and its decoder enforces its limits. | `BrotliBuildFlagsTest`, `BrotliDecoderTest` |
 | PAR-11 | Review | Does every parser of outside bytes have a fuzz target, a property test or a written reason? | The parsers of old 6.4 against `scripts/ci/fuzz-nightly.sh --list` and PAR-08 |
@@ -380,20 +380,21 @@ done
 |---|---|---|---|
 | REV-01 | Test | Every decoded field is in a row or has a stated exclusion. A field in neither blocks the review. | `ReviewCoverageTest`, `DecodedSetSnapshotTest`, `SolanaReviewSnapshotTest`, `EvmDecodedPathsTest` |
 | REV-02 | Test | The signed bytes can be rebuilt from the text of the rows. | `BtcSignedBytesFromRowTextTest`, `EvmSignedBytesFromRowTextTest`, `SolanaSignedBytesFromRowTextTest`, `AlgoSignedBytesFromRowTextTest`, `EvmTypedDataSignedBytesFromReviewTest`, `EvmPersonalMessageSignedBytesFromReviewTest` |
-| REV-03 | Test | An approval signs only the request that was reviewed. | `VaultSignPortsTest`, `ReviewPoolTest`, `ReviewRecordSlotBoundTest`, `SignPipelineTest`, `SignFlowTest` |
-| REV-04 | Test | EVM: every type is shown in full or refused, types `0x03` and `0x04` included, and approvals warn. | `EvmReviewTest`, `EvmRequestParserTest`, `UnsignedTxTest`, `EvmTypedReviewTest` |
+| REV-03 | Test | An approval signs only the request, the wallet and the account that were reviewed. | `ApprovalTest`, `VaultSignPortsTest`, `GuardedDecodeSitesTest`, `SignPipelineTest`, `SignFlowTest` |
+| REV-04 | Test | EVM: a transaction that does not decode is refused with its reason, every shown row matches the bytes, and unlimited approvals warn. | `EvmReviewTest`, `EvmRequestParserTest`, `UnsignedTxTest`, `EvmTypedReviewTest` |
 | REV-05 | Test | EVM batches: every step is shown, and a value no step reads makes the call unreadable. | `StepLedgerTest`, `UniversalRouterStepsTest`, `RouterDescribeTest` |
 | REV-06 | Test | Off-chain typed data shows its domain, action, target and amount, and agent approvals warn. | `OffChainSignatureReviewTest`, `TypedDataPipelineTest`, `TypedDataParserTest` |
 | REV-07 | Test | Bitcoin: inputs come from the previous transactions, the fee is inputs minus outputs, change is only the wallet's own, and other sighash types are refused. | `BitcoinReviewTest`, `BtcSignerRefusalTest`, `BtcFeeThresholdsTest`, `BtcFeeDisplayTest` |
 | REV-08 | Test | Solana: lookup-table accounts show their table and index with a warning, and authority changes warn. | `SolanaRequestParserTest`, `SolanaReviewRowsTest`, `SolanaRequestCheckTest`, `SolanaSplReviewTest` |
 | REV-09 | Test | Algorand: rekey and clawback are refused; a close address and a group warn. | `AlgorandRequestParserTest`, `AlgorandReviewTest`, `AlgorandRequestCheckTest` |
-| REV-10 | Test | A name never replaces an address and cannot look like one. | `ReviewNamesTest`, `AddressLikeNameReasonTest` in both apps, `AddressLookalikeTest`, `DisplayNameTest` |
+| REV-10 | Test | A name that looks like an address is refused or explained, hidden characters of a name are not shown, and an address that resembles a saved one is pointed out. | `DisplayNameTest`, `AddressLikeNameReasonTest` in both apps, `ReviewNamesTest`, `AddressLookalikeTest` |
 | REV-11 | Guard | No screen shortens an address on its own. | `scripts/ci/check-address-short.sh` exits 0 |
 | REV-12 | Review | Does every signing, review, summary, last-chance and status screen that names a party also show its address? | The screens listed in old 6.5 |
 | REV-13 | Test | Decimals and units come from the registry or are shown as unknown, and a chain ID that does not match is refused. | `ChainRegistryTest`, `EvmReviewTest`, `SolanaReviewRowsTest`, `SignPipelineTest` |
 | REV-14 | Test | Only a full hold signs, and the confirmation shows the reviewed request. | `HoldToSignTest`, `ReviewScreenTest`, `ReviewBodyTest` |
 | REV-15 | Review | Does a request that cannot be decoded warn, show its raw bytes and its hash, and need a separate confirmation, as docs 8.4 says? | `SignPipeline.kt`, `ReviewScreen.kt` |
-| REV-16 | Test | Lumio shows the request it sends, and binds the answer to it. | `ShownRequestTest`, `PaymentCodeTest`, `RevokeFlowTest` |
+| REV-16 | Test | Lumio takes only an answer that belongs to the request it showed. | `ShownRequestTest`, `BtcSendRoundTripTest`, `EvmSendTest`, `SolanaSendTest`, `AlgorandSendTest`, `SiteSignFlowTest`, `RevokeFlowTest` |
+| REV-17 | Review | Does the EVM reader take only legacy transactions and the types `0x01` and `0x02`, so that every other type, `0x03` and `0x04` included, is refused? | `UnsignedTx.kt` |
 
 ### 5.13 FLW: Flows and State
 
@@ -404,8 +405,8 @@ done
 | FLW-03 | Review | Is each shared object (session, failure store, registry, review pool) guarded by one lock or confined to one thread? | `VaultSession.kt`, `FailureStore.kt`, `RegistryHolder.kt`, `ReviewPool.kt` |
 | FLW-04 | Test | No session, secret or review survives a lock, an erase or a restart. | `AutoLockTest`, `VaultRevealPortsTest`, `RevealedSecretWipeTest`, `SessionKeyTest` |
 | FLW-05 | Test | A signing flow left at any state signs nothing later. | `SignFlowTest`, `VaultSignPortsTest` |
-| FLW-06 | Test | A bulk run stays under its cap and signs only what was reviewed. | `BulkPolicyTest`, `BulkRunTest` |
-| FLW-07 | Test | A damaged setting reads as the strictest value. | `SettingsStoreTest` |
+| FLW-06 | Test | A bulk run stays under the saved cap, saves nothing when it is refused, and makes the same accounts as single derivations. | `BulkPolicyTest`, `BulkRunTest`, `SettingsStoreTest`, `WalletStoreAlgorandTest`, `WalletStoreBitcoinTest` |
+| FLW-07 | Test | A deleted or unreadable settings record reads as the strictest settings. | `SettingsStoreTest` |
 
 ### 5.14 REG: Registry and Updates
 
@@ -415,10 +416,11 @@ done
 | REG-02 | Test | An older package, a lowered floor or a deleted seal does not bring an old state back. | `RegistryRollbackTest`, `RegistryFloorLoweringTest`, `RegistryRevocationAnchorTest` |
 | REG-03 | Test | A revoked key stays revoked. | `RegistryKeyRevocationTest`, `RegistryKeystoreLossTest` |
 | REG-04 | Test | The installed file is bound to its seal, and a changed file is not used. | `RegistrySealTest`, `RegistrySealBindsFileTest` |
-| REG-05 | Test | A changed name or decimals value is shown to the owner. | `RegistryCorrectionTest` |
+| REG-05 | Test | A package corrects a built-in network or token only within the stated limits. | `RegistryCorrectionTest` |
 | REG-06 | Test | The packing tool writes only packages the app accepts. | `PackTest` |
 | REG-07 | Diff | Every change to the bundled registry since `BASE` names its source. | `git diff "$BASE" "$COMMIT" -- shared/src/main/assets/registry` |
 | REG-08 | Guard | Contract names still match their public sources. | R10 job `spender-names` succeeded |
+| REG-09 | Review | Can the owner see that a package changed a name or a decimals value that a review shows? | `RegistryHolder.kt`, `RegistryImportScreen.kt` |
 
 ### 5.15 LUM: Lumio
 
@@ -426,18 +428,18 @@ done
 |---|---|---|---|
 | LUM-01 | Guard | Lumio's own code names no wallet key type. | Search `lumio-keys` prints nothing |
 | LUM-02 | Review | Are file access, content access, mixed content, extra windows and location off in the web view, does a certificate error stop the page, and is the wallet provider its only bridge? | `BrowserWeb.kt`; search `web-view` |
-| LUM-03 | Test | The browser opens only allowed addresses and keeps no data when locked. | `BrowserRulesTest`, `BrowserNavigationTest`, `BrowserOpenTest`, `BrowserLockedWebsiteDataTest` |
+| LUM-03 | Test | The browser loads only https pages, asks before it opens an unlisted site, and leaves no website data after an erase or a reset. | `BrowserRulesTest`, `BrowserNavigationTest`, `BrowserOpenTest`, `BrowserLockedWebsiteDataTest`, `LumioResetTest` |
 | LUM-04 | Test | A page gets accounts and requests only after a connection, for its own origin, and every accepted request goes to Lensly. | `EvmProviderTest`, `SolanaProviderTest`, `ProviderScriptsTest`, `SiteSignFlowTest`, `EvmTransactionRequestTest`, `TypedDataRequestTest`, `ConnectionStoreTest` |
 | LUM-05 | Test | Only a listed site gets a trading key, with the documented limits. | `TradingKeyTest`, `ListedOriginsTest` |
 | LUM-06 | Guard | No release source allows cleartext, and no test reaches the network. | `scripts/ci/check-cleartext-sources.sh` and `scripts/ci/check-test-network.sh` exit 0; R4 exits 0 |
 | LUM-07 | Review | Does every custom trust decision only narrow what the system trusts, by a pin the owner set? | Search `trust` |
-| LUM-08 | Test | Provider requests and keys stay with the provider the owner chose. | `ProviderHttpTest`, `ProviderConfigStoreTest` |
+| LUM-08 | Test | A provider request follows no redirect and reads no more than its limit, and a provider's key is stored sealed and never printed. | `ProviderHttpTest`, `JsonRpcTest`, `EsploraProtocolTest`, `AlgorandAlgodTest`, `ProviderConfigStoreTest` |
 | LUM-09 | Review | Do the app's texts name every party that receives an address, and does no text call a listing a safety check? | The Explore and data provider texts in `lumio/src/main/res/values/strings.xml` |
-| LUM-10 | Test | A reset, an erase or a record that fails its check leaves no readable watch-only data. | `LumioResetTest`, `LumioVaultWipeTest`, `LumioStartupShredTest`, `RecordsFailingAuthenticationTest` |
+| LUM-10 | Test | A reset or an erase removes the watch-only data, and a record that fails its check reads as empty or as the safest setting. | `LumioResetTest`, `LumioVaultWipeTest`, `LumioStartupShredTest`, `RecordsFailingAuthenticationTest` |
 | LUM-11 | Test | Data of released versions still opens or migrates. | `Lumio110VaultUnlockTest`, `LumioDatabaseMigrationTest` |
 | LUM-12 | Review | Is every raw SQL text a constant, with values only as bound arguments? | Search `sql` |
 | LUM-13 | Guard | Lensly never decodes a pairing. | Search `pairing` prints nothing |
-| LUM-14 | Test | The shared receive image holds only the code the owner chose, and expires. | `ReceiveShareTest` |
+| LUM-14 | Test | A shared receive code is written to no file, shows only its own code and ends with a lock. | `ReceiveShareTest` |
 
 ### 5.16 LOS: Loss of Access
 
@@ -453,7 +455,7 @@ done
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
 | TIM-01 | Test | A right, a wrong and a Duress Password use the hardware key equally often, and so does a refused try with and without a vault. | `VaultOneDeviceCheckTest`, `VaultDeviceAuthTest`, `VaultNoVaultTimingTest`, `GalleryGateDeviceCheckTest` |
-| TIM-02 | Test | A failed and a blocked try save the same way (item 12). | `FailureStoreEqualCostTest` |
+| TIM-02 | Test | A right try writes as much as a failed one, and a blocked try writes the same with and without a readable boot count (item 12). | `FailureStoreEqualCostTest` |
 | TIM-03 | Review | Does every password check finish the stretch and the hardware step before it branches on the result? | `checkPasswordLocked` and `hardwareStep` in `Vault.kt`; `ownerIndex` in `VaultLayout.kt` |
 | TIM-04 | Test | The measured unlock times keep the documented shape. | `UnlockTimingTest`, by hand on an emulator (old 6.1, Stage 6). Without a run: `not checked` |
 
@@ -462,8 +464,8 @@ done
 | ID | Kind | What must hold | Answer from |
 |---|---|---|---|
 | PRF-01 | Guard | Every formal claim names evidence that exists. | `scripts/ci/check-fs-claims.sh` exits 0 |
-| PRF-02 | Guard | Every proof of the pull request gate holds. | R8 exits 0, or the `checks` job of `ci.yml` for `COMMIT` ran both steps |
-| PRF-03 | Guard | Every slow proof holds. | R10 job `kani` succeeded |
+| PRF-02 | Guard | Every proof of the pull request gate holds. | R8 exits 0, or the steps `Lean` and `Kani, the gate harnesses` of R10 job `kani` succeeded |
+| PRF-03 | Guard | Every slow proof holds. | The step `Kani, the nightly harnesses` of R10 job `kani` succeeded |
 | PRF-04 | Guard | Every proof in `islands/kani-heavy.txt` holds. No workflow runs them. | `scripts/ci/run-step.sh kani-heavy` exits 0 on a machine with 32 GB. Without a run: `not checked` |
 | PRF-05 | Guard | No Lean proof is left open or assumed. | Search `proof-holes` prints nothing |
 | PRF-06 | Review | Does every accepted gap still describe the code? | `docs/formal-verification/accepted-gaps.md` |
@@ -542,15 +544,15 @@ Every heading of sections 5 and 6 of `docs/auditing-airvault.md` is below, in it
 | D. Mnemonic and keys | CRY-01, CRY-08, CRY-11, CRY-12, CRY-13, CRY-15, CRY-16, FLW-02 | LIM-04 |
 | E. Transport and sandboxes | PAR-03, PAR-04, PAR-06, PLT-03 | LIM-03 |
 | F. Chain parsers and review: Bitcoin | REV-07, PAR-05, PAR-13 | LIM-01 |
-| F. EVM | REV-04, REV-05, PAR-05, PAR-13 | LIM-01 |
+| F. EVM | REV-04, REV-05, REV-17, PAR-05, PAR-13 | LIM-01 |
 | F. Off-chain venues | REV-06 | LIM-01 |
 | F. Solana | REV-08, PAR-05 | LIM-01 |
 | F. Algorand | REV-09, PAR-05 | LIM-01 |
 | F. Review and signing | REV-01, REV-02, REV-03, REV-14 | LIM-01 |
 | F. Address Book | REV-10, PAR-12 | |
 | F. Manifests: coverage and unknown calls | CRY-16, PAR-05, REV-15 | |
-| F. Bulk signing | FLW-06, FLW-07 | |
-| G. Registry and updates | REG-01, REG-02, REG-03, REG-04, REG-05, REG-06, REG-07, REG-08 | |
+| F. Bulk runs | FLW-06, FLW-07 | |
+| G. Registry and updates | REG-01, REG-02, REG-03, REG-04, REG-05, REG-06, REG-07, REG-08, REG-09 | |
 | H. Lumio | LUM-01, LUM-02, LUM-03, LUM-04, LUM-05, LUM-06, LUM-07, LUM-08, LUM-09, LUM-10, LUM-11, LUM-12, LUM-13, LUM-14, PAR-12 | LIM-07 |
 | I. Native | SUP-08, PAR-10, INV-08, PRF-07 | LIM-07 |
 | J. Manifests, build, release, CI | PLT-02, REL-01, REL-02, REL-03, REL-04, REL-05, REL-06, REL-07, REL-08, REL-09, REL-10, REL-11, REL-12, SUP-01, SUP-02, SUP-03, SUP-04, SUP-05, SUP-06, SUP-07, SUP-08, SUP-09, SUP-10, SUP-11, SUP-12, SUP-13, SUP-14, SUP-15, SUP-16 | LIM-07, LIM-10 |
@@ -575,7 +577,7 @@ Every heading of sections 5 and 6 of `docs/auditing-airvault.md` is below, in it
 | Biometric and credential changes | VLT-13, VLT-14, LOS-01, LOS-02 | LIM-03 |
 | Map keys from 1000 | PAR-06 | |
 | Algorand rekey, clawback, close address, group | REV-09 | |
-| EVM types `0x03` and `0x04` | REV-04 | |
+| EVM types `0x03` and `0x04` | REV-04, REV-17 | |
 | Bitcoin previous transactions and sighash types | REV-07 | |
 | Solana lookup tables | REV-08 | |
 | Emulator conditions | PLT-04, PLT-19, CRY-09 | |
@@ -610,7 +612,7 @@ Every heading of sections 5 and 6 of `docs/auditing-airvault.md` is below, in it
 
 | Old item | Checks | Left open |
 |---|---|---|
-| Facts of the device | TST-06, PLT-12 (the emulator image in the job log) | LIM-03 |
+| Facts of the device | TST-06 (the emulator image in the job log) | LIM-03 |
 | Vault file names, sizes and times | DUR-03, GAT-08 | LIM-03 (file times on a phone) |
 
 #### Old "Stage 1: Locked Device and Boot State (P0)"
@@ -763,9 +765,9 @@ Every heading of sections 5 and 6 of `docs/auditing-airvault.md` is below, in it
 | Method: the real screen | REV-14, TST-06 | LIM-03 |
 | Amounts, addresses, chain, fee, nonce, network | REV-01, REV-02 | |
 | Dangerous fields warn | REV-04, REV-05, REV-06, REV-07, REV-08, REV-09 | LIM-01 |
-| Token decimals and registry changes | REV-13, REG-05 | |
+| Token decimals and registry changes | REV-13, REG-05, REG-09 | |
 | Off-chain venue data | REV-06 | LIM-01 |
-| Address Book names | REV-10 | |
+| Address Book names | REV-10, REV-12 | |
 | An address on every screen that names a party | REV-11, REV-12 | |
 | PSBT values, fee and change | REV-07 | |
 | The same hash at the hold | REV-14 | |
@@ -903,11 +905,11 @@ Every heading of sections 5 and 6 of `docs/auditing-airvault.md` is below, in it
 | SUP-02, SUP-13, SUP-14, SUP-15 | No switch that turns verification off, no third-party Rust crate, no new Java source, a waiting time for new versions |
 | REL-03, REL-07, REL-10 | No network library in Lensly, the approved signing script, the read-back of each published release |
 | VLT-09, VLT-13, VLT-15 | Threat items 18 and 19, which the old list ends before, and one test for each item |
-| VLT-10, CRY-15, CRY-16 | Which code may call the vault, stretch a password or reach a raw key |
+| VLT-10, CRY-15 | A closed list of the code that may call the vault, stretch a password or reach a raw key |
 | VLT-16 | An upper bound for the chance of a right guess, from two constants |
 | PLT-06, PLT-10, PLT-15 | Covering windows, immutable pending intents, no code loaded at run time |
-| PAR-08, PAR-13 | Random requests against every parser, and Kotlin against the proved Rust code |
-| REV-01, REV-02 | A field in no row blocks the review, and the signed bytes are rebuilt from the row texts |
+| PAR-08, PAR-13 | Generated requests against the chain parsers, and the Kotlin parsers against the proved Rust code |
+| REV-01, REV-02 | The comparison of old 6.5 as tests: a field in no row blocks the review, and the signed bytes are rebuilt from the row texts |
 | LUM-02, LUM-07, LUM-11, LUM-12 | Web view settings, custom certificate trust, data of released versions, raw SQL |
 | PRF-01, PRF-02, PRF-03, PRF-04, PRF-05, PRF-06, PRF-07, PRF-08, PRF-09, PRF-10 | Machine-checked proofs, their open gaps, the ban on `unsafe`, and limits that the compiler enforces |
 | TST-01, TST-02, TST-03, TST-06 | The evidence itself: tests that ran, none switched off, none skipped in silence |
@@ -1019,4 +1021,4 @@ sed -n '/^## 5\./,/^## 6\./p' "$P" | grep -oE '([Ss]earch `|grown )[a-z-]+' | se
 
 | Revision | Date | Change |
 |---|---|---|
-| 1 | 2026-12-27 | First version, mapped to revision 7 of `docs/auditing-airvault.md` |
+| 1 | 2026-12-27 | First version, mapped to revision 14 of `docs/auditing-airvault.md` |
