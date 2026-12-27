@@ -1,6 +1,7 @@
 package app.lumio.send.solana
 
 import android.content.Context
+import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.activity.ComponentActivity
@@ -20,13 +21,16 @@ import androidx.test.core.app.ApplicationProvider
 import app.airvault.chains.solana.signer.SolSignRequest
 import app.airvault.chains.solana.wallet.SolanaWallet
 import app.airvault.core.model.AccountId
+import app.lensly.DebugBtcFixture
 import app.lensly.app.VaultGate
 import app.lensly.app.export.PairingCodec
 import app.lensly.app.export.PairingPayload
 import app.lensly.app.testVaultGate
+import app.lensly.core.solana.SolanaAccount
 import app.lensly.core.solana.SolanaNonce
 import app.lensly.core.solana.SolanaPriorityFee
 import app.lensly.core.solana.SolanaTokenAccounts
+import app.lensly.core.ur.SolSignatureEncoder
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -35,6 +39,8 @@ import app.lensly.core.vault.UnlockResult
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.core.wallet.Ed25519Signer
+import app.lensly.ui.components.groupAddress
 import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.LumioVault
@@ -50,6 +56,7 @@ import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
 import app.lumio.shownRequest
+import app.lumio.ui.send.namedWithAddress
 import com.sparrowwallet.hummingbird.UR
 import fr.acinq.bitcoin.Base58
 import java.io.File
@@ -429,9 +436,54 @@ class SolanaSendRouteTest {
         assertEquals(0, compose.onAllNodesWithText("Cancel Fee").fetchSemanticsNodes().size)
     }
 
+    /**
+     * The one-time setup pays the account's nonce account, so the pages after signing name each account with its address (#4404). At 420 dpi the setup
+     * request's code is not read from the screenshot, so this draws at 480.
+     */
+    @Config(qualifiers = "w411dp-h2000dp-port-480dpi")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Test
+    fun theSetupPagesAfterSigningShowTheAddressWithEachName() {
+        val wallet = openVaultWithSolanaWallet()
+        openReview(wallet)
+        compose.onNodeWithText("Show to Lensly").performClick()
+        val request = assertIs<SolSignRequest.Result.Ok>(SolSignRequest.decode(compose.shownRequest())).request
+        val privateKey = SolanaAccount.node(PairFixtures.seed, 0).use { it.privateKey() }
+        val reply = SolSignatureEncoder.encode(checkNotNull(request.requestId), Ed25519Signer.sign(privateKey, request.signData)).first()
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", reply))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownAny("Send Now") }
+        val nonce = Base58.encode(SolanaNonce.accountOf(wallet.key))
+        assertTrue(shownAny("to your nonce account (${groupAddress(nonce)})"), "Last Chance names the nonce account without its address.")
+
+        // The server takes no broadcast, so the send fails and its page says where the coins are.
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { !shownAny("Send Now") }
+
+        assertTrue(shownAny(namedWithAddress("Solana 0", Base58.encode(wallet.key))), "The failed page names the account without its address.")
+    }
+
+    @Test
+    fun aCancelledSendShowsTheAddressWithTheAccountName() {
+        val wallet = openVaultWithSolanaWallet()
+        nonceAuthority = wallet.key
+        openReview(wallet)
+        compose.onNodeWithText("Show to Lensly").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownAny("Cancel Send") }
+        compose.onNodeWithText("Cancel Send").performClick()
+        compose.waitUntil(timeoutMillis = 10_000) { shownAny("Nothing was sent.") }
+
+        assertTrue(shownAny("still in ${namedWithAddress("Solana 0", Base58.encode(wallet.key))}."), "The page names the account without its address.")
+    }
+
     private fun openSendReview(signsCancel: Boolean) {
         val wallet = openVaultWithSolanaWallet(signsCancel = signsCancel)
         nonceAuthority = wallet.key
+        openReview(wallet)
+    }
+
+    /** Sends 0.1 SOL to [RECIPIENT] as far as the review: the one-time setup's while the server holds no nonce account. */
+    private fun openReview(wallet: OpenWallet) {
         goOnline()
         showSend(wallet, startKey = SolanaAssets.SOL_KEY)
         typeIntoFirstField(RECIPIENT)

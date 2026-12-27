@@ -32,8 +32,11 @@ sealed interface SolanaReading {
     data class Refused(val refusal: SignRefusal) : SolanaReading
 }
 
-/** The sign sheet of a transaction: the [warnings] that come first, what each instruction does, the network fee and the footer's [notes]. */
-data class SolanaSheet(val warnings: List<String>, val blocks: List<SolanaBlock>, val fee: String, val notes: List<String>)
+/**
+ * The sign sheet of a transaction: the [warnings] that come first, what each instruction does, the network fee, the footer's [notes] and, when another
+ * account pays the fee or signs too, the [payers].
+ */
+data class SolanaSheet(val warnings: List<String>, val blocks: List<SolanaBlock>, val fee: String, val notes: List<String>, val payers: SolanaBlock? = null)
 
 /** One part of the sheet: its [title], if it has one, and its lines. */
 data class SolanaBlock(val title: String?, val lines: List<SolanaLine> = emptyList())
@@ -134,9 +137,10 @@ private fun sheetOf(host: String, review: SolanaRequestReview): SolanaSheet {
     }
     return SolanaSheet(
         warnings = listOfNotNull(first) + rest,
-        blocks = if (payers.isEmpty()) blocks else blocks + SolanaBlock(null, payers),
+        blocks = blocks,
         fee = (if (review.priorityFeeIsBound) "Up to " else "") + sol(review.maxFeeLamports),
         notes = notes,
+        payers = payers.takeIf { it.isNotEmpty() }?.let { SolanaBlock(null, it) },
     )
 }
 

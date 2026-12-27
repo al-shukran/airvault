@@ -48,6 +48,7 @@ import app.lensly.ui.theme.ClearAirTheme
 import app.lensly.ui.theme.LumenTheme
 import app.lumio.LumioApp
 import app.lumio.ui.send.SAME_AS_PENDING
+import app.lumio.ui.send.namedWithAddress
 import app.lumio.LumioVault
 import app.lumio.createFirstVault
 import app.lumio.data.MonotonicClock
@@ -115,6 +116,9 @@ class AlgorandLeaseSendRouteTest {
     private val posts = AtomicInteger()
 
     @Volatile private var sendConfirmed = false
+
+    /** Whether algod refuses the broadcast. */
+    @Volatile private var refusePost = false
 
     /** The network's last round, as algod answers it. */
     @Volatile private var round = ROUND
@@ -364,6 +368,29 @@ class AlgorandLeaseSendRouteTest {
         assertEquals(ASSET_ID.toString(), attempts.last().asset?.contract)
     }
 
+    /** An opt-in pays the account itself, so the pages after signing name it with its address: Last Chance and, when the send fails, its page (#4404). */
+    @Test
+    fun theOptInPagesAfterSigningShowTheAddressWithTheAccountName() {
+        val opened = openVault(pending = true)
+        showRoute(opened, optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        chooseOnTheReview("Lease of Your Pending Send")
+        awaitText(CANCEL_FEE)
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Next: Scan Lensly's Reply")
+        DebugBtcFixture.offer(Intent().putExtra("debugPsbt", replySigning(optInOf(opened))))
+        compose.onNodeWithText("Next: Scan Lensly's Reply").performClick()
+        awaitText("Send Now")
+        val account = namedWithAddress("Algo 0", address)
+        assertEquals(1, compose.onAllNodesWithText("to $account", substring = true).fetchSemanticsNodes().size, "Last Chance names the account without its address.")
+
+        refusePost = true
+        compose.onNodeWithText("Send Now").performClick()
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodesWithText("Send Now").fetchSemanticsNodes().isEmpty() }
+
+        awaitText(account, substring = true)
+    }
+
     /** #3465: an opt-in placed in the lease of a send that reads as confirmed is refused, and the review keeps the opt-in in its new lease. */
     @Test
     fun anOptInInTheLeaseOfASendThatConfirmedIsRefused() {
@@ -541,6 +568,7 @@ class AlgorandLeaseSendRouteTest {
             request.target == "/v2/transactions/pending/$sendTxid" -> MockResponse.Builder().body(
                 if (sendConfirmed) """{"pool-error":"","confirmed-round":$ROUND}""" else """{"pool-error":""}""",
             ).build()
+            request.method == "POST" && request.target == "/v2/transactions" && refusePost -> MockResponse.Builder().code(400).build()
             request.method == "POST" && request.target == "/v2/transactions" -> {
                 posts.incrementAndGet()
                 val raw = checkNotNull(request.body).toByteArray()

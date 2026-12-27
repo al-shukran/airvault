@@ -56,6 +56,7 @@ import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairImport
 import app.lumio.pair.PairedWallets
 import app.lumio.shownRequest
+import app.lumio.ui.send.namedWithAddress
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -289,6 +290,21 @@ class AlgorandSendRouteTest {
 
         assertEquals(1, compose.onAllNodesWithText(OPT_IN).fetchSemanticsNodes().size)
         assertEquals(0, compose.onAllNodesWithText(SAME_AMOUNT).fetchSemanticsNodes().size, "The page says Lensly shows an amount and an address.")
+    }
+
+    /** A cancelled opt-in says where the coins still are: the account's name with its address (#4404). */
+    @Test
+    fun aCancelledOptInShowsTheAddressWithTheAccountName() {
+        showSend(openVaultWithAlgorandWallet(), optInAssetId = ASSET_ID)
+        awaitText("Show to Lensly")
+        compose.waitUntil(timeoutMillis = WAIT_MS) { compose.onAllNodes(hasText("Show to Lensly") and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Show to Lensly").performClick()
+        awaitText("Cancel Send")
+        compose.onNodeWithText("Cancel Send").performClick()
+        awaitText("Nothing was sent.", substring = true)
+
+        val account = namedWithAddress("Algorand 0", AlgorandAccount.addressOf(signer))
+        assertEquals(1, compose.onAllNodesWithText("still in $account.", substring = true).fetchSemanticsNodes().size, "The page names the account without its address.")
     }
 
     /** The funds the local algod answers now, as [AlgorandSend.funds] reads them. */

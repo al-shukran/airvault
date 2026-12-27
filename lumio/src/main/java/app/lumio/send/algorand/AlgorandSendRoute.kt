@@ -108,6 +108,7 @@ import app.lumio.ui.send.AlgorandLeaseSheet
 import app.lumio.ui.send.PendingLeaseRow
 import app.lumio.ui.send.RecipientScanScreen
 import app.lumio.ui.send.leaseNote
+import app.lumio.ui.send.namedWithAddress
 import app.lumio.ui.send.SendAmountPage
 import app.lumio.ui.send.SendChangeRecipientDialog
 import app.lumio.ui.send.sendChoice
@@ -1123,16 +1124,18 @@ internal fun AlgorandSendRoute(
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
+            fromAddress = current.plan.fromAddress,
         )
         is AlgorandSendStep.Submit -> SignedSendSteps(
             machine = current.machine,
             headline = "Your ${selected.symbol} Is on Its Way",
             amount = AlgorandAssets.amountText(current.plan, selected.symbol, selected.decimals),
-            recipient = if (current.plan is AsaSendPlan && current.plan.isOptIn) fromName else groupAddress(current.plan.toAddress),
+            recipient = if (current.plan is AsaSendPlan && current.plan.isOptIn) namedWithAddress(fromName, current.plan.fromAddress) else groupAddress(current.plan.toAddress),
             address = current.plan.toAddress,
             network = networkLabel,
             timing = PENDING_TEXT,
             fromName = fromName,
+            fromAddress = current.plan.fromAddress,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
                     arrivals = arrivals,
