@@ -6,10 +6,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import org.junit.Rule
 import org.junit.Test
 
 class ElectrumMethodsTest {
     private val identity = TestIdentities.server
+
+    @get:Rule
+    internal val trusted = TrustedIdentity(identity)
 
     private val txidA = "a".repeat(64)
     private val txidB = "b".repeat(64)

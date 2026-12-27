@@ -9,10 +9,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Rule
 import org.junit.Test
 
 class ElectrumPoolTest {
     private val identity = TestIdentities.server
+
+    @get:Rule
+    internal val trusted = TrustedIdentity(identity)
 
     private fun server(port: Int) = ElectrumServer("localhost", Trust.Pinned(identity.spkiSha256), 100, port)
 

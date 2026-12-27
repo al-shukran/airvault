@@ -12,10 +12,14 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Rule
 import org.junit.Test
 
 class ElectrumConnectionTest {
     private val identity = TestIdentities.server
+
+    @get:Rule
+    internal val trusted = TrustedIdentity(identity)
 
     /** Answers each request with its first parameter. */
     private fun echo(method: String, params: JsonArray): Answer = Answer.Reply(params[0])
@@ -90,7 +94,7 @@ class ElectrumConnectionTest {
     }
 
     @Test
-    fun aCertificateWithAnotherKeyIsRefusedBeforeAnyRequestIsSent(): Unit = runBlocking {
+    fun aTrustedCertificateWithAnotherKeyIsRefusedBeforeAnyRequestIsSent(): Unit = runBlocking {
         FakeElectrum(identity, answer = ::echo).use { fake ->
             val pinnedToOther = ElectrumServer("localhost", Trust.Pinned(TestIdentities.other.spkiSha256), 100, fake.port)
             assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(pinnedToOther, 5_000, 5_000) }
@@ -123,28 +127,34 @@ class ElectrumConnectionTest {
     }
 
     @Test
-    fun aSelfSignedCertificateIsRefusedWhereAnAuthorityIsExpected(): Unit = runBlocking {
-        FakeElectrum(identity, answer = ::echo).use { fake ->
-            val expectsAuthority = ElectrumServer("localhost", Trust.Authority, 100, fake.port)
-            assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(expectsAuthority, 5_000, 5_000) }
-            assertTrue(fake.lineSizes.isEmpty())
+    fun aSelfSignedCertificateIsRefusedWithAndWithoutItsPin(): Unit = runBlocking {
+        val selfSigned = TestIdentities.other
+        for (trust in listOf(Trust.Authority, Trust.Pinned(selfSigned.spkiSha256))) {
+            FakeElectrum(selfSigned, answer = ::echo).use { fake ->
+                val server = ElectrumServer("localhost", trust, 100, fake.port)
+                assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(server, 5_000, 5_000) }
+                assertTrue(fake.lineSizes.isEmpty())
+            }
         }
     }
 
     @Test
     fun aTrustedCertificateForAnotherHostIsRefusedBeforeAnyRequestIsSent(): Unit = runBlocking {
-        fun expectsAuthority(port: Int) = ElectrumServer("localhost", Trust.Authority, 100, port)
-        // The control: a trusted certificate that names the host connects, so below it is the name that is refused and not the authority.
-        identity.trustAsAuthority().use {
+        fun trusts(identity: TestIdentity) = listOf(Trust.Authority, Trust.Pinned(identity.spkiSha256))
+        // The control: a trusted certificate that names the host connects, so below it is the name that is refused and not the authority or the key.
+        for (trust in trusts(identity)) {
             FakeElectrum(identity, answer = ::echo).use { fake ->
-                ElectrumConnection.open(expectsAuthority(fake.port), 5_000, 5_000).close()
+                ElectrumConnection.open(ElectrumServer("localhost", trust, 100, fake.port), 5_000, 5_000).close()
             }
         }
         val otherHost = TestIdentities.otherHost
         otherHost.trustAsAuthority().use {
-            FakeElectrum(otherHost, answer = ::echo).use { fake ->
-                assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(expectsAuthority(fake.port), 5_000, 5_000) }
-                assertTrue(fake.lineSizes.isEmpty())
+            for (trust in trusts(otherHost)) {
+                FakeElectrum(otherHost, answer = ::echo).use { fake ->
+                    val server = ElectrumServer("localhost", trust, 100, fake.port)
+                    assertFailsWith<ElectrumError.Transport> { ElectrumConnection.open(server, 5_000, 5_000) }
+                    assertTrue(fake.lineSizes.isEmpty())
+                }
             }
         }
     }

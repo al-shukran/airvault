@@ -8,6 +8,7 @@ import java.security.Security
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocketFactory
+import org.junit.rules.ExternalResource
 
 /**
  * A throwaway self-signed TLS identity for a fake server: its certificate, the certificate's public key hashed for a [Trust.Pinned], and the
@@ -29,7 +30,7 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
     }
 
     /**
-     * Makes this certificate the only authority that [Trust.Authority] checks against, until the returned handle is closed. That takes the trust
+     * Makes this certificate the only authority that the system trusts, until the returned handle is closed. That takes the trust
      * store properties, and Conscrypt out of the security providers meanwhile: a Robolectric test leaves it first in the JVM, and its trust
      * manager does not read the properties.
      */
@@ -81,6 +82,19 @@ internal class TestIdentity private constructor(keyStore: KeyStore) {
                 dir.toFile().deleteRecursively()
             }
         }
+    }
+}
+
+/** Makes [identity] the only authority that the system trusts while each test of a class runs, so a fake server that presents it is accepted. */
+internal class TrustedIdentity(private val identity: TestIdentity) : ExternalResource() {
+    private var trusted: AutoCloseable? = null
+
+    override fun before() {
+        trusted = identity.trustAsAuthority()
+    }
+
+    override fun after() {
+        trusted?.close()
     }
 }
 

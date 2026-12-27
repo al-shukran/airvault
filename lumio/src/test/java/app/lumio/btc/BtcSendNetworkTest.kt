@@ -23,6 +23,7 @@ import app.lumio.data.electrum.ElectrumServer
 import app.lumio.data.electrum.FakeElectrum
 import app.lumio.data.electrum.TestIdentities
 import app.lumio.data.electrum.Trust
+import app.lumio.data.electrum.TrustedIdentity
 import app.lumio.data.electrum.scripthash
 import app.lumio.data.esplora.BlockstreamProvider
 import app.lumio.data.esplora.MempoolProvider
@@ -61,6 +62,7 @@ import mockwebserver3.MockWebServer
 import mockwebserver3.RecordedRequest
 import org.junit.After
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -90,6 +92,9 @@ private class DownProvider : Provider {
  * transaction of `GET /tx/{txid}/hex` and the `POST /tx` broadcast, and records every posted body. Nothing reaches the network.
  */
 class BtcSendNetworkTest {
+    @get:Rule
+    internal val trusted = TrustedIdentity(TestIdentities.server)
+
     private val testnet4 = BtcNetwork.TESTNET4
     private val account = BtcAccount.fromSeed(PairFixtures.seed, testnet4, ScriptType.NATIVE_SEGWIT)
     private val watch = account.watchOnly()

@@ -19,6 +19,7 @@ import app.lumio.data.electrum.ElectrumServer
 import app.lumio.data.electrum.FakeElectrum
 import app.lumio.data.electrum.TestIdentities
 import app.lumio.data.electrum.Trust
+import app.lumio.data.electrum.TrustedIdentity
 import app.lumio.data.electrum.scripthash
 import app.lumio.data.esplora.BlockstreamProvider
 import app.lumio.data.esplora.MempoolProvider
@@ -66,6 +67,9 @@ private const val SUPPLY = 2_100_000_000_000_000L
  * numbers are checked here; a server that answers 429 is served by the other one, with no wait.
  */
 class BtcScanTest {
+    @get:Rule
+    internal val trusted = TrustedIdentity(TestIdentities.server)
+
     private val account = PairFixtures.account(PairFixtures.seed, BtcNetwork.TESTNET4, ScriptType.NATIVE_SEGWIT)
     private val ref = BtcAccountRef("wallet-1", account)
     private val first = FakeEsplora()

@@ -221,12 +221,11 @@ private fun connectTls(server: ElectrumServer, connectTimeoutMs: Long): SSLSocke
     val tcp = Socket()
     try {
         tcp.connect(InetSocketAddress(server.host, server.port), connectTimeoutMs.toInt())
-        val socket = tlsSocketFactory(server.trust).createSocket(tcp, server.host, server.port, true) as SSLSocket
+        val socket = tlsSocketFactory().createSocket(tcp, server.host, server.port, true) as SSLSocket
         socket.soTimeout = connectTimeoutMs.toInt()
-        if (server.trust is Trust.Authority) {
-            socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-        }
+        socket.sslParameters = socket.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
         socket.startHandshake()
+        checkPinnedKey(server.trust, socket.session)
         socket.soTimeout = 0
         return socket
     } catch (e: Exception) {

@@ -2,32 +2,20 @@ package app.lumio.data.electrum
 
 import java.security.MessageDigest
 import java.security.cert.CertificateException
-import java.security.cert.X509Certificate
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSession
 import javax.net.ssl.SSLSocketFactory
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
 
-/** The socket factory that checks a server's certificate the way [trust] says. Each connection gets one, so no trust is shared between servers. */
-internal fun tlsSocketFactory(trust: Trust): SSLSocketFactory {
-    val managers: Array<TrustManager>? = when (trust) {
-        Trust.Authority -> null
-        is Trust.Pinned -> arrayOf<TrustManager>(PinnedKey(trust.spkiSha256))
-    }
-    return SSLContext.getInstance("TLS").apply { init(null, managers, null) }.socketFactory
-}
+/** The socket factory that checks a server's certificate chain against the platform's authorities. Each connection gets one, so no session is shared. */
+internal fun tlsSocketFactory(): SSLSocketFactory =
+    SSLContext.getInstance("TLS").apply { init(null, null, null) }.socketFactory
 
-/** Accepts only a leaf certificate whose public key hashes to [spkiSha256]. */
-private class PinnedKey(private val spkiSha256: String) : X509TrustManager {
-    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-        val leaf = chain.firstOrNull() ?: throw CertificateException("the server sent no certificate")
-        val key = MessageDigest.getInstance("SHA-256").digest(leaf.publicKey.encoded).toLowerHex()
-        if (key != spkiSha256) throw CertificateException("the server's key is not the pinned key")
-    }
-
-    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
-        throw CertificateException("the client presents no certificate")
-    }
-
-    override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+/**
+ * Refuses the server of [session] when [trust] pins a key and the leaf certificate has another one. It runs after the handshake, in which the
+ * platform checked the chain and the host name, so a pin only narrows what the platform trusts.
+ */
+internal fun checkPinnedKey(trust: Trust, session: SSLSession) {
+    if (trust !is Trust.Pinned) return
+    val key = MessageDigest.getInstance("SHA-256").digest(session.peerCertificates.first().publicKey.encoded).toLowerHex()
+    if (key != trust.spkiSha256) throw CertificateException("the server's key is not the pinned key")
 }

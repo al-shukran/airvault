@@ -1,15 +1,15 @@
 package app.lumio.data.electrum
 
 /**
- * How a server's TLS certificate is trusted. A certificate that a certificate authority signed is checked against the platform's authorities
- * and against the server's host name. A self-signed certificate is trusted by its key instead: [Pinned] names the SHA-256 of the certificate's
- * SubjectPublicKeyInfo, in lowercase hex, and any other certificate is refused, whatever it chains to.
+ * How a server's TLS certificate is trusted. Every certificate is checked against the platform's authorities and against the server's host name,
+ * so a self-signed certificate is refused. [Pinned] also names the SHA-256 of the certificate's SubjectPublicKeyInfo, in lowercase hex, and a
+ * certificate with any other key is refused, whatever it chains to.
  */
 sealed interface Trust {
     /** The certificate chains to an authority that the platform trusts, and it names the server's host. */
     data object Authority : Trust
 
-    /** The leaf certificate's public key hashes to [spkiSha256]. The host name is not checked, because the key is the identity. */
+    /** As [Authority], and the leaf certificate's public key hashes to [spkiSha256]. */
     class Pinned(val spkiSha256: String) : Trust
 }
 
@@ -26,8 +26,8 @@ class ElectrumServer(
 
 /**
  * The public servers that Lumio reads Bitcoin from, in the order a pool tries them first. Each one is named in the public server list that the
- * Electrum wallet ships (spesmilo/electrum, electrum/chains/mainnet/servers.json). Each certificate was read on 2026-11-24. The self-signed ones
- * are pinned by key, and the others are checked against the platform's authorities. The pins are verified by the live test.
+ * Electrum wallet ships (spesmilo/electrum, electrum/chains/mainnet/servers.json). Each certificate was read on 2026-11-24. The pinned servers
+ * presented self-signed certificates, so each of them is refused until it presents one that the platform trusts, with the pinned key.
  * electrum1.bluewallet.io is not listed: it is not in that list, and on 2026-11-24 its Electrum ports refused connections.
  */
 object ElectrumServers {
