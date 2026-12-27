@@ -272,7 +272,7 @@ class EvmReviewTest {
         assertEquals("approve (token or NFT)", review.title)
         assertEquals("Approves $SPENDER for a token amount or an NFT token ID: 1234.", review.summary.text())
         val arguments = review.sections.single { it.heading == "Arguments" }.rows
-        assertEquals(listOf("spender", "amount or tokenId"), arguments.map { it.label })
+        assertEquals(listOf("spender", "amount or tokenId", ORIGIN_ROW), arguments.map { it.label })
         assertEquals("1234", arguments[1].value.text())
         val warning = review.warnings.single { it.code == "evm.approval-token-or-nft" }
         assertEquals(Danger.DANGER, warning.level)
@@ -486,7 +486,7 @@ class EvmReviewTest {
         assertEquals(UNKNOWN_WARNING, unknown.message)
         assertEquals(ACK_UNKNOWN, unknown.acknowledge)
         assertEquals(
-            listOf("Selector", "Calldata", "Calldata Hash (Keccak-256)"),
+            listOf("Selector", "Calldata", "Calldata Hash (Keccak-256)", ORIGIN_ROW),
             review.sections.single { it.heading == "Arguments" }.rows.map { it.label },
         )
     }
@@ -514,13 +514,31 @@ class EvmReviewTest {
         assertEquals(emptyList(), origin("apple.com").notes)
     }
 
+    /** The origin is the request's word, so the builder ends each kind of review with its row, below every recipient and amount. */
     @Test
-    fun anUnverifiedOriginIsLabelledAsAClaimThatTheReviewDoesNotVouchFor() {
-        val review = reviewOf(txParsed(SPENDER, ByteArray(0)))
+    fun anUnverifiedOriginIsLabelledAsAClaimAndEndsEveryKindOfReview() {
+        val approve = ContractCall.Approve(SPENDER, BigInteger.ONE).encode()!!
+        val inner = InnerCall(USDC, allowFailure = false, value = null, calldata = approve, call = ContractCall.decode(approve), nested = null)
+        val batch = encodeMulticall(MulticallShape.AGGREGATE3, deadline = null, calls = listOf(inner))!!
+        val typed = """{"types":{"Tx":[{"name":"to","type":"address"}],"EIP712Domain":[{"name":"chainId","type":"uint256"}]},""" +
+            """"primaryType":"Tx","domain":{"chainId":1},"message":{"to":"$SENDER"}}"""
+        val typedRequest = EthSignRequest(null, typed.toByteArray(), DataType.TYPED_DATA, 1, PATH, null, null, "dapp.example")
 
-        val header = review.sections.first().rows
-        assertEquals("dapp.example", header.single { it.label == "Claimed by Request (Not Verified)" }.value.text())
-        assertTrue(header.none { it.label == "Origin" })
+        val reviews = listOf(
+            reviewOf(txParsed(SPENDER, ByteArray(0))),
+            reviewOf(personalParsed("hi".toByteArray())),
+            reviewOf(EvmRequestParser.parsedOf(typedRequest)),
+            reviewOf(txParsed(MULTICALL3, batch)),
+            reviewOf(txParsed(NFT, fooCalldata()), builder(REGISTRY.withWhitelist(listOf(fooEntry())))),
+        )
+
+        for (review in reviews) {
+            val rows = review.sections.flatMap { it.rows }
+            assertEquals(ORIGIN_ROW, rows.last().label, review.title)
+            assertEquals("dapp.example", rows.last().value.text())
+            assertEquals(1, rows.count { it.label == ORIGIN_ROW })
+            assertTrue(rows.none { it.label == "Origin" })
+        }
     }
 
     @Test
@@ -1188,7 +1206,7 @@ class EvmReviewTest {
         assertEquals("transferFrom", review.title)
         assertEquals("Moves 1.5 USDC from $SENDER to $SPENDER.", review.summary.text())
         assertEquals(
-            listOf("from" to SENDER, "to" to SPENDER, "value" to "1500000 (1.5 USDC)"),
+            listOf("from" to SENDER, "to" to SPENDER, "value" to "1500000 (1.5 USDC)", ORIGIN_ROW to "dapp.example"),
             review.sections.single { it.heading == "Arguments" }.rows.map { it.label to it.value.text() },
         )
         assertTrue(review.warnings.isEmpty())
@@ -1202,7 +1220,7 @@ class EvmReviewTest {
         assertEquals("transferFrom (token or NFT)", review.title)
         assertEquals("Moves a token or NFT from $SENDER to $SPENDER.", review.summary.text())
         assertEquals(
-            listOf("from" to SENDER, "to" to SPENDER, "amount or tokenId" to "7"),
+            listOf("from" to SENDER, "to" to SPENDER, "amount or tokenId" to "7", ORIGIN_ROW to "dapp.example"),
             review.sections.single { it.heading == "Arguments" }.rows.map { it.label to it.value.text() },
         )
         assertNotNull(review.warnings.single { it.code == "evm.registry" }.acknowledge)
@@ -2489,8 +2507,8 @@ class EvmReviewTest {
             assertEquals(PERMIT2_ADDRESS, transaction.single { it.label == "Contract" }.value.text())
             assertEquals("approve(address,address,uint160,uint48)", transaction.single { it.label == "Function" }.value.text())
             val arguments = review.sections.single { it.heading == "Arguments" }.rows
-            assertEquals(listOf("token", "spender", "amount", "expiration"), arguments.map { it.label })
-            assertEquals(listOf(USDC, SPENDER, "0 (0 USDC)", "0"), arguments.map { it.value.text() })
+            assertEquals(listOf("token", "spender", "amount", "expiration", ORIGIN_ROW), arguments.map { it.label })
+            assertEquals(listOf(USDC, SPENDER, "0 (0 USDC)", "0", "dapp.example"), arguments.map { it.value.text() })
             assertEquals(emptyList(), review.warnings.filter { it.level != Danger.CAUTION }.map { it.code }, policy.name)
             assertTrue(review.warnings.none { it.code == "evm.unknown-call" }, policy.name)
             assertNull(review.sections.flatMap { it.rows }.find { it.label == "Calldata Hash (Keccak-256)" })
@@ -2545,6 +2563,8 @@ class EvmReviewTest {
         assertEquals("Unknown Contract Call", refusalOf(txParsed(MULTICALL3, inBatch)).reason)
     }
 }
+
+private const val ORIGIN_ROW = "Claimed by Request (Not Verified)"
 
 private const val BIP44_CAUTION = "This key is a BIP44 address key, not one of this wallet's accounts. Check its address and path before you sign."
 

@@ -538,14 +538,15 @@ private fun formatText(format: SolanaOffchainMessage.Format): String = when (for
 private class Accounted(val rows: List<ReviewRow>, val excluded: Map<FieldPath, String> = emptyMap())
 
 /**
- * The parts of the review, in the order its rows show them: the signer, the origin the wallet names, an off-chain message, and for a
- * transaction each signed field in the order the message encodes them.
+ * The parts of the review, in the order its rows show them: the signer, an off-chain message, for a transaction each signed field in the
+ * order the message encodes them, and last the origin the wallet names, so it is below each recipient and amount of the transaction. The
+ * section of a send's cancel ([SolanaCancelShape.shownIn]), which pays the signing account with value 0, is added after it.
  */
 private fun SolanaRequestReview.accounting(chain: ChainId): List<Accounted> = buildList {
     add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer))))
-    origin?.let { add(Accounted(listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(it))))) }
     offchainMessage?.let { add(offchainAccounted(it, chain)) }
     if (message != null) signedFields().forEach { add(accounted(it, chain)) }
+    origin?.let { add(Accounted(listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(it))))) }
 }
 
 /**

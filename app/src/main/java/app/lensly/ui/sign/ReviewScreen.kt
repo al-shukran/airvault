@@ -137,7 +137,8 @@ fun ReviewScreen(
                     review.sections.forEachIndexed { sectionIndex, section ->
                         ReviewSection(title = section.heading, first = sectionIndex == 0) {
                             section.rows.forEachIndexed { index, row ->
-                                val step = if (section.style == SectionStyle.Steps) index + 1 else null
+                                // A row with a value is no step, such as a claimed origin that ends a review on its steps.
+                                val step = if (section.style == SectionStyle.Steps && row.value == null) index + 1 else null
                                 ReviewRowView(row = row, step = step, notes = addressNotes, open = open, logo = addressLogo)
                             }
                         }

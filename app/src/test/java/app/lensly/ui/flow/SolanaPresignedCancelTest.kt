@@ -115,6 +115,18 @@ class SolanaPresignedCancelTest {
         )
     }
 
+    /** The cancel section is added after the send's review, so it follows the origin row, which follows the send's own recipient and amount. */
+    @Test
+    fun theCancelSectionFollowsTheOriginRowOfTheSend() {
+        val ready = ready(request(send(), nonceCancel(account, NONCE_VALUE)))
+
+        assertEquals(
+            listOf("SOL Transfer", "To", "Claimed by Request (Not Verified)", "To", "Value"),
+            ready.review.sections.flatMap { it.rows }.map { it.label }.filter { it in setOf("SOL Transfer", "To", "Claimed by Request (Not Verified)", "Value") },
+        )
+        assertEquals(SolanaCancelShape.HEADING, ready.review.sections.last().heading)
+    }
+
     /**
      * The cancel's own review warns of its durable nonce and of its cancel shape (#3233 review: a second transaction's own warnings are shown too).
      * The send shows the first, word for word, and the banner sentence takes the place of the second.

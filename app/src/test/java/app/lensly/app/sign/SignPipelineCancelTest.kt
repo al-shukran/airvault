@@ -53,6 +53,18 @@ class SignPipelineCancelTest {
         )
     }
 
+    /** The cancel section is added after the send's review, so it follows the origin row, which follows the send's own recipient and amount. */
+    @Test
+    fun theCancelSectionFollowsTheOriginRowOfTheSend() {
+        val ready = ready(requestCbor(SEND, CANCEL, origin = "app.example"))
+
+        assertEquals(
+            listOf("To", "Amount", "Claimed by Request (Not Verified)", "To", "Value"),
+            ready.review.sections.flatMap { it.rows }.map { it.label }.filter { it in setOf("To", "Amount", "Claimed by Request (Not Verified)", "Value") },
+        )
+        assertEquals(CancelShape.HEADING, ready.review.sections.last().heading)
+    }
+
     @Test
     fun aValidPairGivesTwoSignaturesThatVerifyForTheTwoHashes() {
         val fields = answerOf(ready(requestCbor(SEND, CANCEL)))
@@ -104,8 +116,8 @@ class SignPipelineCancelTest {
         return (Cbor.decode(ur.cborBytes) as Cbor.Dict).entries.associate { (key, value) -> (key as Cbor.Uint).value to value }
     }
 
-    /** An eth-sign-request for account 0 on Ethereum, as Lumio sends it, with [cancel] as key 8 when it is not null. */
-    private fun requestCbor(send: UnsignedTx, cancel: UnsignedTx?): ByteArray {
+    /** An eth-sign-request for account 0 on Ethereum, as Lumio sends it, with [cancel] as key 8 and [origin] as key 7 when they are not null. */
+    private fun requestCbor(send: UnsignedTx, cancel: UnsignedTx?, origin: String? = null): ByteArray {
         val path = listOf(44L to true, 60L to true, 0L to true, 0L to false, 0L to false)
         val fields = listOfNotNull(
             1L to Cbor.Tagged(37, Cbor.Bytes(REQUEST_ID)),
@@ -121,6 +133,7 @@ class SignPipelineCancelTest {
                     ),
                 ),
             ),
+            origin?.let { 7L to Cbor.Text(it) },
             cancel?.let { 8L to Cbor.Bytes(bytesOf(it)) },
         )
         return Cbor.encode(Cbor.Dict(fields.map { (key, value) -> Cbor.Uint(key) to value }))

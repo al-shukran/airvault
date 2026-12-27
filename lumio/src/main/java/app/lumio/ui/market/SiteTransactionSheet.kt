@@ -285,7 +285,8 @@ private fun ColumnScope.Sections(sections: List<ReviewSection>) {
             val value = row.value
             Column(modifier = Modifier.padding(start = (row.depth * 12).dp)) {
                 when {
-                    section.style == SectionStyle.Steps -> Text(text = "${index + 1}. ${row.label}", style = ClearAirType.small, color = palette.ink, modifier = Modifier.padding(vertical = 4.dp))
+                    // A row with a value is no step, even in a section of steps.
+                    section.style == SectionStyle.Steps && value == null -> Text(text = "${index + 1}. ${row.label}", style = ClearAirType.small, color = palette.ink, modifier = Modifier.padding(vertical = 4.dp))
                     value == null -> Line(row.label)
                     value is DisplayValue.Address -> Address(row.label, value.address)
                     value.text().length > BESIDE_CHARS -> Block(row.label, value.text())
