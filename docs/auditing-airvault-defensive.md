@@ -59,7 +59,7 @@ Review answers come from the code, not from its comments. In the areas VLT, DUR,
 
 | Input | Required | Meaning |
 |---|---|---|
-| `COMMIT` | Yes | Full SHA of the commit under audit, on `origin/master`. |
+| `COMMIT` | Yes | Full SHA of the commit under audit, on `origin/master`. Prefer the head of the newest scheduled nightly run: R10 then covers it. |
 | `BASE` | Yes | `COMMIT` of the last audit made with this file. On the first run, the commit of the newest release tag. |
 | `RUN_DATE` | Yes | `yyyy-mm-dd`. |
 | `REPORT_DIR` | Yes | A directory outside the repository. |
@@ -80,7 +80,7 @@ Do each run once, in this order, in a clean worktree at `COMMIT`. The checks the
 | R7 | `scripts/ci/run-step.sh lint` | Android lint. |
 | R8 | `scripts/ci/run-step.sh lean`, then `scripts/ci/run-step.sh kani` | The proofs. The pinned tools are Linux x86-64 builds. |
 | R9 | `./gradlew --offline --no-build-cache :app:assembleRelease :lumio:assembleRelease` | The unsigned release APKs and their `mapping.txt` files. |
-| R10 | `gh run list --workflow nightly.yml --branch master --limit 10`, then `gh run view <id> --log` | The jobs `full`, `fuzz`, `emulator`, `kani`, `reproducible` and `spender-names`. |
+| R10 | `gh run list --workflow nightly.yml --branch master --event schedule --limit 5`, then `gh run view <id> --log` | The jobs `full`, `fuzz`, `emulator`, `kani`, `reproducible` and `spender-names`. Only a scheduled run starts all of them. A skipped job did not run. |
 
 - A CI log is as good as a local run when it is for `COMMIT`. A log for another commit counts only when `git diff --quiet <that commit> "$COMMIT" -- . ':!docs' ':!*.md'` exits 0.
 - A Gradle task marked `FROM-CACHE`, `UP-TO-DATE` or `NO-SOURCE` did not run. Repeat it with `./gradlew --offline --no-build-cache <task> --rerun`, or record its checks as `not checked`.
@@ -447,7 +447,7 @@ done
 |---|---|---|---|
 | LOS-01 | Review | Is every call that erases a vault reached only from a documented trigger? | One row per line of search `erase`, with its trigger in `docs/recover-with-ledger.md`, `docs/limits-and-distribution.md` or `README.md` |
 | LOS-02 | Test | A full disk, a passing Keystore error or a stopped write does not erase a healthy vault, except as documented. | `AtomicFileTest`, `VaultIoFailureTest`, `VaultKeystoreFaultTest`, `FailureStoreKeystoreErrorTest`, `FailureStoreListingFailureTest` |
-| LOS-03 | Review | Does no parser, scanner, registry or pairing code read or write the failure state? | Search `failure-state`: every use outside the vault package is a comment |
+| LOS-03 | Review | Does no parser, scanner, registry or pairing code read or write the failure state? | Search `failure-state`: each line outside `vault/src/main` |
 | LOS-04 | Review | Does every accepted result of old 7.5 that can cost the owner access appear in a document for the owner? | Old 7.5; `README.md`, `docs/limits-and-distribution.md`, `docs/recover-with-ledger.md` |
 
 ### 5.17 TIM: Equal Work
