@@ -13,8 +13,9 @@ import java.io.File
 import java.io.InputStream
 
 /**
- * Offline catalog updates. A registry package adds networks and tokens to the baked-in catalog, and an entry with the chain ID (or the
- * chain and contract) of a baked one corrects it, and an icon it omits stays the baked one. It can never remove a baked entry. Its
+ * Offline catalog updates. A registry package adds networks and tokens to the baked-in catalog. An entry with the chain ID (or the
+ * chain and contract) of a baked one replaces it, and an icon it omits stays the baked one. It can never remove a baked entry or change
+ * its name, symbol or decimals: a package that does is refused, at the import and each time an installed one is loaded. Its
  * whitelist, denylist and wallets are the effective ones only when the package is newer by sequence than the build's catalog; otherwise
  * the build's stay. Its Solana fee constants are always the effective ones (see [SolanaFees]). A
  * package can also revoke signing keys (see [install]). A list the package does not carry keeps the one in effect:
@@ -344,12 +345,12 @@ object RegistryUpdate {
     private class Unrestorable(cause: Exception) : Exception(cause.message, cause)
 
     /**
-     * The [registry] with the installed package in [dir] merged in. An installed network or token replaces the baked one with the same key, and any other is added. The effective
+     * The [registry] with the installed package in [dir] merged in. An installed network or token replaces the baked one with the same key, whose name, symbol and decimals it must keep, and any other is added. The effective
      * whitelist, denylist and wallets come from one source only: the installed package's when its sequence is
      * higher than the build's [Registry.catalogSequence], otherwise the build's (a tie keeps the build's). A list the package does not
      * carry keeps the one in effect: the whitelist and the denylist keep the last installed ones that carried them, see [keptList]. The
      * wallets keep the build's. The Solana fee constants are the installed package's when it carries them, otherwise the build's. When there is no installed package, or it no longer verifies against
-     * [registry] (for example because an app update bakes a chain that its tokens need), [registry] is returned unchanged; a failed verification is
+     * [registry] (for example because the build bakes one of its networks or tokens with another name, symbol or decimals), [registry] is returned unchanged; a failed verification is
      * flagged on the result so Settings can say the built-in catalog is in use. A package that does not match the seal counts as
      * one that no longer verifies, and so does any store whose seal cannot be verified (see [RegistrySeal]).
      */
@@ -581,10 +582,12 @@ object RegistryUpdate {
     }
 
     /**
-     * Checks [pkg] against the [baked] catalog. A package entry replaces a baked one with the same key, so the networks that result
-     * (the package's over the baked) must each settle to a Layer 1: correcting a Layer 1 into a Layer 2 must not orphan a rollup.
+     * Checks [pkg] against the [baked] catalog. A package entry replaces a baked one with the same key, so it must keep the baked name,
+     * symbol and decimals ([Registry.builtInChange]), and the networks that result (the package's over the baked) must each settle to a
+     * Layer 1: correcting a Layer 1 into a Layer 2 must not orphan a rollup.
      */
     private fun checkAgainstBaked(pkg: RegistryPackage, baked: Registry) {
+        baked.builtInChange(pkg.networks, pkg.tokens)?.let { throw RegistryUpdateException.InvalidEntry(it) }
         val networks = (baked.networks() + pkg.networks).associateBy { it.chainId }
         for (network in networks.values) {
             val parent = network.parentChainId ?: continue

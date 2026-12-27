@@ -118,8 +118,8 @@ The entries file is the source a package is built from. Entries may appear in an
 | `minSchemaVersion` | Optional, default `1`. The catalog schema the package needs; `6` is the newest the application reads. A package with a `denylist` or `wallets` list needs `2`. A package with a whitelist argument that is dynamic, an array or a tuple, or that names tuple fields, needs `3`. A package with networks needs `4`. A package with a denylist `party` needs `5`. A package with `solanaFees` or `revokedKeys` needs `6`. |
 | `sequence` | At least 1. The application refuses a package whose sequence is not higher than the last one it accepted. |
 | `createdAt` | ISO date, `yyyy-mm-dd`. |
-| `networks` | Networks the package adds or corrects. A network with the chain ID of a baked one replaces it, so a wrong name, symbol, decimals or kind is fixed by the package; a correction must leave every baked Layer 2 settling to a Layer 1. A package cannot add a testnet. Each network states `kind` (`LAYER_1`, or `LAYER_2` for a rollup), `parentChainId` (the chain a Layer 2 settles to, such as `1`, and `null` for a Layer 1) and `featured` (`true` when Lumio's Explore chains group lists it without an account). A Layer 2 needs a parent, a Layer 1 has none, and the parent must be a Layer 1. |
-| `tokens` | Tokens the package adds or corrects. A token with the chain and contract of a baked one replaces it. Each token's chain must be baked into the application or in this package. |
+| `networks` | Networks the package adds or restates. A network with the chain ID of a baked one replaces it, and must keep its name, symbol and decimals: the application refuses a package that changes one, so only an application release can. The other fields, such as `kind`, may change; every baked Layer 2 must still settle to a Layer 1. A package cannot add a testnet. Each network states `kind` (`LAYER_1`, or `LAYER_2` for a rollup), `parentChainId` (the chain a Layer 2 settles to, such as `1`, and `null` for a Layer 1) and `featured` (`true` when Lumio's Explore chains group lists it without an account). A Layer 2 needs a parent, a Layer 1 has none, and the parent must be a Layer 1. |
+| `tokens` | Tokens the package adds or restates. A token with the chain and contract of a baked one replaces it, and must keep its name, symbol and decimals, as for a network. Each token's chain must be baked into the application or in this package. |
 | `whitelist` | Optional. The contract calls that may be signed despite a Decode Gap (see below). Omitted, the application keeps the whitelist it has installed, or its built-in list when none is installed; `[]` clears it. |
 | `denylist` | Optional. Known-dangerous requests that get a warning or a refusal (see below). Omitted, the application keeps its built-in list; `[]` clears it. |
 | `wallets` | Optional. The Wallet Compatibility Registry: online wallets and their code formats (see below). Omitted, the application keeps its built-in list; `[]` clears it. |
@@ -127,7 +127,7 @@ The entries file is the source a package is built from. Entries may appear in an
 | `revokedKeys` | Optional, needs `minSchemaVersion` 6. A key ID that the device does not already revoke needs a package signed by a recovery key. The IDs (16 lowercase hex digits, as `keygen` prints them) of the signing keys the package revokes. See "Release key". Omitted when empty. |
 
 The application applies a package's `whitelist`, `denylist` and `wallets` only when its `sequence` is higher than the built-in catalog's, and
-its `solanaFees` whenever the package carries them. A list the package omits keeps the application's own. A network or token that corrects a
+its `solanaFees` whenever the package carries them. A list the package omits keeps the application's own. A network or token that restates a
 baked one and names no `icon` keeps the baked icon.
 
 ### Denylist entries

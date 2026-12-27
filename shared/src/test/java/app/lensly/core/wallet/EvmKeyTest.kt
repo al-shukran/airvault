@@ -44,6 +44,14 @@ class EvmKeyTest {
     }
 
     @Test
+    fun aNegativeNumberIsNoKey() {
+        for (number in listOf(-1, Int.MIN_VALUE)) {
+            assertNull(EvmKey.of(ledgerLive(number), accountCount = 3))
+            assertNull(EvmKey.of(bip44(number), accountCount = 3))
+        }
+    }
+
+    @Test
     fun anyOtherPathIsNoKey() {
         // The account number as the last step under a non-zero account, a change step other than 0, a hardened last step,
         // another coin type, a non-hardened purpose, and a path that is too short.
