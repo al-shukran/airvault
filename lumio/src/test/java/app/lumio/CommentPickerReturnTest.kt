@@ -71,6 +71,7 @@ class CommentPickerReturnTest {
     val tmp = TemporaryFolder()
 
     private val clock = FakeClock()
+    private val idleClock = FakeClock()
     private lateinit var nav: NavHostController
     private lateinit var gate: VaultGate
 
@@ -170,6 +171,19 @@ class CommentPickerReturnTest {
         assertTrue(showing(IMPORT_USED), "the picked file is used")
     }
 
+    /** #4325: an open picker pauses the idle time, so one that opens after the deadline would keep a session that is already due to lock. */
+    @Test
+    fun byDefault_aTapAfterTheIdleDeadlineLocksAndOpensNoPicker() {
+        show(LockSettings().autoLock)
+        idleClock.advance(LockSettings().policy.idleTimeoutMs)
+        compose.onNodeWithText(IMPORT).performClick()
+        settle()
+
+        assertNull(shadowOf(compose.activity).nextStartedActivity, "no picker opens")
+        assertEquals(0, PickerStop.openCount)
+        assertNull(gate.openSession())
+    }
+
     private fun assertAsksBeforeTheFileIsUsed(row: String, action: String, used: String) {
         useThePicker(row, action, picked = FILE)
 
@@ -190,12 +204,12 @@ class CommentPickerReturnTest {
     private fun show(choice: AutoLock) {
         PickerStop.reset()
         val vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), clock, KdfParams(memoryKiB = 8 * 1024, iterations = 1))
-        gate = testVaultGate(vault)
+        val policy = LockSettings(choice).policy
+        gate = testVaultGate(vault, idlePolicy = { policy }, clock = idleClock)
         runBlocking {
             assertEquals(CreateResult.Created, vault.create(APP.toCharArray()))
             assertTrue(gate.adopt((vault.unlock(APP.toCharArray()) as UnlockResult.Unlocked).session, gate.unlockEpoch()))
         }
-        val policy = LockSettings(choice).policy
         compose.setContent {
             val controller = rememberNavController()
             nav = controller

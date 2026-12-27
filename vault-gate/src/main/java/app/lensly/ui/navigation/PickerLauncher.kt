@@ -18,7 +18,7 @@ import app.lensly.app.VaultGate
  * [PickerStop]), and [onPicked] gets the file only once the open vault may be used. That is at once under a policy that does not lock on a stop,
  * and after the App Password under one that does ([GateRoutes.CONFIRM_PASSWORD]). The file waits in the screen's saved state meanwhile, so it is
  * dropped with the screen when the vault locks instead. A cancelled picker never reaches [onPicked]. The returned function does nothing while
- * a picker is already opening, so a double tap opens one, and it throws [ActivityNotFoundException] on a device with no picker.
+ * the vault is locked or a picker is already opening, so a double tap opens one, and it throws [ActivityNotFoundException] on a device with no picker.
  */
 @Composable
 fun <I> rememberPickerLauncher(gate: VaultGate, contract: ActivityResultContract<I, Uri?>, onPicked: (Uri) -> Unit): (I) -> Unit {
@@ -39,7 +39,8 @@ fun <I> rememberPickerLauncher(gate: VaultGate, contract: ActivityResultContract
         }
     }
     return { input ->
-        if (PickerStop.arm()) {
+        // Read first: an idle deadline that has already passed locks here, before the launch can pause it.
+        if (gate.openSession() != null && PickerStop.arm()) {
             try {
                 launcher.launch(input)
             } catch (e: ActivityNotFoundException) {

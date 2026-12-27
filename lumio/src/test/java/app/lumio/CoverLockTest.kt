@@ -24,6 +24,7 @@ import app.lensly.app.VaultGate
 import app.lensly.app.testVaultGate
 import app.lensly.ui.camera.FrameSource
 import app.lensly.ui.camera.FrameSourceHandle
+import app.lensly.core.vault.Clock
 import app.lensly.core.vault.MemoryKeystore
 import app.lensly.core.vault.Vault
 import app.lensly.core.vault.VaultLayout
@@ -39,6 +40,8 @@ import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.ui.scan.rememberCameraAccess
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -79,13 +82,20 @@ class CoverLockTest {
     private val defaults: LockPolicy = LockPolicy(idleTimeoutMs = 30 * MINUTE, lockWhenBackgrounded = false, ownLaunchesKeepUnlocked = true)
     private val immediately: LockPolicy = LockSettings(AutoLock.IMMEDIATELY).policy
 
+    /** The session's idle deadline runs on the same clock as the cover's countdown, as in the app. */
+    private val sessionClock = object : Clock {
+        override fun wallMillis(): Long = compose.mainClock.currentTime
+
+        override fun elapsedMillis(): Long = compose.mainClock.currentTime
+    }
+
     private fun showHiddenArea(policy: LockPolicy, hidden: @Composable () -> Unit = {}) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
             val context = LocalContext.current
             val controller = rememberNavController()
             nav = controller
-            val vaultGate = remember { testVaultGate(Vault(context)) }
+            val vaultGate = remember { testVaultGate(Vault(context), idlePolicy = { policy }, clock = sessionClock) }
             gate = vaultGate
             ReturnToCameraWhenBackgrounded(controller, vaultGate, policy)
             val touchModifier = InactivityLock(controller, vaultGate, policy) { compose.mainClock.currentTime }
@@ -229,6 +239,21 @@ class CoverLockTest {
         compose.mainClock.advanceTimeBy(29 * MINUTE)
         assertEquals(LenslyRoute.HIDDEN, route())
         compose.mainClock.advanceTimeBy(2 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route())
+    }
+
+    /** #4325: the cover reports each touch to the open session, so its own idle deadline moves with the cover's countdown. */
+    @Test
+    fun defaults_aTouchOnTheCoverRestartsTheSessionsOwnDeadline() {
+        showHiddenArea(defaults)
+        onUi { assertTrue(gate.adopt(VaultSession(VaultLayout(tmp.root), MemoryKeystore(), ByteArray(32) { it.toByte() }), gate.unlockEpoch())) }
+        compose.mainClock.advanceTimeBy(20 * MINUTE)
+        touch()
+        compose.mainClock.advanceTimeBy(29 * MINUTE)
+        assertNotNull(gate.openSession(), "the touch restarted the thirty minutes of the session")
+        assertEquals(LenslyRoute.HIDDEN, route())
+        compose.mainClock.advanceTimeBy(2 * MINUTE)
+        assertNull(gate.openSession())
         assertEquals(LenslyRoute.CAMERA, route())
     }
 
