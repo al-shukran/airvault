@@ -358,6 +358,180 @@ class VaultDuressSetupKillTest {
         }
     }
 
+    @Test
+    fun aStoppedSetupWhoseCleanupCannotWriteThePadFileStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        stopASetupThatGrewTheStore()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = WALLET_SLOT_STEP, blockPad = true)
+    }
+
+    @Test
+    fun aStoppedSetupWhoseFoldersCannotBeCheckedStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        stopASetupThatGrewTheStore()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = WALLET_SLOT_STEP, blockPad = false)
+    }
+
+    @Test
+    fun aDroppedSetupWhoseCleanupCannotWriteThePadFileStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        killRightAfterTheDropCommit(real)
+        real.close()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = 3, blockPad = true)
+    }
+
+    @Test
+    fun anErrorInTheCleanupOfADropKeepsTheJournalForTheNextUnlock() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        vault.duressDropCommittedForTesting = { throw Kill() }
+        assertFailsWith<AssertionError> {
+            vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) { throw AssertionError("the decoy records failed") }
+        }
+        vault.duressDropCommittedForTesting = null
+        real.close()
+        assertTheJournalStays()
+        assertTheNextUnlockFinishesTheCleanup(own = 3)
+    }
+
+    @Test
+    fun aPasswordChangeKeepsThePendingCleanupOfADroppedSetup() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        failTheCleanupOfADrop(real)
+        assertEquals(CreateResult.Created, vault.rekey(real, APP_TWO.toCharArray()))
+        assertEquals(CreateResult.Created, vault.rekey(real, APP_THREE.toCharArray()))
+        real.close()
+        assertTheJournalStays()
+        keys.folderKeyFaults = false
+        assertTheNextUnlockFinishesTheCleanup(own = 3, password = APP_THREE)
+    }
+
+    @Test
+    fun aPasswordChangeKeepsThePendingCleanupOfAStoppedSetupAndTheOlderDecoy() = runBlocking<Unit> {
+        val first = unlocked(APP)
+        repeat(3) { first.createWallet() }
+        var olderDecoyWallet = ""
+        assertEquals(DuressResult.Enabled, vault.setDuress(first, DURESS.toCharArray()) { olderDecoyWallet = it.createWallet() })
+        vault.awaitPhotoCopies()
+        assertTrue(killInPopulate(first, password = DURESS_TWO))
+        first.close()
+
+        keys.folderKeyFaults = true
+        val real = restartAndUnlock(APP)
+        assertEquals(CreateResult.Created, vault.rekey(real, APP_TWO.toCharArray()))
+        real.close()
+        assertTheJournalStays()
+        keys.folderKeyFaults = false
+        // The one folder that is neither owned nor free is the older decoy's wallet, which is still live.
+        assertTheNextUnlockFinishesTheCleanup(own = 3, neither = 1, password = APP_TWO)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        val promoted = assertIs<UnlockResult.Unlocked>(vault.unlock(DURESS.toCharArray())).session
+        vault.awaitCleanup()
+        assertEquals(listOf(olderDecoyWallet), promoted.listWallets())
+        promoted.close()
+    }
+
+    @Test
+    fun aRemovalKeepsThePendingCleanupOfAStoppedSetup() = runBlocking<Unit> {
+        val first = realVaultWithADecoy()
+        assertTrue(killInPopulate(first, password = DURESS_TWO))
+        first.close()
+
+        keys.folderKeyFaults = true
+        val real = restartAndUnlock(APP)
+        vault.removeDuress(real)
+        real.close()
+        assertTheJournalStays()
+        keys.folderKeyFaults = false
+        assertTheNextUnlockFinishesTheCleanup(own = 3)
+    }
+
+    @Test
+    fun aNewSetupDoesNotReplaceThePendingCleanupOfADroppedSetup() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        failTheCleanupOfADrop(real)
+        var populated = false
+        assertEquals(DuressResult.Failed, vault.setDuress(real, DURESS.toCharArray()) { populated = true })
+        assertFalse(populated, "no setup starts while a cleanup is pending")
+        assertTheJournalStays()
+
+        // Once the cleanup can run, the next setup runs it first, so an abandoned setup leaves nothing of the dropped ones.
+        keys.folderKeyFaults = false
+        assertEquals(DuressResult.DecoyEmpty, vault.setDuress(real, DURESS.toCharArray()) { populated = true })
+        assertTrue(populated)
+        assertEquals(State(folders = WALLET_SLOT_STEP, own = 3, free = WALLET_SLOT_STEP - 3, neither = 0), stateOf(real))
+        real.close()
+    }
+
+    @Test
+    fun aSetupWhosePurgeFailsIsDroppedAndCleanedUpByALaterUnlock() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        val result = vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) { keys.folderKeyFaults = true }
+        assertEquals(DuressResult.Failed, result)
+        real.close()
+        assertTheJournalStays()
+        keys.folderKeyFaults = false
+        assertTheNextUnlockFinishesTheCleanup(own = 3)
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertIs<UnlockResult.Rejected>(vault.unlock(DURESS_TWO.toCharArray()))
+    }
+
+    private suspend fun realVaultWithADecoy(): VaultSession {
+        val real = unlocked(APP)
+        repeat(3) { real.createWallet() }
+        assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() })
+        vault.awaitPhotoCopies()
+        return real
+    }
+
+    /** Drops a second setup and leaves [KillKeys.folderKeyFaults] on, so its cleanup fails and stays pending. */
+    private suspend fun failTheCleanupOfADrop(real: VaultSession) {
+        vault.duressDropCommittedForTesting = { keys.folderKeyFaults = true }
+        val result = vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) { throw IllegalStateException("the decoy records failed") }
+        vault.duressDropCommittedForTesting = null
+        assertEquals(DuressResult.Failed, result)
+        assertTheJournalStays()
+    }
+
+    /** Kills a setup before its commit, once every slot is in use, so its decoy has folders of its own. */
+    private suspend fun stopASetupThatGrewTheStore() {
+        val real = unlocked(APP)
+        repeat(WALLET_SLOT_STEP) { real.createWallet() }
+        assertTrue(killInPopulate(real))
+        real.close()
+    }
+
+    /**
+     * Two unlocks open the vault and keep the setup journal while the cleanup fails, because the pad file cannot be written ([blockPad]) or
+     * because no folder's key can be read. The unlock after that finishes the cleanup and leaves [own] wallets.
+     */
+    private fun assertUnlocksOpenUntilTheCleanupFinishes(own: Int, blockPad: Boolean) {
+        val pad = File(layout.root, WALLET_PAD)
+        val aside = File(tmp.root, "pad-aside")
+        if (blockPad) {
+            assertTrue(pad.renameTo(aside))
+            assertTrue(File(pad, "in-the-way").mkdirs())
+        } else {
+            keys.folderKeyFaults = true
+        }
+        repeat(2) {
+            restartAndUnlock(APP).close()
+            assertTheJournalStays()
+        }
+        if (blockPad) {
+            assertTrue(pad.deleteRecursively())
+            assertTrue(aside.renameTo(pad))
+        } else {
+            keys.folderKeyFaults = false
+        }
+        assertTheNextUnlockFinishesTheCleanup(own)
+    }
+
+    private fun assertTheJournalStays() = assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal stays for the cleanup")
+
+    private fun assertTheNextUnlockFinishesTheCleanup(own: Int, neither: Int = 0, password: String = APP) =
+        restartAndUnlock(password).use { reopened ->
+            assertEquals(State(WALLET_SLOT_STEP, own, free = WALLET_SLOT_STEP - own - neither, neither), stateOf(reopened))
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the setup journal is gone")
+        }
+
     /** A setup whose [fillRecords] throws drops its decoy and is killed before its journal is cleared. The next unlocks open the real vault. */
     private fun assertTheNextUnlockClearsTheJournalOfADrop(fillRecords: (VaultSession) -> Unit) = runBlocking<Unit> {
         val real = unlocked(APP)
@@ -503,6 +677,8 @@ class VaultDuressSetupKillTest {
 
     private companion object {
         const val APP = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
+        const val APP_TWO = "m3Kd!9Wq#Zs5Yx8Hb2Lr"
+        const val APP_THREE = "c6Tn@4Jf%Qv7Pz1Gk9Ex"
         const val DURESS = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"
         const val DURESS_TWO = "Zt4&Mv8!Cn1%Bx6^Lk2Ra"
         const val SETUP_JOURNAL = "setup.bin"

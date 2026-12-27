@@ -384,9 +384,13 @@ class WalletPad(
     /**
      * [release] of those of [ids] that this vault's key does not open, asked and released under one hold of the pad's lock. A folder that cannot
      * be checked is left alone. Used by :vault.
+     *
+     * @throws VaultException once the others are released, if a folder could not be checked.
      */
     fun releaseNotOwned(ids: Collection<String>): Unit = locked {
-        release(notOwned(ids.toSet(), ids.size, mutableSetOf(), mutableSetOf()))
+        val unchecked = mutableSetOf<String>()
+        release(notOwned(ids.toSet(), ids.size, mutableSetOf(), unchecked))
+        if (unchecked.isNotEmpty()) throw VaultException("A wallet folder could not be checked.")
     }
 
     /**
