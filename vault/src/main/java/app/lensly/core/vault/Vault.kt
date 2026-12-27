@@ -1605,7 +1605,7 @@ class Vault constructor(
     /**
      * Removes what the key of [session] does not own: wallet folders that hold a key file, vault record files and review pool files. Each
      * wallet folder is checked on its own (see [VaultSession.releaseOldFolder]), and the lists of record files and pool files are made under the
-     * session's lock. Each folder and each file is then one [step] (see [finishPromotion]). A folder without a
+     * session's lock. A pool file is checked again before it goes. Each folder and each file is then one [step] (see [finishPromotion]). A folder without a
      * key file is still being written, so it is left alone. The folders become unused slots in the promoted vault's pad, so the
      * folder count stays the same, and the record files become spares again. The pool files are overwritten and deleted, since the promoted
      * vault has a pool batch of its own and the pool must not grow with every promotion.
@@ -1634,7 +1634,21 @@ class Vault constructor(
                     layout.reviewPool.listFiles()?.filter { it.isFile && it.name !in owned }.orEmpty()
                 }
             }
-            files.forEachUnlessEnded(::endsCleanup) { file -> step { shredFile(file, ::shredOverwrite) } }
+            files.forEachUnlessEnded(::endsCleanup) { file ->
+                step {
+                    // Another session of this vault may have made the file its own since the list was made, so that is asked again under the
+                    // lock its writes hold (#4364). The key is copied first, since a writer takes the session's lock before the pool's.
+                    val key = session.copyOfVaultKey()
+                    try {
+                        ReviewPool.underPoolLock {
+                            val owned = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }
+                            if (file.name !in owned) shredFile(file, ::shredOverwrite)
+                        }
+                    } finally {
+                        Arrays.fill(key, 0)
+                    }
+                }
+            }
         }
         listOf(wallets, records, pool).forEachUnlessEnded(::endsCleanup) { it() }
     }
@@ -2972,8 +2986,11 @@ class Vault constructor(
             // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.
             { retireRecordFiles(spareRecordFiles(keep)) },
             {
-                val owned = keep.flatMap { key -> ReviewPool(layout.reviewPool, key).use { it.ownedNames() } }.toSet()
-                ReviewPool.shredExcept(layout.reviewPool, owned)
+                // One lock for the list and the overwrites, so no file of a batch that an open session is writing is taken (#4364).
+                ReviewPool.underPoolLock {
+                    val owned = keep.flatMap { key -> ReviewPool(layout.reviewPool, key).use { it.ownedNames() } }.toSet()
+                    ReviewPool.shredExcept(layout.reviewPool, owned, ::shredOverwrite)
+                }
             },
         ).forEachThenRethrow { it() }
     }

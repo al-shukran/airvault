@@ -682,7 +682,7 @@ class VaultSession constructor(
     /**
      * Runs one [step] of the promotion cleanup. [close] waits for the step under way and no step starts after it, so a closed session means
      * that the cleanup has stopped writing. A step takes the session lock only for a read. So a call on this session waits for a step only when
-     * it needs what the step holds: a [createWallet] or a [putVaultRecord] may wait for one overwrite, with the session lock held.
+     * it needs what the step holds: a [createWallet], a [putVaultRecord] or a [putReview] may wait for one overwrite, with the session lock held.
      *
      * @throws VaultSessionClosed when the session is closed or closing, or after [stopCleanup].
      * Used by :vault.

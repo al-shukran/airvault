@@ -183,6 +183,60 @@ class VaultCleanupStepsTest {
     }
 
     @Test
+    fun aReviewRecordSavedAfterTheCleanupListedThePoolReadsBack() {
+        setUpSecondVault()
+        vault.skipCleanupForTesting = true
+        val writer = unlock(P2)
+        val cleaning = unlock(P2)
+        leaveAnUnfinishedBatch(writer)
+        var shredding = false
+        var saved = false
+        shredOverwriteForTesting = { file ->
+            if (file.parentFile == layout.reviewPool) shredding = true
+            overwriteInPlace(file)
+        }
+
+        runBlocking {
+            vault.finishPromotion(cleaning) { step ->
+                // The cleanup has shredded the first file of its list, and the save makes the rest of the unfinished batch the vault's own.
+                if (shredding && !saved) {
+                    saved = true
+                    writer.putReview(writer.listWallets().single(), LATE_REVIEW, LATE_BYTES)
+                }
+                cleaning.cleanupStep(step)
+            }
+        }
+
+        assertTrue(saved, "the cleanup shredded no pool file")
+        assertTheLateReviewReadsBack(writer)
+        assertFalse(promotionMarkedIn(layout, memory), "the cleanup did not end")
+        assertEquals(2 * POOL_BATCH, layout.reviewPool.listFiles().orEmpty().size, "the old vault's pool files are gone and both batches are whole")
+        cleaning.close()
+        writer.close()
+    }
+
+    @Test
+    fun aReviewRecordSavedWhileTheCleanupShredsItsPoolFileReadsBack() {
+        setUpSecondVault()
+        vault.skipCleanupForTesting = true
+        assertALateReviewSurvives(P2) { cleaning -> vault.finishPromotion(cleaning) { step -> cleaning.cleanupStep(step) } }
+    }
+
+    @Test
+    fun aReviewRecordSavedWhileTheDuressPasswordIsSetReadsBack() {
+        setUpSecondVault()
+        assertALateReviewSurvives(P1) { other ->
+            assertEquals(DuressResult.Enabled, vault.setDuress(other, P3.toCharArray()) { it.createWallet() })
+        }
+    }
+
+    @Test
+    fun aReviewRecordSavedWhileTheDuressPasswordIsRemovedReadsBack() {
+        setUpSecondVault()
+        assertALateReviewSurvives(P1) { other -> vault.removeDuress(other) }
+    }
+
+    @Test
     fun everyPasswordThatOpensTheVaultRunsTheSameHookBeforeAPromotion() {
         val calls = mutableListOf<ByteArray>()
         val hooked = Vault(layout, keys, clock, KDF, beforeOpen = {
@@ -501,6 +555,53 @@ class VaultCleanupStepsTest {
         return session
     }
 
+    /**
+     * [cleanUp] runs for one session of the vault that [password] opens. As it overwrites the pool file that the next Review Record goes to,
+     * a second session saves that record. The save has ended or waits for the pool's lock before the overwrite goes on (#4364).
+     */
+    private fun assertALateReviewSurvives(password: String, cleanUp: suspend (VaultSession) -> Unit) {
+        val writer = unlock(password)
+        val cleaning = unlock(password)
+        val next = leaveAnUnfinishedBatch(writer)
+        val wallet = writer.listWallets().single()
+        val save = Thread { writer.putReview(wallet, LATE_REVIEW, LATE_BYTES) }
+        shredOverwriteForTesting = { file ->
+            if (file == next && save.state == Thread.State.NEW) {
+                save.start()
+                await("the save neither waited nor ended") { save.state == Thread.State.BLOCKED || !save.isAlive }
+            }
+            overwriteInPlace(file)
+        }
+
+        runBlocking { cleanUp(cleaning) }
+
+        assertNotEquals(Thread.State.NEW, save.state, "the cleanup never overwrote the file")
+        save.join(TimeUnit.MINUTES.toMillis(HANG_MINUTES))
+        assertFalse(save.isAlive, "the save never ended")
+        assertTheLateReviewReadsBack(writer)
+        cleaning.close()
+        writer.close()
+    }
+
+    /**
+     * Fills the first pool batch of [session] and leaves the second as it is while it is being made: its record slots exist and its index page
+     * does not. Returns the slot that the next Review Record goes to.
+     */
+    private fun leaveAnUnfinishedBatch(session: VaultSession): File {
+        val wallet = session.listWallets().single()
+        repeat(POOL_BATCH) { session.putReview(wallet, "review-$it", byteArrayOf(1)) }
+        val key = session.copyOfVaultKey()
+        // The names come batch by batch, the index page of each first.
+        val second = ReviewPool(layout.reviewPool, key).use { it.ownedNames() }.drop(POOL_BATCH).map { File(layout.reviewPool, it) }
+        key.fill(0)
+        assertEquals(POOL_BATCH, second.size)
+        assertTrue(second[0].delete())
+        return second[1]
+    }
+
+    private fun assertTheLateReviewReadsBack(session: VaultSession) =
+        assertContentEquals(LATE_BYTES, session.getReview(session.listWallets().single(), LATE_REVIEW), "the saved Review Record is lost")
+
     /** Whether the promotion is marked, or [erased] while an erase has removed what says so. */
     private fun markedOr(erased: Boolean): Boolean = try {
         promotionMarkedIn(layout, memory)
@@ -582,6 +683,11 @@ class VaultCleanupStepsTest {
 
         /** Lets a call that was just made join the queue for the vault's lock. A call that joins later meets a later step, and nothing fails. */
         const val QUEUE_MS = 200L
+
+        /** The files of one batch of the Review Pool. */
+        const val POOL_BATCH = 64
+        const val LATE_REVIEW = "review-late"
+        val LATE_BYTES = byteArrayOf(4, 3, 6, 4)
         const val P1 = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
         const val P2 = "Hj3\$kP9wQz!Lm6Tn2Ysd"
         const val P3 = "Vk8#Rw2!Lq6Zn4Tp9Xb"
