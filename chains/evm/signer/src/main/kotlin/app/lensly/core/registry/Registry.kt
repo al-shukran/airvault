@@ -115,10 +115,13 @@ class Registry constructor(
 
     /**
      * This registry with the networks and tokens of an installed package merged in. The signed lists are kept. An
-     * entry with the chain ID of a network already present, or the chain and contract of a token already present, replaces it, so a signed
-     * package corrects a baked entry; any other entry is added. A correction that names no icon keeps the icon of the entry it replaces.
+     * entry with the chain ID of a network already present, or the chain and contract of a token already present, replaces it when it keeps
+     * the name, symbol and decimals; any other entry is added. A replacement that names no icon keeps the icon of the entry it replaces.
+     *
+     * @throws IllegalArgumentException when [builtInChange] finds a change. A caller checks that first and refuses the package.
      */
     fun withPackageEntries(packageNetworks: List<NetworkEntry>, packageTokens: List<TokenEntry>): Registry {
+        builtInChange(packageNetworks, packageTokens)?.let { throw IllegalArgumentException(it) }
         val merged = networkList.associateByTo(LinkedHashMap()) { it.chainId }
         for (entry in packageNetworks) merged[entry.chainId] = entry.copy(icon = entry.icon ?: merged[entry.chainId]?.icon)
         val mergedTokens = tokenList.associateByTo(LinkedHashMap()) { it.chainId to it.contract }
@@ -127,6 +130,26 @@ class Registry constructor(
             mergedTokens[key] = entry.copy(icon = entry.icon ?: mergedTokens[key]?.icon)
         }
         return copy(networks = merged.values.toList(), tokens = mergedTokens.values.toList())
+    }
+
+    /**
+     * The first package entry that gives a network or token of this registry another name, symbol or number of decimals, as a sentence
+     * that names it, or null when none does. A package may restate an entry, and may change its other fields.
+     */
+    fun builtInChange(packageNetworks: List<NetworkEntry>, packageTokens: List<TokenEntry>): String? {
+        for (entry in packageNetworks) {
+            val present = network(entry.chainId) ?: continue
+            if (entry.name != present.name || entry.nativeSymbol != present.nativeSymbol || entry.nativeDecimals != present.nativeDecimals) {
+                return "chain ${entry.chainId} is built in, and its name, symbol and decimals cannot change"
+            }
+        }
+        for (entry in packageTokens) {
+            val present = token(entry.chainId, entry.contract) ?: continue
+            if (entry.name != present.name || entry.symbol != present.symbol || entry.decimals != present.decimals) {
+                return "token ${entry.contract} on chain ${entry.chainId} is built in, and its name, symbol and decimals cannot change"
+            }
+        }
+        return null
     }
 
     /**

@@ -8,7 +8,7 @@ import app.lensly.core.registry.WalletEntry
 import app.lensly.core.registry.WhitelistEntry
 
 /**
- * The verified contents of a registry package: the networks and tokens it adds to the baked catalog or corrects in it, and the lists
+ * The verified contents of a registry package: the networks and tokens it adds to the baked catalog or restates from it, and the lists
  * that replace the build's lists when the package carries them.
  *
  * [whitelist], [denylist] and [wallets] are null when the package does not carry one, and then the list in effect stays in force
