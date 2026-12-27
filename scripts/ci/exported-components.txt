@@ -1,0 +1,9 @@
+# Components that the release manifests of :app and :lumio may export, for check-manifest.sh. A release build that exports any other
+# activity, activity-alias, service, receiver or provider fails the guard. An exported component is an entry point that any installed
+# app can start, so a new one needs a review and a line here.
+#
+# Each entry is "<module> <component> # <reason>", where module is app or lumio and component is the android:name of the component.
+app app.lensly.MainActivity # the launcher activity: the one entry the owner opens
+app androidx.profileinstaller.ProfileInstallReceiver # AndroidX profileinstaller: installs baseline profiles on package replace, guarded by android.permission.DUMP
+lumio app.lumio.MainActivity # the launcher activity: the one entry the owner opens
+lumio androidx.profileinstaller.ProfileInstallReceiver # AndroidX profileinstaller: installs baseline profiles on package replace, guarded by android.permission.DUMP

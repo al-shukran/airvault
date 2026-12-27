@@ -474,6 +474,34 @@ mutate_dependabot 'del(.updates[] | select(.package-ecosystem == "github-actions
 expect_dependabot_error "a github-actions entry with no groups" 'no group of the github-actions entry'
 mutate_dependabot '(.updates[] | select(.package-ecosystem == "github-actions") | .groups.codeql-action.patterns) = ["actions/checkout"]'
 expect_dependabot_error "a codeql-action group that does not cover github/codeql-action/*" 'no group of the github-actions entry'
+# Every updates entry of dependabot.yml, a new one too, waits at least 7 days, and nothing in its cooldown shortens the wait.
+for ecosystem in github-actions gradle; do
+    entry="(.updates[] | select(.package-ecosystem == \"$ecosystem\"))"
+    mutate_dependabot "del($entry | .cooldown)"
+    expect_dependabot_error "a $ecosystem entry with no cooldown" 'sets no cooldown default-days'
+    mutate_dependabot "$entry.cooldown.default-days = 6"
+    expect_dependabot_error "a $ecosystem entry with default-days: 6" 'cooldown default-days 6'
+done
+for key in semver-major-days semver-minor-days semver-patch-days; do
+    mutate_dependabot ".updates[0].cooldown.$key = 1"
+    expect_dependabot_error "a cooldown with $key: 1" "cooldown $key 1"
+done
+for key in include exclude; do
+    mutate_dependabot ".updates[0].cooldown.$key = [\"*\"]"
+    expect_dependabot_error "a cooldown with an $key list" "cooldown key $key"
+done
+mutate_dependabot '.updates[0].cooldown = {"semver-major-days": 30}'
+expect_dependabot_error "a cooldown with no default-days" 'sets no cooldown default-days'
+mutate_dependabot '.updates[0].cooldown.default-days = "7"'
+expect_dependabot_error "a default-days that is not a number" 'cooldown default-days'
+mutate_dependabot '.updates += [{"package-ecosystem": "cargo", "directory": "/islands", "schedule": {"interval": "weekly"}}]'
+expect_dependabot_error "a new entry with no cooldown" 'entry 3 (cargo) sets no cooldown'
+mutate_dependabot '.updates = []'
+expect_dependabot_error "a dependabot.yml with no updates entry" 'list of updates'
+awk '{ print } /default-days: 7/ { print "      <<: {exclude: [\"*\"]}" }' .github/dependabot.yml >"$work/dependabot.yml"
+expect_dependabot_error "a cooldown that merges in an exclude list" 'merge key'
+mutate_dependabot '.updates[].cooldown = {"default-days": 14, "semver-major-days": 30, "semver-patch-days": 7}'
+expect_pass "longer cooldowns" dependabot_with
 mutate codeql.yml 'sed:s|codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c|codeql-action/init@0000000000000000000000000000000000000000|'
 expect_environment_error "a codeql-action init pinned at another SHA than analyze" 'pinned at more than one SHA'
 # nightly.yml: a job runs check-reproducible-build.sh on the schedule only, and report needs it (#1944).
@@ -1884,7 +1912,7 @@ import sys
 base = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 out = pathlib.Path(sys.argv[2])
 out.mkdir(parents=True, exist_ok=True)
-CALL_MARK = "        val derivations = if (nfc == null) 1 else 2\n"
+CALL_MARK = "        val counted = token.counted\n"
 HELPER_MARK = "    /** The wrong try that [counted] holds"
 CLASS_MARK = "    private companion object {\n"
 STRETCH = "deriveSoftKey(password, ByteArray(16), KdfParams(0, 0, 0))"
@@ -2595,10 +2623,12 @@ expect_pass "the repository FS documents" "$claims"
 # --- check-manifest.sh (#3889): a copy runs in a scratch tree with a stub gradlew that leaves the prewritten merged manifests alone.
 manifest_tree() {
     # manifest_tree <extra :lumio release permission, or none> <allowBackup of :app> <of :lumio debug> <of :lumio release>; an attribute text, or none.
-    # APP_DEBUG_COMPONENTS and LUMIO_DEBUG_COMPONENTS, when set, are one component element put in the :app and :lumio debug manifest (#4175, #4243).
+    # APP_DEBUG_COMPONENTS, LUMIO_DEBUG_COMPONENTS, APP_RELEASE_COMPONENTS and LUMIO_RELEASE_COMPONENTS, when set, are one component element put in
+    # the matching merged manifest (#4175, #4243, #4326).
     rm -rf "$work/mf"
     mkdir -p "$work/mf/scripts/ci"
-    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" "$work/mf/scripts/ci/"
+    cp "$root/scripts/ci/check-manifest.sh" "$root/scripts/ci/check-cleartext-sources.sh" "$root/scripts/ci/lumio-permissions.txt" \
+        "$root/scripts/ci/exported-components.txt" "$work/mf/scripts/ci/"
     printf '#!/usr/bin/env bash\necho "$*" >>"$(dirname "$0")/gradlew-args"\nexit 0\n' >"$work/mf/gradlew"
     chmod +x "$work/mf/gradlew"
     local module variant task extra backup components
@@ -2609,7 +2639,9 @@ manifest_tree() {
             extra=""
             components=""
             [ "$module" = app ] && [ "$variant" = debug ] && components="${APP_DEBUG_COMPONENTS:-}"
-    [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
+            [ "$module" = lumio ] && [ "$variant" = debug ] && components="${LUMIO_DEBUG_COMPONENTS:-}"
+            [ "$module" = app ] && [ "$variant" = release ] && components="${APP_RELEASE_COMPONENTS:-}"
+            [ "$module" = lumio ] && [ "$variant" = release ] && components="${LUMIO_RELEASE_COMPONENTS:-}"
             if [ "$module" = lumio ] && [ "$variant" = release ] && [ "$1" != none ]; then
                 extra="<uses-permission android:name=\"$1\"/>"
             fi
@@ -2668,6 +2700,29 @@ LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:ex
 expect_pass "a DUMP-guarded debug entry of :lumio" "$manifest_guard"
 LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.DebugEntry" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
 expect_fail "a debug entry of :lumio that does not name DUMP" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+
+# The release manifests export only the components on the allow-list in exported-components.txt (#4326).
+APP_RELEASE_COMPONENTS='<activity android:name="app.lensly.MainActivity" android:exported="true"/><receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>' \
+    manifest_tree none "$off" "$off" "$off"
+expect_pass "the allow-listed components in the :app release manifest" "$manifest_guard"
+LUMIO_RELEASE_COMPONENTS='<activity android:name="app.lumio.MainActivity" android:exported="true"/><receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" android:exported="true" android:permission="android.permission.DUMP"/>' \
+    manifest_tree none "$off" "$off" "$off"
+expect_pass "the allow-listed components in the :lumio release manifest" "$manifest_guard"
+APP_DEBUG_COMPONENTS='<activity android:name="app.lensly.UnlistedActivity" android:exported="true"/>' \
+    APP_RELEASE_COMPONENTS='<activity android:name="app.lensly.UnlistedActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "an exported activity not on the allow-list in the :app release manifest" app.lensly.UnlistedActivity "$manifest_guard"
+LUMIO_DEBUG_COMPONENTS='<activity android:name="app.lumio.UnlistedActivity" android:exported="true"/>' \
+    LUMIO_RELEASE_COMPONENTS='<activity android:name="app.lumio.UnlistedActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "an exported activity not on the allow-list in the :lumio release manifest" app.lumio.UnlistedActivity "$manifest_guard"
+APP_RELEASE_COMPONENTS='<activity android:name="app.lumio.MainActivity" android:exported="true"/>' manifest_tree none "$off" "$off" "$off"
+expect_error_naming "a component allow-listed only for :lumio in the :app release manifest" app.lumio.MainActivity "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+rm "$work/mf/scripts/ci/exported-components.txt"
+expect_fail "a missing exported components allow-list" "$manifest_guard"
+manifest_tree none "$off" "$off" "$off"
+printf 'app app.lensly.UnlistedActivity\n' >>"$work/mf/scripts/ci/exported-components.txt"
+expect_fail "an exported components allow-list entry without a reason" "$manifest_guard"
 manifest_tree none "$off" "$off" "$off"
 
 # --- check-test-network.sh: a network reference in a chain testFixtures source set is found (#4197).

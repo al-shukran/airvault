@@ -89,6 +89,9 @@ class ExploreMarketScreenTest {
         app.vaultGate.lock()
     }
 
+    /** How often the screen of [show] has reported the address disclosure as composed. */
+    private var disclosed = 0
+
     private fun show(
         apps: List<MarketApp> = MarketApps.ALL,
         recent: List<RecentSite> = emptyList(),
@@ -103,6 +106,7 @@ class ExploreMarketScreenTest {
                 ExploreMarketScreen(
                     apps = apps, recent = recent, onClear = onClear, onNetwork = {}, onArticle = {}, onCategory = { _, _ -> }, onMore = {},
                     readerApps = READ, positions = positions, hidden = hidden, initialText = initialText, addressReaders = addressReaders,
+                    onAddressDisclosureShown = { disclosed++ },
                 )
             }
         }
@@ -203,7 +207,8 @@ class ExploreMarketScreenTest {
     }
 
     /**
-     * The disclosure is on screen before any address is sent, and the reader is not called until the disclosure is in the composition.
+     * The disclosure is on screen before any address is sent: the reader is not called until the disclosure is in the composition, nor on the
+     * frame after that.
      */
     @Test
     fun theDisclosureIsShownBeforeAnyAddressIsSent() {
@@ -240,13 +245,19 @@ class ExploreMarketScreenTest {
         }
         assertEquals("no reader may be called before the disclosure is shown", emptyList<String>(), called)
         assertEquals("no address may be sent before the disclosure is shown", emptyList<String>(), sent)
+        // The screen's report lets the read start on the next frame, and the read then waits one frame, so the next frame calls no reader.
+        compose.mainClock.advanceTimeByFrame()
+        compose.waitForIdle()
+        assertThrows("a reader was called on the frame after the disclosure", ComposeTimeoutException::class.java) {
+            compose.waitUntil(timeoutMillis = 2_000) { called.isNotEmpty() }
+        }
         compose.mainClock.autoAdvance = true
         release.countDown()
         compose.waitUntil(timeoutMillis = 10_000) { sent.size == 4 }
         assertTrue(compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
-    /** The disclosure stays on screen when the address field replaces the Explore list with search results. */
+    /** The disclosure stays on screen, and is reported as shown, when the address field replaces the Explore list with search results. */
     @Test
     fun theDisclosureStaysVisibleWhileTheSearchFieldHoldsText() {
         val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
@@ -258,6 +269,7 @@ class ExploreMarketScreenTest {
 
         compose.onNodeWithText("Open beefy.finance").fetchSemanticsNode()
         compose.onNodeWithText(sentence).fetchSemanticsNode()
+        assertTrue("the search state did not report the disclosure", disclosed > 0)
     }
 
     /** With Ethereum switched off no address is sent to Hyperliquid or Lighter, so the note does not say it was. */
@@ -331,6 +343,22 @@ class ExploreMarketScreenTest {
         assertTrue(compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
     }
 
+    /** A chip with no app still reads positions, so its page discloses the address send and the read starts. */
+    @Test
+    fun aCategoryChipWithNoAppDisclosesTheAddressSendAndReads() {
+        openVault(wallet = true)
+        goOnline()
+        val asked = fakePerps()
+        showCategoryRoute(MarketCategory.RESTAKING, MarketChip.SOLANA)
+
+        val sentence = "To read positions, Lumio sends every Ethereum account address to Hyperliquid and Lighter."
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText(sentence, substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("No Solana App").fetchSemanticsNode()
+        compose.waitUntil(timeoutMillis = 10_000) { asked.size == 4 }
+    }
+
     @Test
     fun theTestnetSideAsksNothingAndShowsNoPositionNote() {
         val asked = fakeAave()
@@ -377,7 +405,7 @@ class ExploreMarketScreenTest {
         compose.onNodeWithText(row, useUnmergedTree = true).fetchSemanticsNode()
     }
 
-    private fun showCategoryRoute() {
+    private fun showCategoryRoute(category: MarketCategory = MarketCategory.LEND_AND_BORROW, chip: MarketChip = MarketChip.ALL) {
         compose.setContent {
             ClearAirTheme {
                 CategoryRoute(
@@ -385,8 +413,8 @@ class ExploreMarketScreenTest {
                     gate = app.vaultGate,
                     selection = NetworkSelection(),
                     listVersion = 0,
-                    category = MarketCategory.LEND_AND_BORROW,
-                    chip = MarketChip.ALL,
+                    category = category,
+                    chip = chip,
                     onLock = {},
                 )
             }

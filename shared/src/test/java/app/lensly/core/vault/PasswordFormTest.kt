@@ -32,11 +32,10 @@ class PasswordFormTest {
     }
 
     @Test
-    fun nfcAndNfdResultsEqualTheOldOnesForTheFixedList() {
+    fun nfcAndNfkdResultsEqualTheOldOnesForTheFixedList() {
         for (text in FIXED_LIST) {
             val password = text.toCharArray()
             assertEquals(oldOrNull(text, JavaNormalizer.Form.NFC)?.toList(), PasswordForm.nfcOrNull(password)?.toList(), "NFC of ${codePoints(text)}")
-            assertEquals(oldOrNull(text, JavaNormalizer.Form.NFD)?.toList(), PasswordForm.nfdOrNull(password)?.toList(), "NFD of ${codePoints(text)}")
             assertEquals(oldOrNull(text, JavaNormalizer.Form.NFKD)?.toList(), PasswordForm.nfkdOrNull(password)?.toList(), "NFKD of ${codePoints(text)}")
             assertContentEquals(text.toCharArray(), password, "the input is left as it was")
         }
@@ -46,14 +45,14 @@ class PasswordFormTest {
     fun theBufferIsZeroedAndNeverGrows() {
         watchBuffers()
         val changesUnderNfc = "caf\u0065\u0301".toCharArray()
-        val changesUnderNfd = "caf\u00E9".toCharArray()
+        val changesUnderNfkd = "caf\u00E9".toCharArray()
 
         assertContentEquals("caf\u00E9".toCharArray(), PasswordForm.nfcOrNull(changesUnderNfc))
-        assertContentEquals("caf\u0065\u0301".toCharArray(), PasswordForm.nfdOrNull(changesUnderNfd))
+        assertContentEquals("caf\u0065\u0301".toCharArray(), PasswordForm.nfkdOrNull(changesUnderNfkd))
 
         assertEquals(2, seen.size, "one buffer for each call")
         assertZeroedAndUngrown(seen[0], changesUnderNfc.size, expectedLength = 4)
-        assertZeroedAndUngrown(seen[1], changesUnderNfd.size, expectedLength = 5)
+        assertZeroedAndUngrown(seen[1], changesUnderNfkd.size, expectedLength = 5)
     }
 
     @Test
@@ -103,10 +102,9 @@ class PasswordFormTest {
         assertEquals(Normalizer.MAYBE, Normalizer2.getNFCInstance().quickCheck("q\u0301"))
 
         assertNull(PasswordForm.nfcOrNull("q\u0301".toCharArray()))
-        assertTrue(PasswordForm.isNfc("q\u0301".toCharArray()))
 
-        assertEquals(2, seen.size)
-        for (buffer in seen) assertZeroedAndUngrown(buffer, passwordSize = 2, expectedLength = 2)
+        assertEquals(1, seen.size)
+        assertZeroedAndUngrown(seen[0], passwordSize = 2, expectedLength = 2)
     }
 
     private class ToStringSpy(private val chars: CharArray, private val calls: IntArray) : CharSequence {
@@ -124,25 +122,11 @@ class PasswordFormTest {
         watchBuffers()
 
         assertNull(PasswordForm.nfcOrNull("caf\u00E9".toCharArray()))
-        assertNull(PasswordForm.nfdOrNull("caf\u0065\u0301".toCharArray()))
+        assertNull(PasswordForm.nfkdOrNull("caf\u0065\u0301".toCharArray()))
         assertNull(PasswordForm.nfcOrNull("password".toCharArray()))
-        assertNull(PasswordForm.nfdOrNull("password".toCharArray()))
+        assertNull(PasswordForm.nfkdOrNull("password".toCharArray()))
 
         assertTrue(seen.isEmpty(), "no buffer is created for a text already in the form")
-    }
-
-    @Test
-    fun theLongestExpansionFitsThePreSizedBuffer() {
-        watchBuffers()
-        val text = "\u0390".repeat(1024)
-        val password = text.toCharArray()
-
-        val nfd = PasswordForm.nfdOrNull(password)
-
-        assertEquals(oldOrNull(text, JavaNormalizer.Form.NFD)?.toList(), nfd?.toList())
-        assertEquals(3 * 1024, nfd?.size)
-        assertEquals(1, seen.size)
-        assertZeroedAndUngrown(seen[0], password.size, expectedLength = 3 * 1024)
     }
 
     /** NFKD of U+FDFA is 18 characters, the largest growth of any form (UAX #15): a BIP39 passphrase of it fits too (#3066). */

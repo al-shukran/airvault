@@ -1,0 +1,1 @@
+A password tried in the last second of the Failure Delay now shows "Next try in 1 s" instead of showing nothing, and turning the phone no longer hides the wait or the "Screen lock not confirmed" notice on Device Protection, or closes the Auto-Lock password dialog.

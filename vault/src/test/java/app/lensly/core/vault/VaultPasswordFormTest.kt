@@ -1,7 +1,6 @@
 package app.lensly.core.vault
 
 import java.io.File
-import java.security.SecureRandom
 import java.text.Normalizer as JavaNormalizer
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -16,9 +15,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /**
- * The same visible password, typed as NFC or as NFD, opens the same vault. A new or changed password is stored from its NFC form. An unlock
- * tries the typed text as it came and then its NFC form, and the whole check is one try toward the erase. A vault made by 1.2.0 from the raw
- * text still opens with that text.
+ * The same visible password, typed as NFC or as NFD, opens the same vault. Every password is stored from its NFC form, and an unlock derives
+ * that form only, once, whichever form is typed.
  */
 // Passwords not in NFC or NFD reach android.icu, which only Robolectric provides on the JVM.
 @RunWith(RobolectricTestRunner::class)
@@ -63,25 +61,6 @@ class VaultPasswordFormTest {
         create(APP_NFD)
 
         unlocked(APP_NFC).close()
-    }
-
-    @Test
-    fun aVaultMadeByTheOldVersionFromRawNfdTextStillOpensWithThatText() {
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = APP_NFD)
-
-        val session = unlocked(APP_NFD)
-        assertEquals(0, session.side)
-        session.close()
-    }
-
-    @Test
-    fun aVaultMadeByTheOldVersionFromRawNfcTextStillOpensWithBothForms() {
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = APP_NFC)
-
-        unlocked(APP_NFC).close()
-        unlocked(APP_NFD).close()
     }
 
     @Test
@@ -133,45 +112,27 @@ class VaultPasswordFormTest {
     }
 
     @Test
-    fun aDecoyMadeByTheOldVersionFromRawNfdTextStillOpensWithThatText() {
+    fun everyPasswordInEitherFormCostsOneDerivation() {
         create(APP_NFC)
         setDuress(APP_NFC, DURESS_NFC)
-        storeFromRawText(typed = DURESS_NFC, stored = DURESS_NFC, raw = DURESS_NFD, key = decoyKey)
 
-        val promoted = unlocked(DURESS_NFD)
-        assertEquals(1, promoted.side)
-        promoted.close()
+        assertEquals(1, derivationsOf(WRONG_NFC), "wrong, NFC")
+        assertEquals(1, derivationsOf(WRONG_NFD), "wrong, NFD")
+        assertEquals(1, derivationsOf(APP_NFC), "real, NFC")
+        assertEquals(1, derivationsOf(APP_NFD), "real, NFD")
+        // A Duress Password unlock promotes the decoy, so it goes last.
+        assertEquals(1, derivationsOf(DURESS_NFD), "decoy, NFD")
+        assertEquals(1, derivationsOf(DURESS_NFC), "promoted, NFC")
     }
 
     @Test
-    fun theTypedFormWinsWhenItsNfcFormOpensAnotherSlot() {
-        // The real slot is sealed from the raw NFD text and the decoy slot from the NFC form of the same visible text.
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = APP_NFD)
-        setDuress(APP_NFD, DURESS_NFC)
-        storeFromRawText(typed = DURESS_NFC, stored = DURESS_NFC, raw = APP_NFC, key = decoyKey)
+    fun aNewPasswordCostsOneDerivationWhenItIsStored() {
+        create(APP_NFC)
+        val real = unlocked(APP_NFC)
 
-        val real = unlocked(APP_NFD)
-        assertEquals(0, real.side, "the typed NFD text opens the real slot")
+        assertEquals(1, derivations { assertEquals(DuressResult.Enabled, duress(real, DURESS_NFC)) }, "Duress Password")
+        assertEquals(1, derivations { assertEquals(CreateResult.Created, runBlocking { vault.rekey(real, NEW_NFC.toCharArray()) }) }, "App Password")
         real.close()
-        val promoted = unlocked(APP_NFC)
-        assertEquals(1, promoted.side, "the NFC text opens the decoy slot, which is promoted")
-        promoted.close()
-    }
-
-    @Test
-    fun aRealPasswordADecoyPasswordAndAWrongOneCostTheSameDerivations() {
-        // A vault from the old version holds the real slot under the raw text, and a decoy set now holds the NFC form. The typed text
-        // opens the real one on its first key and the decoy on its second, so an early exit would tell them apart.
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = APP_NFD)
-        setDuress(APP_NFD, DURESS_NFC)
-
-        assertEquals(2, derivationsOf(APP_NFD), "real")
-        assertEquals(2, derivationsOf(DURESS_NFD), "decoy")
-        assertEquals(2, derivationsOf(WRONG_NFD), "wrong")
-        assertEquals(1, derivationsOf(DURESS_NFC), "a password that is NFC already derives once")
-        assertEquals(1, derivationsOf(WRONG_NFC), "a wrong NFC password derives once")
     }
 
     @Test
@@ -185,6 +146,7 @@ class VaultPasswordFormTest {
 
             val blocked = derivations { runBlocking { vault.unlock(typed.toCharArray()) } }
 
+            assertEquals(1, checked, typed)
             assertEquals(checked, blocked, typed)
         }
     }
@@ -218,39 +180,6 @@ class VaultPasswordFormTest {
 
         assertEquals(DuressResult.SameAsAppPassword, duress(real, APP_NFD))
         real.close()
-    }
-
-    @Test
-    fun aDuressPasswordThatIsTheRawTextOfAnOldAppPasswordIsRefused() {
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = APP_NFD)
-        val real = unlocked(APP_NFD)
-
-        // The raw NFD key opens the real slot, so the NFD text may not be set as the Duress Password, though its NFC form opens nothing.
-        assertEquals(DuressResult.SameAsAppPassword, duress(real, APP_NFD))
-        real.close()
-    }
-
-    @Test
-    fun aDuressPasswordInNfcThatIsTheRawNfdTextOfAnOldAppPasswordIsRefused() {
-        create(ASCII)
-        storeFromRawText(typed = ASCII, stored = ASCII, raw = DURESS_NFD)
-        val real = unlocked(DURESS_NFD)
-
-        assertEquals(DuressResult.SameAsAppPassword, duress(real, DURESS_NFC))
-        real.close()
-    }
-
-    @Test
-    fun aNewPasswordInNfcThatIsTheRawNfdTextOfAnOldDecoyPasswordIsRefused() {
-        create(APP_NFC)
-        setDuress(APP_NFC, DURESS_NFC)
-        storeFromRawText(typed = DURESS_NFC, stored = DURESS_NFC, raw = DURESS_NFD, key = decoyKey)
-        val real = unlocked(APP_NFC)
-
-        assertEquals(CreateResult.PolicyRejected(PolicyReason.WEAK_SCORE), runBlocking { vault.rekey(real, DURESS_NFC.toCharArray()) })
-        real.close()
-        assertEquals(1, unlocked(DURESS_NFD).also { it.close() }.side)
     }
 
     @Test
@@ -301,15 +230,9 @@ class VaultPasswordFormTest {
         return kdfRuns.runs
     }
 
-    /** The key of the decoy that the last [duress] made. A Duress Password unlock promotes the decoy, so a test that re-seals its slot needs the key. */
-    private var decoyKey = ByteArray(0)
-
     private fun duress(session: VaultSession, password: String): DuressResult =
         runBlocking {
-            vault.setDuress(session, password.toCharArray()) { decoy ->
-                decoy.createWallet()
-                decoyKey = decoy.copyOfVaultKey()
-            }
+            vault.setDuress(session, password.toCharArray()) { decoy -> decoy.createWallet() }
         }
 
     /** Sets the Duress Password from the real vault, which [realPassword] opens. */
@@ -317,31 +240,6 @@ class VaultPasswordFormTest {
         val real = unlocked(realPassword)
         assertEquals(DuressResult.Enabled, duress(real, password))
         real.close()
-    }
-
-    /** The Argon2 key of [text] as it is, with the slot key: what the vault derives for a slot, before any form is chosen. */
-    private fun softKey(text: String, header: VaultHeader): ByteArray {
-        val stretched = Argon2Kdf.derive(text.toCharArray(), header.salt, header.kdf)
-        return hkdfSha256(stretched + keys.slotMac(stretched), salt = null, info = SLOT_INFO, length = VaultKeyFile.KEY_BYTES)
-    }
-
-    /**
-     * Seals the slot that [typed] opens again under the key of the raw text [raw], which is what 1.2.0 did with a password typed as [raw].
-     * [stored] is the form the slot is sealed under now. The slot keeps its vault key, so the wallets stay.
-     */
-    private fun storeFromRawText(typed: String, stored: String, raw: String, key: ByteArray? = null) {
-        val vaultKey = key ?: unlocked(typed).let { session -> session.copyOfVaultKey().also { session.close() } }
-        val header = VaultHeader.decode(layout.header.readBytes().copyOf(VaultHeader.FIELDS_BYTES))
-        val contents = VaultKeyFile.decode(layout.vaultKey.readBytes())
-        val index = VaultKeyFile.ownerIndex(contents, vaultKey)
-        val hardwareWrapped = Aead.open(softKey(stored, header), VaultKeyFile.SOFTWARE_AAD, contents.sealedOf(index))
-        val slot = VaultKeyFile.slotOf(vaultKey, Aead.seal(softKey(raw, header), VaultKeyFile.SOFTWARE_AAD, hardwareWrapped), SecureRandom())
-        val slots = contents.slots.toMutableList().also { it[index] = slot }
-        val bytes = VaultKeyFile.encode(slots, SecureRandom())
-        layout.vaultKey.writeBytes(bytes)
-        // The failure state names the file last written, as a commit records it.
-        val store = FailureStore(layout.root, keys)
-        store.recordKeyFile(store.load(clock), VaultKeyFile.digestOf(bytes), clock)
     }
 
     private companion object {
@@ -352,8 +250,8 @@ class VaultPasswordFormTest {
         const val DURESS_NFD = "Hj3\$kP9wQz!Lm6-Cre\u0300me"
         const val WRONG_NFC = "Zx8#Vb2!Nm5\$Qw7-Th\u00e9"
         const val WRONG_NFD = "Zx8#Vb2!Nm5\$Qw7-The\u0301"
+        const val NEW_NFC = "Vb6!Tn3Rk8Yd2Lq-Na\u00efve"
         const val ASCII = "q7Vn!2Lx#Rb9Tm4Wc8Zp"
-        val SLOT_INFO = "lensly-vault-slot-v$VAULT_FORMAT_VERSION".toByteArray(Charsets.US_ASCII)
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

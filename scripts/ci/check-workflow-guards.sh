@@ -47,6 +47,8 @@
 # Every non-local uses: of every workflow file (a job's reusable workflow or a step's action) is pinned by a 40-character commit SHA
 # (check_pinned_uses, #4257). A ./ path names a workflow of this repository and needs no pin.
 #
+# dependabot.yml: every updates entry has a cooldown of at least 7 days that no dependency or version level skips (check_cooldown).
+#
 # Usage: scripts/ci/check-workflow-guards.sh   (the static step: scripts/ci/run-step.sh static, in ci.yml)
 # WORKFLOWS_DIR names another directory of workflows, SIGN_SCRIPT another sign script, NDK_SCRIPT another NDK install script and CMAKE_LISTS
 # another CMakeLists.txt and DEPENDABOT_CONFIG another dependabot.yml; scripts/ci/selftest-guards.sh uses them to
@@ -1106,6 +1108,36 @@ def check_action_families(dependabot):
             errors.append("%s is used under more than one path, but no group of the github-actions entry in %s covers %s, so Dependabot opens separate pull requests for them (#4252)" % (family, dependabot, ", ".join(uncovered)))
 
 
+# Every updates entry of dependabot.yml waits at least COOLDOWN_DAYS after a release before it proposes it. cooldown holds default-days
+# and, at most, the per-level day keys, none below that. include and exclude limit which dependencies wait, so they and any other key
+# are refused. A merge key is refused because yq drops what it merges in.
+COOLDOWN_DAYS = 7
+COOLDOWN_KEYS = ("default-days", "semver-major-days", "semver-minor-days", "semver-patch-days")
+def check_cooldown(dependabot):
+    try:
+        text = Path(dependabot).read_text()
+        config = parse(dependabot)
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return  # check_action_families reports a file that cannot be read
+    if any(MERGE.search(line) for line in text.split("\n") if not line.lstrip().startswith("#")):
+        errors.append("%s has a YAML merge key (<<) or merge tag, which yq drops, so a cooldown could be hidden in it" % dependabot)
+    updates = config[0].get("updates") if len(config) == 1 and isinstance(config[0], dict) else None
+    if not isinstance(updates, list) or not updates:
+        errors.append("%s is not a single YAML mapping with a list of updates, so its cooldowns cannot be checked" % dependabot)
+        return
+    for number, entry in enumerate(updates, 1):
+        name = "%s updates entry %d (%s)" % (dependabot, number, entry.get("package-ecosystem") if isinstance(entry, dict) else entry)
+        cooldown = entry.get("cooldown") if isinstance(entry, dict) else None
+        if not isinstance(cooldown, dict) or "default-days" not in cooldown:
+            errors.append("%s sets no cooldown default-days: a release must be %d days old before it is proposed" % (name, COOLDOWN_DAYS))
+            continue
+        for key, value in cooldown.items():
+            if key not in COOLDOWN_KEYS:
+                errors.append("%s has the cooldown key %s: only %s are allowed, so that no dependency skips the wait" % (name, key, ", ".join(COOLDOWN_KEYS)))
+            elif type(value) is not int or value < COOLDOWN_DAYS:
+                errors.append("%s has cooldown %s %r: it must be a number of days of at least %d" % (name, key, value, COOLDOWN_DAYS))
+
+
 # nightly.yml: a job runs scripts/ci/check-reproducible-build.sh (#1944), so a build that depends on its folder fails the night it
 # lands and not the next release, whose verify_rebuild would refuse it. It never runs on a push (two cold release builds), and report
 # needs it, so its failure opens an issue. A comment line in the run text does not count.
@@ -1170,6 +1202,7 @@ for path in files:
             check_pinned_uses(path.name, doc)
 check_ndk_script(sys.argv[3])
 check_action_families(sys.argv[4])
+check_cooldown(sys.argv[4])
 try:
     sign_hash = hashlib.sha256(Path(sys.argv[2]).read_bytes()).hexdigest()
 except OSError as e:

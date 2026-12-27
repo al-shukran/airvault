@@ -31,7 +31,7 @@ errors = []
 # The names that reach a password stretch: the primitives, the KDF classes, and the reflection that could call one. A use of one of
 # them must sit inside a function on the allowed list.
 RAW = re.compile(
-    r"(?:deriveSoftKey|deriveStoredKey|opensSlot|calibrateKdf|KdfCalibration|argon2\w*|bouncycastle\w*|pbkdf2\w*|scrypt\w*|bcrypt\w*"
+    r"(?:deriveSoftKey|deriveStoredKey|calibrateKdf|KdfCalibration|argon2\w*|bouncycastle\w*|pbkdf2\w*|scrypt\w*|bcrypt\w*"
     r"|SecretKeyFactory|PBEKeySpec|getDeclaredMethod|getDeclaredField|isAccessible)$",
     re.IGNORECASE,
 )
@@ -41,7 +41,6 @@ RAW = re.compile(
 ALLOWED = {
     "deriveSoftKey": "the primitive: Argon2, then the Keystore slot MAC, then HKDF",
     "deriveStoredKey": "the stretch of a new or changed password (creation, rekey, duress), never an unlock",
-    "opensSlot": "checks whether a new password would open the other slot (rekey, duress), never an unlock",
     "placeholderKdfParams": "the saved device calibration that a no-vault try and vault creation use; a fixed probe input, never an unlock",
     "warmNoVaultStretchKdf": "loads or makes that saved calibration before a no-vault try; a fixed probe input, never an unlock",
     "spendNoVaultStretch": "the cover gallery's placeholder stretch with no vault; a fixed non-secret input, never a password check",
