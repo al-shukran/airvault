@@ -49,9 +49,8 @@ object PasswordForm {
         buffer.setLength(0)
         try {
             normalizer.normalize(text, buffer)
-            val result = CharArray(buffer.length)
-            buffer.getChars(0, buffer.length, result, 0)
-            return result
+            // Copied char by char: StringBuilder.getChars fails lint's NewApi check.
+            return CharArray(buffer.length) { buffer[it] }
         } finally {
             // A composing step can shorten the text and leave characters past its end, so the wipe covers the whole capacity.
             val used = buffer.length

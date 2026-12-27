@@ -25,6 +25,7 @@
 #   kani-gate.sh                 the harnesses cargo kani lists are the ones islands/kani-gate.txt commits (#2596), free memory below 2 GB warns, and a gate over its time budget fails
 #   run-step.sh require_unit_tests  every module has a *Test.kt under src/test/java or src/test/kotlin, not under resources (#1625)
 #   check-release-dex-log.sh     a release APK that calls Log.v, d, i, w, e, wtf or println, and every input it cannot check (#4318, #4319)
+#   check-dependency-verification.sh  a tracked file that switches Gradle dependency verification off or to lenient (#4397)
 #
 # Usage: scripts/ci/selftest-guards.sh
 
@@ -900,6 +901,16 @@ mutate codeql-command.yml 'sed:/\[ "\$head_repo" = "\$GH_REPO" \]/d'
 expect_fail "a CodeQL gate that admits a fork head" guard_with
 mutate codeql-command.yml 'sed:s/contains(fromJSON(.\[[^]]*\].), github.event.comment.author_association) && //'
 expect_fail "a CodeQL concurrency group without the trusted-author check" guard_with
+mutate codeql-command.yml 'sed:s/OWNER|MEMBER|COLLABORATOR) ;;/OWNER|MEMBER|COLLABORATOR|CONTRIBUTOR) ;;/'
+expect_environment_error "a longer association list in the CodeQL trust step" 'trust step is not exactly'
+mutate codeql-command.yml '(.jobs.gate.steps[] | select(.id == "trust") | .run) |= sub("(?m)^esac$", "  *) ;;\nesac")'
+expect_environment_error "another arm in the association case of the CodeQL trust step" 'trust step is not exactly'
+# --- release.yml: build checks the APK it made for Log calls, after its Gradle step (#4397); rebuild repeats it.
+dex_step='select(.name == "Check the release APK for Log calls")'
+mutate release.yml "del(.jobs.build.steps[] | $dex_step) | del(.jobs.rebuild.steps[] | $dex_step)"
+expect_environment_error "a release build that does not check its APK for Log calls" 'build must run the step'
+mutate release.yml "(.jobs.build.steps[] | $dex_step | .run) = \"true\" | (.jobs.rebuild.steps[] | $dex_step | .run) = \"true\""
+expect_environment_error "a release build whose Log check runs nothing" 'build must run the step'
 # --- Signing secrets live in the release environment, in jobs that run no Gradle (#1493, and the advisory on repository-level secrets).
 # The old release.yml, one job that built and signed with repository secrets and no environment, must stay rejected.
 rm -rf "$work/workflows"
@@ -1559,7 +1570,7 @@ expect_scope "a changed test class" 'gradle=selected&gradle_args=:app:testDebugU
 expect_scope "a test resource" 'gradle_args=:lib:test --tests p.VectorTest --fail-fast' lib/src/test/resources/vectors.json
 expect_scope "a source no test names" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :core:leaf:classes :lib:testClasses' core/leaf/src/main/kotlin/r/Leaf.kt
 expect_scope "a source only a pixel test names" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/java/q/Screen.kt
-expect_scope "a module build file" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :lib:test --fail-fast&manifest=true&deps=true&guards=mnemonics chains-dependencies' lib/build.gradle.kts
+expect_scope "a module build file" 'gradle=selected&gradle_args=:app:compileDebugUnitTestKotlin :lib:test --fail-fast&manifest=true&deps=true&guards=mnemonics chains-dependencies dependency-verification' lib/build.gradle.kts
 expect_scope "a resource value of :app" 'gradle_args=:app:testDebugUnitTest --fail-fast' app/src/main/res/values/strings.xml
 expect_scope "a drawable of :app" 'gradle_args=:app:compileDebugUnitTestKotlin' app/src/main/res/drawable/icon.xml
 expect_scope "a backup rule that a test names (#2607)" 'gradle_args=:app:testDebugUnitTest --tests q.BackupTest --fail-fast' app/src/main/res/xml/backup_rules.xml
@@ -1569,8 +1580,8 @@ expect_scope "a source that a test of its module reaches through a caller (#2619
 expect_scope "an androidTest source" 'gradle=none' app/src/androidTest/java/q/DeviceTest.kt
 expect_scope "a Lean file" 'gradle=none&lean=Alone.lean&lean_run=true' islands/lean/Alone.lean
 expect_scope "a guard script" 'gradle=none&selftest=true&lean_run=false' scripts/ci/check-mnemonics.sh
-expect_scope "the CMakeLists.txt whose flags the release rebuild needs selects the workflow guard (#1944)" 'guards=mnemonics brotli workflow-guards&selftest=false' app/src/main/cpp/CMakeLists.txt
-expect_scope "an app build file, whose ndkVersion install-ndk.sh records, selects the workflow guard (#3826)" 'guards=mnemonics chains-dependencies workflow-guards&selftest=false' lumio/build.gradle.kts
+expect_scope "the CMakeLists.txt whose flags the release rebuild needs selects the workflow guard (#1944)" 'guards=mnemonics brotli workflow-guards dependency-verification&selftest=false' app/src/main/cpp/CMakeLists.txt
+expect_scope "an app build file, whose ndkVersion install-ndk.sh records, selects the workflow guard (#3826)" 'guards=mnemonics chains-dependencies workflow-guards dependency-verification&selftest=false' lumio/build.gradle.kts
 expect_scope "the version catalog" 'gradle=full&manifest=true&fuzz=true&deps=true&selftest=false' gradle/libs.versions.toml
 expect_scope "the wrapper" 'gradle=full&wrapper=true' gradle/wrapper/gradle-wrapper.jar
 expect_scope "a licence file" 'gradle=full' licenses/THIRD-PARTY-NOTICES.txt
@@ -2939,10 +2950,10 @@ dex_dump() {
 }
 # dex_apk <apk> <entry> <text> [<entry> <text>...]: a ZIP with these entries.
 dex_apk() {
-    python3 -I -c 'import sys, zipfile
+    python3 -I -c 'import os, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w") as z:
     for name, text in zip(sys.argv[2::2], sys.argv[3::2]):
-        z.writestr(name, text)' "$@"
+        z.writestr(name, os.fsencode(text))' "$@"
 }
 log_call() { printf 'invoke-static {v0, v1}, Landroid/util/Log;.%s:(Ljava/lang/String;Ljava/lang/String;)I' "$1"; }
 dexlog_with() { env DEXDUMP="$dl/dexdump" "$dexlog" "$@"; }
@@ -2961,6 +2972,9 @@ for method in v d i w e wtf println; do
 done
 dex_apk "$dl/call.apk" classes.dex "$(dex_dump 'invoke-static/range {v0 .. v2}, Landroid/util/Log;.w:(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I')"
 expect_error_naming "a Log call in the range form" "$dl/call.apk" dexlog_with "$dl/call.apk"
+# A DEX string need not be UTF-8 (a modified UTF-8 NUL, a lone surrogate), and dexdump prints its bytes as they are.
+dex_apk "$dl/bytes.apk" classes.dex "$(dex_dump $'const-string v0, "\xc0\x80\xed\xa0\x80"' "$(log_call d)")"
+expect_error_naming "a Log call after a string that is not UTF-8" "$dl/bytes.apk" env LC_ALL=en_US.UTF-8 DEXDUMP="$dl/dexdump" "$dexlog" "$dl/bytes.apk"
 dex_apk "$dl/second.apk" classes.dex "$(dex_dump return-void)" classes2.dex "$(dex_dump "$(log_call d)")"
 expect_error_naming "a Log call in classes2.dex" "$dl/second.apk" dexlog_with "$dl/second.apk"
 expect_error_naming "a Log call in the second APK" "$dl/second.apk" dexlog_with "$dl/clean.apk" "$dl/second.apk"
@@ -2975,6 +2989,42 @@ expect_error_naming "a DEX of which dexdump dumps no class" "$dl/noclass.apk" de
 expect_error_naming "a dexdump that fails" "$dl/clean.apk" env DEXDUMP="$dl/dexdump-broken" "$dexlog" "$dl/clean.apk"
 expect_fail "a DEXDUMP that does not exist" env DEXDUMP="$dl/no-dexdump" "$dexlog" "$dl/clean.apk"
 expect_fail "no DEXDUMP and no ANDROID_HOME" env -u DEXDUMP -u ANDROID_HOME "$dexlog" "$dl/clean.apk"
+
+# --- check-dependency-verification.sh: each case is one tracked file in its own repository (#4397). The flag, property and API names
+# are written in pieces, so neither the guard nor a search for them reads this script as a file that switches verification off.
+dv_tree=$work/dv
+dv_guard=$dv_tree/scripts/ci/check-dependency-verification.sh
+dv_case() {
+    # dv_case <path> <line>: the guard and one tracked file that holds the line.
+    rm -rf "$dv_tree"
+    mkdir -p "$dv_tree/scripts/ci" "$dv_tree/$(dirname "$1")"
+    cp "$root/scripts/ci/check-dependency-verification.sh" "$dv_guard"
+    printf '%s\n' "$2" >"$dv_tree/$1"
+    git -C "$dv_tree" init -q
+    git -C "$dv_tree" add -A
+}
+dv=dependency-verification dv_short=-F dv_key=org.gradle.dependency".verification" dv_workflow=.github/workflows/x.yml
+for value in off lenient OFF; do
+    dv_case gradle.properties "$dv_key=$value"
+    expect_fail "the verification property set to $value" "$dv_guard"
+    dv_case "$dv_workflow" "      run: ./gradlew --$dv $value assemble"
+    expect_fail "the verification flag set to $value in a workflow" "$dv_guard"
+    dv_case "$dv_workflow" "      run: ./gradlew --$dv=$value assemble"
+    expect_fail "the verification flag set to $value with =" "$dv_guard"
+done
+dv_case gradle.properties "systemProp.$dv_key : lenient"
+expect_fail "the verification system property" "$dv_guard"
+dv_case scripts/ci/x.sh "./gradlew $dv_short off assemble"
+expect_fail "the short form of the verification flag" "$dv_guard"
+dv_case scripts/ci/x.sh "GRADLE_OPTS='-D$dv_key=off' ./gradlew assemble"
+expect_fail "the verification property in GRADLE_OPTS" "$dv_guard"
+dv_case app/build.gradle.kts "configurations.all { resolutionStrategy.disableDependency""Verification() }"
+expect_fail "a build file that disables verification" "$dv_guard"
+dv_case "$dv_workflow" "      run: ./gradlew --$dv strict -f off.gradle assemble"
+expect_pass "a strict verification flag and a lower-case -f" "$dv_guard"
+dv_case docs/a.md "--$dv off"
+expect_pass "a document that names the flag" "$dv_guard"
+expect_pass "the tracked files of the repository" "$root/scripts/ci/check-dependency-verification.sh"
 
 if [ "$failed" -ne 0 ]; then
     exit 1

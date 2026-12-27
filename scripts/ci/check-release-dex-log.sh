@@ -8,10 +8,13 @@
 #
 # It fails closed: no APK, an APK that is missing or holds no classes*.dex, no dexdump, or a dexdump that fails or dumps no class.
 #
-# Usage: scripts/ci/check-release-dex-log.sh <apk>...   (nightly full, after the release builds)
+# Usage: scripts/ci/check-release-dex-log.sh <apk>...   (nightly full and release.yml build and rebuild, after the release builds)
 # dexdump: $DEXDUMP, else the one of the newest build-tools under $ANDROID_HOME.
 
 set -euo pipefail
+
+# dexdump prints the DEX strings byte for byte, not all of them UTF-8, and macOS awk stops on those in a UTF-8 locale.
+export LC_ALL=C
 
 die() {
     echo "error: check-release-dex-log: $*" >&2

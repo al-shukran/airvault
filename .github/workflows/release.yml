@@ -116,6 +116,12 @@ jobs:
           MODULE: ${{ steps.tag.outputs.module }}
         run: ./gradlew ":$MODULE:assembleRelease"
 
+      # A release APK calls no android.util.Log write method. It is checked here, before anything signs it.
+      - name: Check the release APK for Log calls
+        env:
+          MODULE: ${{ steps.tag.outputs.module }}
+        run: bash scripts/ci/check-release-dex-log.sh "$MODULE/build/outputs/apk/release/$MODULE-release-unsigned.apk"
+
       # The hash is an output of this job, which the sign job compares with the artifact it downloads.
       - name: Stage the unsigned APK
         id: stage
@@ -233,6 +239,12 @@ jobs:
         env:
           MODULE: ${{ steps.tag.outputs.module }}
         run: ./gradlew ":$MODULE:assembleRelease"
+
+      # A release APK calls no android.util.Log write method. It is checked here, before anything signs it.
+      - name: Check the release APK for Log calls
+        env:
+          MODULE: ${{ steps.tag.outputs.module }}
+        run: bash scripts/ci/check-release-dex-log.sh "$MODULE/build/outputs/apk/release/$MODULE-release-unsigned.apk"
 
       # The hash is an output of this job, which verify_rebuild compares with the hash of build.
       - name: Stage the unsigned APK

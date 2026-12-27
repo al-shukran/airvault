@@ -15,3 +15,60 @@ description = "Published test vectors: public material only (guideline 1.8)"
 paths = [
   '''shared/src/test/resources/vectors/.*''',
 ]
+
+# Test data that the generic-api-key rule reports in the history (#4397). Each entry names the files and the exact values: another
+# value in those files, or one of these values in another file, is still reported.
+
+[[allowlists]]
+description = "Public token contract addresses (USDC and WETH on Ethereum), not secrets"
+condition = "AND"
+paths = ['''^lumio/src/test/java/app/lumio/ui/screenshot/SiteMessageScreenshotTest\.kt$''']
+regexes = ['''^0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48$''', '''^0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2$''']
+
+[[allowlists]]
+description = "Public token contract address (USDC on Ethereum), not a secret"
+condition = "AND"
+paths = ['''^lumio/src/test/java/app/lumio/market/sign/ApprovalEditTest\.kt$''', '''^lumio/src/test/java/app/lumio/market/sign/PermitEditTest\.kt$''']
+regexes = ['''^0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48$''']
+
+[[allowlists]]
+description = "Public token contract address (USDC on Base), sample data of the debug QR preview, not a secret"
+condition = "AND"
+paths = ['''^app/src/debug/java/app/lensly/ui/qr/QrPreviewActivity\.kt$''']
+regexes = ['''^0x833589fcd6edb6e08f4c7c32d4f71b54bda02913$''']
+
+[[allowlists]]
+description = "Published test vector: the key of the eth-sig-util V4 signing tests (old path of the shared vectors)"
+condition = "AND"
+paths = ['''^app/src/test/resources/vectors/eip712/vectors\.txt$''']
+regexes = ['''^0x4af1bceebf7f3634ec3cff8a2c38e51178d5d4ce585c52d6043e5e2cc3418bb0$''']
+
+[[allowlists]]
+description = "Published test vector: the key of message_sign in Bitcoin Core util_tests.cpp (old path of the shared vectors)"
+condition = "AND"
+paths = ['''^app/src/test/resources/vectors/bitcoin/vectors\.txt$''']
+regexes = ['''^d97f5108f11cda6eeebaaa420fef0726b1f898060b98489fa3098463c0032866$''']
+
+[[allowlists]]
+description = "Published test key: the Anvil development account 0"
+condition = "AND"
+paths = ['''^app/src/test/java/app/lensly/ui/screenshot/WalletPartBScreenshotTest\.kt$''']
+regexes = ['''^ac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80$''']
+
+[[allowlists]]
+description = "Made-up sample key: the sixteen hex digits, repeated"
+condition = "AND"
+paths = ['''^app/src/test/java/app/lensly/ui/screenshot/KeyScreenshotTest\.kt$''']
+regexes = ['''^0123456789abcdef$''']
+
+[[allowlists]]
+description = "Published test key (the web3.js signing examples) and its address; it has never held funds"
+condition = "AND"
+paths = ['''^app/src/test/java/app/lensly/app/WalletStoreKindTest\.kt$''', '''^app/src/test/java/app/lensly/core/wallet/PrivateKeyTest\.kt$''']
+regexes = ['''^4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318$''', '''^0x2c7536E3605D9C16a7a3D7b1898e529396a65c23$''']
+
+[[allowlists]]
+description = "Public address of the published web3.js test key, not a secret"
+condition = "AND"
+paths = ['''^app/src/test/java/app/lensly/app/sign/SignPipelineTest\.kt$''']
+regexes = ['''^0x2c7536E3605D9C16a7a3D7b1898e529396a65c23$''', '''^2c7536e3605d9c16a7a3d7b1898e529396a65c23$''']

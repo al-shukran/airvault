@@ -17,7 +17,7 @@ usage: scripts/ci/run-step.sh <step>
 steps:
   resolve        the one online step: ./gradlew resolveAll, retried only on network errors
   static         no Gradle: guards, then selftest
-  guards         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller, chain-dependency, FS-claims and design-index guards, the OWASP suppression pin guard, the v1 Compose test rule guard, the vendored brotli checksums; CI_GUARDS names the ones to run
+  guards         no Gradle: bash -n on every script, the test-network, workflow, cleartext, Java-source, release-log-identifier, short-address, mnemonic, vault-entry-caller, unlock-stretch, key-access-caller, chain-dependency, FS-claims and design-index guards, the OWASP suppression pin guard, the v1 Compose test rule guard, the dependency-verification guard, the vendored brotli checksums; CI_GUARDS names the ones to run
   selftest       no Gradle: the guard self-test (scripts/ci/selftest-guards.sh)
   manifest       merged manifests: no INTERNET or ACCESS_NETWORK_STATE in :app, Lumio's allow-list, OkHttp off :app's release classpath
   compile        the main and unit-test code of :app, :lumio, :shared and of every pure JVM module with tests
@@ -34,7 +34,7 @@ steps:
   kani-heavy     the heavy Kani proofs that islands/kani-heavy.txt lists, one at a time, on a machine with 32 GB or more; no workflow runs it
   lean           the Lean 4 proofs of islands/lean/: the FS-658 ceilings the Kani proofs build on, the FS-656 texts, and the FS-660 describers' effect choice;
                  no Gradle; CI_LEAN_FILES names the files to check; nightly.yml runs it before kani
-  lint           lintReportDebug of the main sources of :app, :lumio and :shared (nightly)
+  lint           lintDebug of the main sources of the Android app and library modules; a lint error fails it (nightly)
   apk            the Lumio debug APK, :lumio:assembleDebug (nightly)
   android-tests  androidTest and benchmark compile of :app and :lumio (nightly)
 USAGE_END
@@ -110,7 +110,7 @@ selected_words() {
 # The static guards, by the names scripts/ci/scope.py selects them with (its GUARDS table names the files each one reads).
 GUARD_NAMES=(bash-n test-network mnemonics cleartext-sources java-sources release-log-identifiers address-short vault-entry-callers
     unlock-stretch key-access-callers chains-dependencies fs-claims refusal-echo brotli workflow-guards design-index owasp-suppressions
-    compose-test-rule)
+    compose-test-rule dependency-verification)
 
 run_guard() {
     case "$1" in
@@ -126,7 +126,7 @@ run_guard() {
         brotli) "$ROOT/scripts/ci/check-brotli.sh" "$ROOT" ;;
         test-network | mnemonics | cleartext-sources | java-sources | release-log-identifiers | address-short | vault-entry-callers | \
             unlock-stretch | key-access-callers | chains-dependencies | fs-claims | refusal-echo | workflow-guards | owasp-suppressions | \
-            compose-test-rule)
+            compose-test-rule | dependency-verification)
             "scripts/ci/check-$1.sh"
             ;;
         design-index) python3 -I scripts/ci/check-design-index.py ;;
@@ -444,8 +444,8 @@ run_lean() {
 # Lint analyses the main sources of each module; the unit-test, androidTest and test-fixture analyses are left out. Lint still
 # compiles each module and the modules it depends on, because it analyses the compiled classes.
 run_lint() {
-    gradle :app:lintReportDebug :lumio:lintReportDebug :shared:lintReportDebug :vault:lintReportDebug :vault-gate:lintReportDebug \
-        :lumio-gate:lintReportDebug \
+    gradle :app:lintDebug :lumio:lintDebug :shared:lintDebug :vault:lintDebug :vault-gate:lintDebug \
+        :lumio-gate:lintDebug \
         -x :app:lintAnalyzeDebugUnitTest -x :app:lintAnalyzeDebugAndroidTest \
         -x :lumio:lintAnalyzeDebugUnitTest -x :lumio:lintAnalyzeDebugAndroidTest \
         -x :shared:lintAnalyzeDebugUnitTest -x :shared:lintAnalyzeDebugAndroidTest -x :shared:lintAnalyzeDebugTestFixtures \
