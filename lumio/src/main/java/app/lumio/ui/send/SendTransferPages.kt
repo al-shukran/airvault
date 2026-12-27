@@ -151,8 +151,8 @@ fun SendLastChancePage(
 
 /**
  * Lensly Didn't Sign (F10): the owner cancelled before Lensly's reply was scanned, so nothing was sent and the [amount] is still in [fromName]. Its one
- * action goes back to the account. It is the same page for every chain. [fromAddress] is given on EVM only: the account's full address then follows its name
- * in the address face (#3766).
+ * action goes back to the account. It is the same page for every chain. The account's full address, [fromAddress], follows its name in the address face
+ * (#3766); a Bitcoin send has no single sending address and gives none.
  */
 @Composable
 fun SendDeclinedPage(amount: String, fromName: String, backLabel: String, onBack: () -> Unit, onLock: () -> Unit, fromAddress: String? = null) {

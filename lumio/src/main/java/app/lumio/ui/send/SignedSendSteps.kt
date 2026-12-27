@@ -38,7 +38,7 @@ private const val COUNT_STEP_MS = 1_000L
  * retried goes, so the owner can start the send again. [onCancel] opens the cancel of the send from its Pending Send card; null, for a transfer with
  * nothing to cancel such as the Solana one-time setup, leaves the card with no Cancel This Send row (#2805). [onPendingSend] opens Pending Send from
  * the card; null leaves its first row with no action (#2764). [droppedWords] names what the page of a dropped transaction calls it: a send, the setup
- * or an opt-in. [fromAddress] is given on EVM only and names the sender's full address on the failed page (#3766).
+ * or an opt-in. [fromAddress] names the sender's full address on the failed page (#3766); a Bitcoin send has no single sending address and gives none.
  */
 @Composable
 internal fun SignedSendSteps(

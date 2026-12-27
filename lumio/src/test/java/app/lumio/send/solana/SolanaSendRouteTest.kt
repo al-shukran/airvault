@@ -135,6 +135,7 @@ class SolanaSendRouteTest {
 
     @Before
     fun start() {
+        DebugBtcFixture.take()
         server.dispatcher = rpc()
         server.start()
     }
@@ -142,6 +143,7 @@ class SolanaSendRouteTest {
     @After
     fun stop() {
         server.close()
+        DebugBtcFixture.take()
     }
 
     @Test
