@@ -146,7 +146,9 @@ internal class SolanaSiteSigning(
                     if (warning == null) {
                         SolanaSignSheet(host, account, request.account, reading.sheet, show, refuse)
                     } else {
-                        TradingKeySheet(warning, request.account, show, refuse, markOf(host, MarketChainFamily.SOLANA), reading.sheet.warnings)
+                        TradingKeySheet(warning, request.account, show, refuse, markOf(host, MarketChainFamily.SOLANA), reading.sheet.warnings) {
+                            SolanaFeeRows(reading.sheet)
+                        }
                     }
                 },
             ),

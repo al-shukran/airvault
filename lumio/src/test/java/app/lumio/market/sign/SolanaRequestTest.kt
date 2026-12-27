@@ -12,6 +12,7 @@ import app.airvault.chains.solana.signer.SolanaRequestParser
 import app.airvault.chains.solana.signer.SolanaSigner
 import app.airvault.chains.solana.signer.SolanaTokenList
 import app.airvault.chains.solana.signer.toReview
+import app.airvault.core.model.AddressGroups
 import app.airvault.core.model.Approval
 import app.airvault.core.model.Curve
 import app.airvault.core.signer.AppRequest
@@ -830,6 +831,49 @@ class SolanaRequestTest {
 
         compose.onNodeWithText("Allow Trading Without Lensly?").assertExists()
         compose.onNodeWithText("Neither Lumio nor Lensly can confirm the amounts. This request can move funds from this account.").assertExists()
+        flow.cancel()
+        call.await()
+    }
+
+    @Test
+    fun theKeySheetOfAGrantShowsTheNetworkFee() = onTheKeySheetOfACosignedGrant {
+        compose.onNodeWithText("Network Fee").assertExists()
+        compose.onNodeWithText("0.000015 SOL").assertExists()
+    }
+
+    @Test
+    fun theKeySheetOfAGrantShowsWhoPaysTheFee() = onTheKeySheetOfACosignedGrant {
+        compose.onNodeWithText("Fee Paid By").assertExists()
+        compose.onNodeWithText(AddressGroups.group(Base58.encode(feePayer))).assertExists()
+    }
+
+    @Test
+    fun theKeySheetOfAGrantShowsWhoElseSigns() = onTheKeySheetOfACosignedGrant {
+        compose.onNodeWithText("Also Signed By").assertExists()
+        compose.onNodeWithText(AddressGroups.group(Base58.encode(coSigner))).assertExists()
+    }
+
+    private val feePayer = ByteArray(32) { 0x31 }
+    private val coSigner = ByteArray(32) { 0x33 }
+
+    /** Runs [check] on the key sheet of a Drift grant that another account pays for and a third one signs too: three signatures. */
+    private fun onTheKeySheetOfACosignedGrant(check: () -> Unit) = runBlocking<Unit> {
+        val grant = message(
+            keys = listOf(feePayer, key, coSigner, ByteArray(32) { 7 }, driftProgram),
+            accounts = listOf(3, 1),
+            data = driftGrant.copyOfRange(driftGrant.size - 42, driftGrant.size),
+            signers = 3,
+        )
+        val solana = SolanaSiteSigning(flow, this, { wallet }, apps = MarketApps.ALL) { error("Nothing is sent.") }
+        val request = SiteRequest.SignSolanaTransaction(SiteOrigin.of("https://app.drift.trade")!!, address, byteArrayOf(3) + ByteArray(3 * 64) + grant, send = false)
+        val read = solana.read(request)
+        val call = async { solana.handOff(request, read) }
+        until { flow.open != null }
+
+        compose.setContent { ClearAirTheme { assertNotNull(flow.open?.job?.sheet).invoke({}, {}) } }
+
+        compose.onNodeWithText("Allow Trading Without Lensly?").assertExists()
+        check()
         flow.cancel()
         call.await()
     }

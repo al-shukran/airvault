@@ -20,6 +20,7 @@ import androidx.core.net.toUri
 import androidx.navigation.NavHostController
 import app.airvault.core.model.AccountId
 import app.airvault.core.model.AddressGroups
+import app.lensly.DebugBtcFixture
 import app.lensly.app.AddressNotes
 import app.lensly.app.SOLANA_FAMILY
 import app.lensly.app.VaultGate
@@ -693,6 +694,12 @@ internal fun SolanaSendRoute(
         }
     }
 
+    // A debug build can read a fixture in place of the camera, as the other sends do. Release builds have no fixture.
+    LaunchedEffect(step) {
+        val now = step
+        if (now is SolanaSendStep.Scanning) DebugBtcFixture.take()?.split(' ')?.forEach { onSignatureText(now, it) }
+    }
+
     val from = account ?: return
     // The name of the account. [account] comes from [paired], so this never returns where [from] did not.
     val accountName = paired?.let { sendAccountNameOf(it, it.solanaNames, from.index) } ?: return
@@ -1061,16 +1068,18 @@ internal fun SolanaSendRoute(
             backLabel = backLabel,
             onBack = { navController.popBackStack() },
             onLock = onLock,
+            fromAddress = current.plan.senderAddress,
         )
         is SolanaSendStep.Submit -> SignedSendSteps(
             machine = current.machine,
             headline = if (current.setup) "Offline Signing Is on Its Way" else "Your ${selected.symbol} Is on Its Way",
             amount = solanaAmountText(current.plan, selected.symbol),
-            recipient = if (current.setup) "your nonce account" else groupAddress(current.plan.recipientAddress),
+            recipient = if (current.setup) "your nonce account (${groupAddress(current.plan.recipientAddress)})" else groupAddress(current.plan.recipientAddress),
             address = current.plan.recipientAddress,
             network = networkLabel,
             timing = "About 1 second on $networkLabel",
             fromName = fromName,
+            fromAddress = current.plan.senderAddress,
             arrival = app.arrivalsOf(session)?.let { arrivals ->
                 ArrivalWatch(
                     arrivals = arrivals,

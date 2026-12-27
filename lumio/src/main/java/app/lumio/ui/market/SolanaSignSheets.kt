@@ -113,8 +113,7 @@ internal fun SolanaSignSheet(host: String, account: String, accountAddress: Stri
                     Block(it)
                     Hairline()
                 }
-                KeyValue("Network Fee", sheet.fee, mono = true)
-                Hairline()
+                SolanaFeeRows(sheet)
                 val inBody = if (large) sheet.notes else sheet.notes.dropLast(1)
                 inBody.forEach { Note(it) }
                 Spacer(Modifier.height(8.dp))
@@ -134,6 +133,17 @@ internal fun SolanaSignSheet(host: String, account: String, accountAddress: Stri
             }
         }
     }
+}
+
+/** Who pays the fee and who else signs, when it is not only this account, then the network fee. The trading key sheet shows them too. */
+@Composable
+internal fun SolanaFeeRows(sheet: SolanaSheet) {
+    sheet.payers?.let {
+        Block(it)
+        Hairline()
+    }
+    KeyValue("Network Fee", sheet.fee, mono = true)
+    Hairline()
 }
 
 @Composable
