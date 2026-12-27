@@ -1,5 +1,6 @@
 package app.airvault.abi
 
+import app.lensly.core.parse.DecodeBudget
 import app.lensly.core.parse.ParserLimits
 import app.lensly.core.wallet.toHex
 import java.nio.ByteBuffer
@@ -15,6 +16,8 @@ import kotlin.test.assertTrue
  * written out here. The types are random over every kind [AbiTypes] accepts (words of every width, bytes, string, dynamic and fixed
  * arrays, static and dynamic tuples, nested three deep), and so are the values, with edge lengths and edge words. A type [AbiTypes]
  * refuses is drawn again, so this checks web3j on exactly the shapes Lensly accepts (FS-656, FS-660).
+ *
+ * The same generators run [AbiDecoder.decode] and [AbiTypes] on input that no encoder wrote, with a time limit on each test.
  */
 class AbiEncodingDifferentialTest {
 
@@ -67,6 +70,115 @@ class AbiEncodingDifferentialTest {
                 assertEquals(values, decoded.params.map { it.value })
             }
         }
+    }
+
+    /**
+     * The encoding of random values with a bit or a word changed, cut short or lengthened, or read as other types, and plain random bytes: each is
+     * decoded or refused with one of the decoder's reasons, never with an exception. What is decoded holds no more values than the limit, and
+     * encodes back to the same bytes.
+     */
+    @org.junit.Test(timeout = TIMEOUT_MS)
+    fun everyCalldataIsDecodedOrRefusedAndWhatIsDecodedEncodesBack() {
+        val random = Random(SEED)
+        var decoded = 0
+        var refused = 0
+        repeat(CALLS) { index ->
+            val types = List(1 + random.nextInt(4)) { acceptedType(random, fixedEdge = index % 10 == 0) }
+            val calldata = ByteArray(SELECTOR_BYTES) + reference(types, types.map { value(random, it) })
+            val others = List(1 + random.nextInt(4)) { acceptedType(random, fixedEdge = false) }
+            val cases = List(CHANGES) { changed(random, calldata) to types } + (calldata to others)
+            cases.forEachIndexed { case, (data, readAs) ->
+                if (isDecoded(data, paramsOf(readAs), "seed $SEED, call $index, case $case")) decoded++ else refused++
+            }
+        }
+        assertTrue(decoded > CALLS / 10 && refused > CALLS, "decoded $decoded, refused $refused")
+    }
+
+    @org.junit.Test(timeout = TIMEOUT_MS)
+    fun aCallIsDecodedUpToTheValueLimitAndRefusedOverIt() {
+        val random = Random(SEED)
+        val max = ParserLimits.MAX_ABI_VALUES
+        // The array is one value and each item is one more.
+        for (items in listOf(max - 2, max - 1, max, max + 1) + List(20) { random.nextInt(2 * max) }) {
+            val type = ArrayType(AtomicType("uint8"), null)
+            val value = AbiValue.Items(List(items) { AbiValue.Word(word(random, "uint8").toHex()) })
+            val calldata = ByteArray(SELECTOR_BYTES) + reference(listOf(type), listOf(value))
+            assertEquals(items < max, isDecoded(calldata, paramsOf(listOf(type)), "seed $SEED, $items items"), "$items items")
+        }
+    }
+
+    /** Text near a type or a signature: the parser answers without an exception, and what it accepts is spelled as it was given. */
+    @org.junit.Test(timeout = TIMEOUT_MS)
+    fun everyTextIsParsedAsItIsSpelledOrNotAtAll() {
+        val random = Random(SEED)
+        var accepted = 0
+        repeat(SPELLINGS) { index ->
+            val text = spelling(random)
+            val inputs = "seed $SEED, case $index: $text"
+            AbiTypes.parse(text)?.let {
+                assertEquals(text, it.canonical, inputs)
+                assertTrue(it.depth <= ParserLimits.MAX_ABI_DEPTH, inputs)
+                accepted++
+            }
+            AbiTypes.signature(text)?.let { (name, types) -> assertEquals(text, name + types.joinToString(",", "(", ")") { it.canonical }, inputs) }
+        }
+        assertTrue(accepted in SPELLINGS / 20..SPELLINGS * 19 / 20, "accepted $accepted of $SPELLINGS")
+        for (nesting in listOf(ParserLimits.MAX_ABI_DEPTH, ParserLimits.MAX_ABI_DEPTH + 1, 100_000)) {
+            val within = nesting <= ParserLimits.MAX_ABI_DEPTH
+            assertEquals(within, AbiTypes.parse("(".repeat(nesting) + "bool" + ")".repeat(nesting)) != null, "$nesting tuples")
+            assertEquals(within, AbiTypes.parse("bool" + "[]".repeat(nesting)) != null, "$nesting arrays")
+        }
+    }
+
+    private fun paramsOf(types: List<AbiType>): List<WhitelistParam> = types.mapIndexed { i, type -> WhitelistParam("p$i", type.canonical) }
+
+    /** Whether [calldata] is decoded as [params]. Fails on an exception, an unknown reason, too many values or another encoding. */
+    private fun isDecoded(calldata: ByteArray, params: List<WhitelistParam>, inputs: String): Boolean {
+        val result = runCatching { AbiDecoder.decode(calldata, params) }
+            .getOrElse { throw AssertionError("$inputs: $it for ${calldata.toHex()} as ${params.map { param -> param.type }}", it) }
+        return when (result) {
+            is CallDecode.Ok -> {
+                assertTrue(result.params.sumOf { count(it.value) } <= ParserLimits.MAX_ABI_VALUES, inputs)
+                assertEquals(calldata.copyOfRange(SELECTOR_BYTES, calldata.size).toHex(), AbiDecoder.encode(result.params)?.toHex(), inputs)
+                true
+            }
+            is CallDecode.Refused -> {
+                assertTrue(result.reason in REASONS, "$inputs: ${result.reason}")
+                false
+            }
+        }
+    }
+
+    /** [calldata] with a bit or a word changed, cut short or lengthened, or random bytes in its place. */
+    private fun changed(random: Random, calldata: ByteArray): ByteArray = when (random.nextInt(5)) {
+        0 -> calldata.copyOf().also {
+            val at = random.nextInt(it.size)
+            it[at] = (it[at].toInt() xor (1 shl random.nextInt(8))).toByte()
+        }
+        1 -> calldata.copyOf(random.nextInt(calldata.size))
+        2 -> calldata + random.nextBytes(1 + random.nextInt(2 * WORD))
+        3 -> calldata.copyOf().also {
+            val words = (it.size - SELECTOR_BYTES) / WORD
+            if (words > 0) edgeWord(random, it.size).copyInto(it, SELECTOR_BYTES + random.nextInt(words) * WORD)
+        }
+        else -> random.nextBytes(random.nextInt(SELECTOR_BYTES + 8 * WORD))
+    }
+
+    /** A word at the edges of an offset or a length: near the size of the calldata, near a power of two, or all ones. */
+    private fun edgeWord(random: Random, size: Int): ByteArray = when (random.nextInt(3)) {
+        0 -> wordOf(random.nextInt(size + 2 * WORD).toLong())
+        1 -> wordOf(longArrayOf(1L shl 31, 1L shl 32, (1L shl 62) - 1, 1L shl 62, Long.MAX_VALUE).random(random))
+        else -> ByteArray(WORD) { -1 }
+    }
+
+    /** An accepted type or a signature of one, with a piece put in or taken out in half of the draws, or pieces in any order. */
+    private fun spelling(random: Random): String {
+        if (random.nextInt(4) == 0) return List(random.nextInt(12)) { PIECES.random(random) }.joinToString("")
+        val type = acceptedType(random, fixedEdge = true).canonical
+        val text = if (random.nextInt(4) == 0) "f($type,bool)" else type
+        if (random.nextBoolean()) return text
+        val at = random.nextInt(text.length + 1)
+        return if (random.nextBoolean() && at < text.length) text.removeRange(at, at + 1) else text.substring(0, at) + PIECES.random(random) + text.substring(at)
     }
 
     /** The values [value] counts against the decoder's budget: itself, and each item or field in it. */
@@ -178,6 +290,19 @@ class AbiEncodingDifferentialTest {
         const val MAX_DEPTH = 3
         const val WORD = 32
         const val SELECTOR_BYTES = 4
+        const val CALLS = 2_000
+        const val CHANGES = 8
+        const val SPELLINGS = 20_000
+        const val TIMEOUT_MS = 120_000L
+        val PIECES = listOf("(", ")", "[", "]", ",", " ", "0", "1", "8", "33", "256", "999999999999", "uint", "int", "bytes", "address", "bool", "string", "f", "_", "é")
+
+        /** Every reason [AbiDecoder.decode] refuses with. */
+        val REASONS = with(AbiDecoder) {
+            setOf(
+                LENGTH_REFUSAL, SHORT_REFUSAL, OFFSET_REFUSAL, LENGTH_RUN_REFUSAL, RANGE_REFUSAL, BOOL_REFUSAL, PADDING_REFUSAL, TEXT_REFUSAL,
+                CANONICAL_REFUSAL,
+            )
+        } + DecodeBudget.overReason("ABI", ParserLimits.MAX_ABI_VALUES) + DecodeBudget.timeUpReason("ABI")
         val ATOMICS = listOf("address", "bool", "bytes1", "bytes4", "bytes31", "bytes32") +
             (8..256 step 8).map { "uint$it" } + (8..256 step 8).map { "int$it" }
         val TEXTS = listOf("", "a", "Hello, world", "é€𝄞 ok", "x".repeat(31), "y".repeat(32), "z".repeat(33), "w".repeat(64), "v".repeat(65))

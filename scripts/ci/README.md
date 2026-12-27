@@ -300,6 +300,19 @@ is on. It is not a required check and does not block a merge, and it never runs 
 `codeql`, rather than into the pull request path. No local wrapper exists for it: the CodeQL CLI is not installed locally, so
 `run-extended.sh` has no `codeql` kind.
 
+## Parsers of outside input
+
+These parsers read bytes that come from outside the app, and none has a fuzz target of its own. Each has a seeded property test, which runs with its module's unit tests, or the reason it has none. A test draws from fixed seeds and a failure names the seed.
+
+| Parser | Property test | Not covered by it, and why |
+| --- | --- | --- |
+| Camera frame path: `LumaFrames.kt`, `QrDecodeLimits.kt` | `shared`: `FramePathPropertyTest` | `QrDecodeService.kt` is an Android service that maps shared memory and calls the native zxing-cpp decoder, which a JVM test cannot load. It checks every frame with `QrDecodeLimits` before it maps it, and it runs in an isolated process, so a frame that breaks the decoder ends that process alone. |
+| ABI decoder and type parser: `abi/` | `abi`: `AbiEncodingDifferentialTest` | |
+| Lumio payment codes: `PaymentCode.kt` | `lumio`: `PaymentCodePropertyTest` | |
+| Brotli decoder: `org/brotli/dec`, read through `BrotliDecoder` | `lumio`: `BrotliDecoderPropertyTest` | |
+| Brotli encoder: `app/src/main/cpp/brotli_jni.c` | none | It reads no outside input: it compresses the pairing body that Lensly builds from its own records. It is native code, which a JVM test cannot load, and `BrotliEncoderTest` is its instrumented test. |
+| Registry packages: `PackageFormat.kt` | `shared`: `PackageFormatPropertyTest` | |
+
 ## Nightly fuzz — `fuzz-nightly.sh`
 
 Fuzzes each Jazzer target for 15 minutes, one Gradle invocation per target (`JAZZER_FUZZ=1`, which Jazzer's JUnit integration
