@@ -250,7 +250,7 @@ jobs:
           if [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
             BASE_SHA="$(git rev-parse HEAD~1)"
           fi
-          "$RUNNER_TEMP/gitleaks" git --config "$config" --gitleaks-ignore-path "$ignore" --ignore-gitleaks-allow --redact \
+          "$RUNNER_TEMP/gitleaks" git --config "$config" --redact --gitleaks-ignore-path "$ignore" --ignore-gitleaks-allow \
             --log-opts="${BASE_SHA}..${HEAD_SHA}" --exit-code 1 "$(git rev-parse --absolute-git-dir)"
 
       # Diffs the dependency graph that dependency-graph.yml submits on master. It needs Settings -> Code security -> Dependency
