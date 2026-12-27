@@ -1,1 +1,1 @@
-Lensly now clears the temporary files of a photo capture after each photo and when the app starts.
+Lensly now clears the temporary files of a photo capture after each photo and when the app starts. The Update Catalog screen now says which details of built-in networks and tokens a package cannot change.
