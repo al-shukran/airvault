@@ -52,7 +52,8 @@ internal object ReviewPoolFormat {
  * A record is sealed under its wallet's Per-Wallet Key. A free slot holds random bytes of the same size. Deleting a record, or a
  * wallet, overwrites its slots in place with random bytes and syncs them.
  *
- * Methods take the wallet's key from the caller, and the caller zeroes it. The pool itself holds only the vault key.
+ * Methods take the wallet's key from the caller, and the caller zeroes it. The pool itself holds only the vault key. Each write holds
+ * the pool's lock from its first file to its last (see [underPoolLock]), whichever session makes it.
  * Used by :vault.
  */
 class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoCloseable {
@@ -76,7 +77,7 @@ class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoC
     }
 
     /** Creates the first batch if the pool has none. A new vault calls this, so its pool never starts empty. */
-    fun ensureFirstBatch() {
+    fun ensureFirstBatch(): Unit = underPoolLock {
         if (batches() == 0) createBatch(0)
     }
 
@@ -86,13 +87,13 @@ class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoC
      *
      * @throws IllegalArgumentException if the record is larger than one slot.
      */
-    fun put(walletId: String, walletKey: ByteArray, name: String, bytes: ByteArray) {
+    fun put(walletId: String, walletKey: ByteArray, name: String, bytes: ByteArray): Unit = underPoolLock {
         require(bytes.size <= ReviewPoolFormat.RECORD_BYTES) { "The Review Record is too large for one pool slot." }
         require(walletId.length == ReviewPoolFormat.WALLET_ID_BYTES && name.length <= ReviewPoolFormat.NAME_BYTES) { "Malformed entry." }
         val existing = locate(walletId, name)
         if (existing != null) {
             writeAtomically(slotFile(existing.first, existing.second + 1), sealSlot(walletKey, walletId, name, bytes))
-            return
+            return@underPoolLock
         }
         var batch = -1
         var entries: MutableList<Entry?> = mutableListOf()
@@ -130,7 +131,7 @@ class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoC
         .sorted()
 
     /** Overwrites every slot of wallet [walletId] with random bytes, syncs them, and frees their entries. */
-    fun release(walletId: String) {
+    fun release(walletId: String): Unit = underPoolLock {
         for (batch in 0 until batches()) {
             val entries = readPage(batch).toMutableList()
             var changed = false
@@ -284,13 +285,24 @@ class ReviewPool(private val dir: File, private val vaultKey: ByteArray) : AutoC
         "lensly.pool.slot\u0000$walletId\u0000$name".toByteArray(StandardCharsets.UTF_8)
 
     companion object {
+        /** Held by every write of the pool, of any vault and any session. */
+        private val LOCK = Any()
+
         /**
-         * Overwrites every file in [dir] whose name is not in [keep] with random bytes of its own size, and syncs it. Every file is tried, and
-         * the first failure is rethrown after.
+         * Runs [block] while no pool file is being written. The slots of a new batch are written before the index page that makes them the
+         * vault's own, so a cleanup asks what a vault owns and shreds what it does not own in one such block (#4364). [block] does only file
+         * operations: a writer holds its session's lock here, so [block] must take no session's lock.
+         * Used by :vault.
          */
-        fun shredExcept(dir: File, keep: Set<String>) {
+        fun <T> underPoolLock(block: () -> T): T = synchronized(LOCK) { block() }
+
+        /**
+         * Passes every file in [dir] whose name is not in [keep] to [overwrite], which by default fills it with random bytes of its own size
+         * and syncs it. Every file is tried, and the first failure is rethrown after.
+         */
+        fun shredExcept(dir: File, keep: Set<String>, overwrite: (File) -> Unit = ::overwriteInPlace) {
             // A file that fails stops none of the others: the first failure is rethrown once every file was tried (#2956).
-            dir.listFiles()?.filter { it.isFile && it.name !in keep }.orEmpty().forEachThenRethrow { overwriteInPlace(it) }
+            dir.listFiles()?.filter { it.isFile && it.name !in keep }.orEmpty().forEachThenRethrow(overwrite)
         }
 
         /** Overwrites every file in [dir] with random bytes and syncs it. The files stay, so the pool keeps its shape. */
