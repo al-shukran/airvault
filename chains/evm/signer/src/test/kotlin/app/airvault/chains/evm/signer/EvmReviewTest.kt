@@ -514,7 +514,7 @@ class EvmReviewTest {
         assertEquals(emptyList(), origin("apple.com").notes)
     }
 
-    /** The origin is the request's word, so its row ends each kind of review, below every recipient and amount. */
+    /** The origin is the request's word, so the builder ends each kind of review with its row, below every recipient and amount. */
     @Test
     fun anUnverifiedOriginIsLabelledAsAClaimAndEndsEveryKindOfReview() {
         val approve = ContractCall.Approve(SPENDER, BigInteger.ONE).encode()!!

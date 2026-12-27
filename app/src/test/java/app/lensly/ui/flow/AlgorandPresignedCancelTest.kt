@@ -113,6 +113,18 @@ class AlgorandPresignedCancelTest {
         )
     }
 
+    /** The cancel section is added after the send's review, so it follows the origin row, which follows the send's own recipient and amount. */
+    @Test
+    fun theCancelSectionFollowsTheOriginRowOfTheSend() {
+        val ready = ready(request(send(), cancel()))
+
+        assertEquals(
+            listOf("Receiver", "Amount", "Claimed by Request (Not Verified)", "To", "Value"),
+            ready.review.sections.flatMap { it.rows }.map { it.label }.filter { it in setOf("Receiver", "Amount", "Claimed by Request (Not Verified)", "To", "Value") },
+        )
+        assertEquals(AlgorandCancelShape.HEADING, ready.review.sections.last().heading)
+    }
+
     /**
      * The cancel's own review shows only its cancel-shape caution (#3233 review: a second transaction's own warnings are shown too), and the banner
      * sentence takes its place. The send, on Lumio's window of 1,000 rounds, shows no lease caution (#2798).

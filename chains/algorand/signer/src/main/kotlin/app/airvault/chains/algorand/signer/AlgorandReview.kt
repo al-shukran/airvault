@@ -227,8 +227,9 @@ private class Accounted(val path: FieldPath, val rows: List<ReviewRow>, val excl
 
 /**
  * The accounting of every signed value, in the order the Transaction section shows them: the sender, then the rest, then the claimed origin,
- * so it is below each recipient and amount. The origin is claimed by the request and is not signed, so it is no field. It is counted here
- * beside the signed values, with its row.
+ * so it is below each recipient and amount of the transaction. The section of a send's cancel ([AlgorandCancelShape.shownIn]), which pays the
+ * signing account with value 0, is added after it. The origin is claimed by the request and is not signed, so it is no field. It is counted
+ * here beside the signed values, with its row.
  */
 private fun AlgorandRequestReview.accounting(chain: ChainId): List<Accounted> {
     val (sender, signed) = signedFields().map { accounted(it, chain) }.partition { it.path == Fields.sender }

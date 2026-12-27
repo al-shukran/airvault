@@ -539,7 +539,8 @@ private class Accounted(val rows: List<ReviewRow>, val excluded: Map<FieldPath, 
 
 /**
  * The parts of the review, in the order its rows show them: the signer, an off-chain message, for a transaction each signed field in the
- * order the message encodes them, and last the origin the wallet names, so it is below each recipient and amount.
+ * order the message encodes them, and last the origin the wallet names, so it is below each recipient and amount of the transaction. The
+ * section of a send's cancel ([SolanaCancelShape.shownIn]), which pays the signing account with value 0, is added after it.
  */
 private fun SolanaRequestReview.accounting(chain: ChainId): List<Accounted> = buildList {
     add(Accounted(listOf(ReviewRow("Signer", DisplayValue.Address(chain, signerAddress), Fields.signer))))

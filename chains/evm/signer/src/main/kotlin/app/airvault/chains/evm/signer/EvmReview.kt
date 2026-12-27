@@ -1042,8 +1042,8 @@ class EvmReviewBuilder(
         }
 
         /**
-         * Names the network, shows its coverage, puts the request's rows first and the origin it claims last. A chain outside the registry is
-         * a registry warning.
+         * Names the network, shows its coverage, puts the request's rows first and the origin it claims after them all. A chain outside the
+         * registry is a registry warning.
          */
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
             val chainField = FieldPath("evm.chainId")
@@ -1067,7 +1067,10 @@ class EvmReviewBuilder(
             )
         }
 
-        /** The claimed [origin] ends the review, after every row of the last section, so it is below each recipient and amount. */
+        /**
+         * The claimed [origin] ends the rows of the transaction's own review, so it is below each recipient and amount of the transaction. The
+         * section of a send's cancel ([CancelShape.shownIn]), which pays the signing account with value 0, is added after it.
+         */
         private fun addOriginRow(origin: String) {
             val field = FieldPath("evm.origin")
             decoded += field
