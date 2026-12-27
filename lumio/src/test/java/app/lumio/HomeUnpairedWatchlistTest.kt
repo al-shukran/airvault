@@ -20,8 +20,10 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.theme.ClearAirTheme
 import app.lumio.data.cache.CachePolicy
 import app.lumio.data.cache.jsonCodec
+import app.lumio.data.config.ProviderConfig
 import app.lumio.data.price.priceKeyOf
 import app.lumio.data.provider.PriceQuote
+import app.lumio.data.provider.ProviderCatalog
 import app.lumio.watchlist.FIRST_RUN_ASSETS
 import java.io.File
 import kotlin.test.assertEquals
@@ -128,6 +130,8 @@ class HomeUnpairedWatchlistTest {
         assertIs<UnlockResult.Unlocked>(opened)
         val gate = app.vaultGate
         assertEquals(true, gate.adopt(opened.session, gate.unlockEpoch()))
+        // No price source is asked: a live price would replace the kept one at a moment that depends on the network and the machine.
+        assertNotNull(app.lumioVault()).saveConfigs(ProviderCatalog.priceProviders().associate { it.id to ProviderConfig(enabled = false) })
     }
 
     private companion object {
