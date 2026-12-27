@@ -1110,7 +1110,7 @@ class SignPipelineTest {
         assertEquals("transfer", review.title)
         assertEquals("Send 1.5 USDC from ${prepared.signer.address} to $RECIPIENT?", review.summary.text())
         assertEquals(
-            listOf("to" to RECIPIENT, "value" to "1500000 (1.5 USDC)"),
+            listOf("to" to RECIPIENT, "value" to "1500000 (1.5 USDC)", "Claimed by Request (Not Verified)" to "metamask"),
             review.sections.single { it.heading == "Arguments" }.rows.map { it.label to it.value.text() },
         )
     }
@@ -1160,7 +1160,7 @@ class SignPipelineTest {
             granted.warnings.single { it.code == "evm.approval-for-all" }.message,
         )
         assertEquals(
-            listOf("operator" to RECIPIENT, "approved" to "true"),
+            listOf("operator" to RECIPIENT, "approved" to "true", "Claimed by Request (Not Verified)" to "metamask"),
             granted.sections.single { it.heading == "Arguments" }.rows.map { it.label to it.value.text() },
         )
 

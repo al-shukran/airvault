@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -36,6 +37,10 @@ class VaultDuressSetupKillTest {
     private class KillKeys(private val inner: MemoryKeystore) : VaultKeys by inner {
         var killHardwareKey = false
 
+        /** When true, no wallet folder's key can be read, so no folder can be checked. */
+        @Volatile
+        var folderKeyFaults = false
+
         /** Number of promotion marker MAC calls that fail with a transient Keystore error. */
         @Volatile
         var markerFaults = 0
@@ -46,6 +51,11 @@ class VaultDuressSetupKillTest {
                 throw Kill()
             }
             return inner.hardwareKey()
+        }
+
+        override fun folderKey(keyId: String): SecretKey? {
+            if (folderKeyFaults) throw KeyStoreException("the Keystore service restarted")
+            return inner.folderKey(keyId)
         }
 
         override fun slotMac(message: ByteArray): ByteArray {
@@ -270,7 +280,188 @@ class VaultDuressSetupKillTest {
     }
 
     @Test
-    fun aKillAfterAFailedSetupDropsTheDecoyLeavesAJournalTheNextUnlockCanClear() = runBlocking<Unit> {
+    fun aKillAfterAFailedSetupDropsTheDecoyLeavesAJournalTheNextUnlockCanClear() =
+        assertTheNextUnlockClearsTheJournalOfADrop { throw AssertionError("the decoy records failed") }
+
+    @Test
+    fun aKillAfterASetupWhoseRecordsThrowLeavesAJournalTheNextUnlockCanClear() =
+        assertTheNextUnlockClearsTheJournalOfADrop { throw IllegalStateException("the decoy records failed") }
+
+    @Test
+    fun aKillRightAfterTheDropCommitLeavesNoFolderOfEitherDecoyAtTheNextUnlock() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        val realWallets = List(3) { real.createWallet() }.toSet()
+        var oldDecoyWallet = ""
+        assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { oldDecoyWallet = it.createWallet() })
+        vault.awaitPhotoCopies()
+        val newDecoyWallet = killRightAfterTheDropCommit(real)
+        real.close()
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal records the drop")
+
+        restartAndUnlock(APP).use { reopened ->
+            assertEquals(realWallets, reopened.listWallets().toSet())
+            val free = freeSlotsOf(reopened)
+            assertTrue(oldDecoyWallet in free, "the old decoy's folder is an unused slot")
+            assertTrue(newDecoyWallet in free, "the new decoy's folder is an unused slot")
+            assertEquals(State(folders = WALLET_SLOT_STEP, own = 3, free = WALLET_SLOT_STEP - 3, neither = 0), stateOf(reopened))
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the setup journal is gone")
+        }
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertIs<UnlockResult.Rejected>(vault.unlock(DURESS.toCharArray()))
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertIs<UnlockResult.Rejected>(vault.unlock(DURESS_TWO.toCharArray()))
+    }
+
+    @Test
+    fun aKillRightAfterTheDropCommitLeavesNoPhotoCopiesMarkAtTheNextUnlock() = runBlocking<Unit> {
+        // The copies never run, so only the cleanup of the drop can clear the mark.
+        photoCopiesKilledForTesting = true
+        try {
+            val real = unlocked(APP)
+            real.createWallet()
+            assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() })
+            vault.awaitPhotoCopies()
+            assertNotNull(real.photoCopiesPending(), "the real vault holds the old decoy's mark")
+            killRightAfterTheDropCommit(real)
+            assertNotNull(real.photoCopiesPending(), "the kill came before the mark was cleared")
+            real.close()
+
+            restartAndUnlock(APP).use { reopened ->
+                assertNull(reopened.photoCopiesPending(), "no copy is pending for a decoy that is gone")
+            }
+        } finally {
+            photoCopiesKilledForTesting = false
+        }
+    }
+
+    @Test
+    fun aDropWhoseCleanupFailsIsCleanedUpByALaterUnlock() = runBlocking<Unit> {
+        val real = unlocked(APP)
+        repeat(3) { real.createWallet() }
+        assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() })
+        vault.awaitPhotoCopies()
+        vault.duressDropCommittedForTesting = { keys.folderKeyFaults = true }
+        val result = vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) { throw IllegalStateException("the decoy records failed") }
+        vault.duressDropCommittedForTesting = null
+        assertEquals(DuressResult.Failed, result)
+        real.close()
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal stays for the cleanup")
+
+        // The cleanup fails again: the vault opens and the journal still stays.
+        restartAndUnlock(APP).close()
+        assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal stays while the cleanup fails")
+
+        keys.folderKeyFaults = false
+        restartAndUnlock(APP).use { reopened ->
+            assertEquals(State(folders = WALLET_SLOT_STEP, own = 3, free = WALLET_SLOT_STEP - 3, neither = 0), stateOf(reopened))
+            assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the setup journal is gone")
+        }
+    }
+
+    @Test
+    fun aStoppedSetupWhoseCleanupCannotWriteThePadFileStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        stopASetupThatGrewTheStore()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = WALLET_SLOT_STEP, blockPad = true)
+    }
+
+    @Test
+    fun aStoppedSetupWhoseFoldersCannotBeCheckedStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        stopASetupThatGrewTheStore()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = WALLET_SLOT_STEP, blockPad = false)
+    }
+
+    @Test
+    fun aDroppedSetupWhoseCleanupCannotWriteThePadFileStillOpensAndIsCleanedUpLater() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        killRightAfterTheDropCommit(real)
+        real.close()
+        assertUnlocksOpenUntilTheCleanupFinishes(own = 3, blockPad = true)
+    }
+
+    @Test
+    fun anErrorInTheCleanupOfADropKeepsTheJournalForTheNextUnlock() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        vault.duressDropCommittedForTesting = { throw Kill() }
+        assertFailsWith<AssertionError> {
+            vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) { throw AssertionError("the decoy records failed") }
+        }
+        vault.duressDropCommittedForTesting = null
+        real.close()
+        assertTheJournalStays()
+        assertTheNextUnlockFinishesTheCleanup(own = 3)
+    }
+
+    @Test
+    fun aSetupWhosePurgeFailsNeverErasesTheVaultWhenTheKeyFileCannotBeWrittenEither() = runBlocking<Unit> {
+        val real = realVaultWithADecoy()
+        val realWallets = real.listWallets().toSet()
+        val result = try {
+            vault.setDuress(real, DURESS_TWO.toCharArray(), { it.createWallet() }) {
+                keys.folderKeyFaults = true
+                assertTrue(layout.root.setWritable(false), "no file beside unlock.bin can be written")
+            }
+        } finally {
+            layout.root.setWritable(true)
+            keys.folderKeyFaults = false
+        }
+        assertEquals(DuressResult.Enabled, result)
+        real.close()
+        restartAndUnlock(APP).use { reopened -> assertEquals(realWallets, reopened.listWallets().toSet()) }
+        clock.advance(FailureDelay.MAX_CAP_MS + 1)
+        assertIs<UnlockResult.Unlocked>(vault.unlock(DURESS_TWO.toCharArray())).session.close()
+    }
+
+    private suspend fun realVaultWithADecoy(): VaultSession {
+        val real = unlocked(APP)
+        repeat(3) { real.createWallet() }
+        assertEquals(DuressResult.Enabled, vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() })
+        vault.awaitPhotoCopies()
+        return real
+    }
+
+    /** Kills a setup before its commit, once every slot is in use, so its decoy has folders of its own. */
+    private suspend fun stopASetupThatGrewTheStore() {
+        val real = unlocked(APP)
+        repeat(WALLET_SLOT_STEP) { real.createWallet() }
+        assertTrue(killInPopulate(real))
+        real.close()
+    }
+
+    /**
+     * Two unlocks open the vault and keep the setup journal while the cleanup fails, because the pad file cannot be written ([blockPad]) or
+     * because no folder's key can be read. The unlock after that finishes the cleanup and leaves [own] wallets.
+     */
+    private fun assertUnlocksOpenUntilTheCleanupFinishes(own: Int, blockPad: Boolean) {
+        val pad = File(layout.root, WALLET_PAD)
+        val aside = File(tmp.root, "pad-aside")
+        if (blockPad) {
+            assertTrue(pad.renameTo(aside))
+            assertTrue(File(pad, "in-the-way").mkdirs())
+        } else {
+            keys.folderKeyFaults = true
+        }
+        repeat(2) {
+            restartAndUnlock(APP).close()
+            assertTheJournalStays()
+        }
+        if (blockPad) {
+            assertTrue(pad.deleteRecursively())
+            assertTrue(aside.renameTo(pad))
+        } else {
+            keys.folderKeyFaults = false
+        }
+        assertTheNextUnlockFinishesTheCleanup(own)
+    }
+
+    private fun assertTheJournalStays() = assertTrue(File(layout.root, SETUP_JOURNAL).isFile, "the journal stays for the cleanup")
+
+    private fun assertTheNextUnlockFinishesTheCleanup(own: Int) = restartAndUnlock(APP).use { reopened ->
+        assertEquals(State(folders = WALLET_SLOT_STEP, own = own, free = WALLET_SLOT_STEP - own, neither = 0), stateOf(reopened))
+        assertFalse(File(layout.root, SETUP_JOURNAL).exists(), "the setup journal is gone")
+    }
+
+    /** A setup whose [fillRecords] throws drops its decoy and is killed before its journal is cleared. The next unlocks open the real vault. */
+    private fun assertTheNextUnlockClearsTheJournalOfADrop(fillRecords: (VaultSession) -> Unit) = runBlocking<Unit> {
         val real = unlocked(APP)
         val realWallet = real.createWallet()
         var decoyWallet = ""
@@ -282,9 +473,7 @@ class VaultDuressSetupKillTest {
                 vault.setDuress(real, DURESS.toCharArray(), { decoy ->
                     decoyKey = decoy.copyOfVaultKey()
                     decoyWallet = decoy.createWallet()
-                }) {
-                    throw AssertionError("the decoy records failed")
-                }
+                }, fillRecords)
             }.exceptionOrNull()
             killed = failure is Kill
         } finally {
@@ -332,6 +521,34 @@ class VaultDuressSetupKillTest {
         return decoyWallet
     }
 
+    /**
+     * Runs [Vault.setDuress] with [DURESS_TWO] while the pad file cannot be written, so the setup drops its committed decoy, and kills it right
+     * after the drop is committed. Returns the new decoy's wallet.
+     */
+    private suspend fun killRightAfterTheDropCommit(session: VaultSession): String {
+        val pad = File(layout.root, WALLET_PAD)
+        val aside = File(tmp.root, "pad-aside")
+        var decoyWallet = ""
+        var killed = false
+        vault.duressSetupCommittedForTesting = {
+            assertTrue(pad.renameTo(aside))
+            assertTrue(File(pad, "in-the-way").mkdirs())
+        }
+        vault.duressDropCommittedForTesting = { throw Kill() }
+        try {
+            vault.setDuress(session, DURESS_TWO.toCharArray()) { decoy -> decoyWallet = decoy.createWallet() }
+        } catch (e: Kill) {
+            killed = true
+        } finally {
+            vault.duressSetupCommittedForTesting = null
+            vault.duressDropCommittedForTesting = null
+        }
+        assertTrue(killed, "the drop was committed and the process died before its cleanup")
+        assertTrue(pad.deleteRecursively())
+        assertTrue(aside.renameTo(pad))
+        return decoyWallet
+    }
+
     /** Runs [Vault.setDuress] and kills it inside populate after the decoy holds a wallet. */
     private suspend fun killInPopulate(session: VaultSession, password: String = DURESS): Boolean =
         try {
@@ -365,12 +582,17 @@ class VaultDuressSetupKillTest {
     private fun stateOf(session: VaultSession): State {
         val dirs = layout.wallets.listFiles().orEmpty().filter { it.isDirectory }.map { it.name }.toSet()
         val own = session.listWallets().toSet()
+        val free = freeSlotsOf(session)
+        return State(dirs.size, own.size, free.size, (dirs - own - free).size)
+    }
+
+    private fun freeSlotsOf(session: VaultSession): Set<String> {
         val key = session.copyOfVaultKey()
         val pad = WalletPad(layout, keys, key, session.side)
         val free = pad.freeSlots()
         pad.close()
         key.fill(0)
-        return State(dirs.size, own.size, free.size, (dirs - own - free).size)
+        return free
     }
 
     private fun VaultSession.use(block: (VaultSession) -> Unit) = try {
@@ -386,6 +608,7 @@ class VaultDuressSetupKillTest {
         const val DURESS = "Gh5%Rt8!Yu2#Pk6@Ws3Fn"
         const val DURESS_TWO = "Zt4&Mv8!Cn1%Bx6^Lk2Ra"
         const val SETUP_JOURNAL = "setup.bin"
+        const val WALLET_PAD = "spare.bin"
         val KDF = KdfParams(memoryKiB = 8 * 1024, iterations = 1)
     }
 }

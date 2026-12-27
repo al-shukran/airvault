@@ -1,0 +1,1 @@
+In Ethereum, Algorand and Solana reviews, the row "Claimed by Request (Not Verified)" now comes after the recipient and amount rows of the transaction itself; in a send that carries its cancel, the cancel section, which pays your own account with value 0, still follows the row.

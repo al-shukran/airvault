@@ -314,6 +314,16 @@ class ReviewScreenTest {
         compose.onNodeWithText("Swap the tokens").assertExists()
     }
 
+    /** A review can end on its steps, so a row added after them keeps its value and takes no number. */
+    @Test
+    fun aRowWithAValueInAStepsSectionShowsTheValueAndNoNumber() {
+        val rows = listOf(ReviewRow("Swap the tokens", value = null, field = null), ReviewRow("Site", DisplayValue.Text("app.example"), field = null))
+        setScreen(review(sections = listOf(ReviewSection("Steps", rows, style = SectionStyle.Steps))))
+        compose.onNodeWithText("1.").assertExists()
+        compose.onNodeWithText("2.").assertDoesNotExist()
+        compose.onNodeWithText("app.example").assertExists()
+    }
+
     /** The facts under the summary and the network's row count as shown fields in the coverage check, so the screen must draw each one. */
     @Test
     fun eachFactAndTheNetworkRowIsDrawnWithItsLabelAndItsWholeValue() {

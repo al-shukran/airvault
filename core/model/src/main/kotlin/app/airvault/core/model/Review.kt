@@ -78,7 +78,8 @@ data class NetworkLabel(val name: String, val testnet: Boolean, val detail: Stri
 
 /**
  * A titled group of rows. [style] sets how the rows draw. [SectionStyle.Rows] shows each row as a label over its value. [SectionStyle.Steps]
- * numbers the rows in order, each row's label being one step's sentence, so a step row carries no value.
+ * numbers the rows in order, each row's label being one step's sentence, so a step row carries no value. A row that has a value is no step:
+ * it shows its label and value and takes no number.
  */
 data class ReviewSection(val heading: String, val rows: List<ReviewRow>, val style: SectionStyle = SectionStyle.Rows)
 

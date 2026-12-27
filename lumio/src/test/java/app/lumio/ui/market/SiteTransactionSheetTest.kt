@@ -23,6 +23,10 @@ import app.airvault.chains.evm.signer.UnsignedTx
 import app.airvault.chains.evm.signer.encodeMulticall
 import app.airvault.chains.evm.wallet.EvmWallet
 import app.airvault.core.model.AddressGroups
+import app.airvault.core.model.DisplayValue
+import app.airvault.core.model.ReviewRow
+import app.airvault.core.model.ReviewSection
+import app.airvault.core.model.SectionStyle
 import app.lensly.core.registry.Registry
 import app.lensly.core.ur.UrScanner
 import app.lensly.core.vault.MemoryKeystore
@@ -373,6 +377,23 @@ class SiteTransactionSheetTest {
         // #4228: the warning's "!" mark and the host's initial in the disc are decorative, so neither is spoken.
         compose.onAllNodesWithText("!", useUnmergedTree = true).assertCountEquals(0)
         compose.onAllNodesWithText("A", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    /** A row with a value in a section of steps is no step: it takes no number and its value is drawn. */
+    @Test
+    fun aRowWithAValueAfterTheStepsShowsItsValueAndNoNumber() {
+        val tx = UnsignedTx(
+            type = TxType.EIP1559, chainId = BigInteger.ONE, nonce = BigInteger.valueOf(7), maxPriorityFeePerGas = BigInteger.ONE, maxFeePerGas = BigInteger.TEN,
+            gasPrice = null, gasLimit = BigInteger.valueOf(150_000), to = router, value = BigInteger.ZERO, data = unknownData,
+        )
+        val rows = listOf(ReviewRow("Swap the tokens", value = null, field = null), ReviewRow("Deadline", DisplayValue.Text("2030-01-01"), field = null))
+        val call = TransactionDetails.Call("execute", router, null, listOf(ReviewSection("Steps", rows, SectionStyle.Steps)))
+        val transaction = SiteTransaction(ethereum, from, tx, ByteArray(1), 5L, BigInteger.TEN, call, "A warning.", null, emptyList(), null)
+
+        show { SiteTransactionSheet("app.aave.com", "Demo 0", from, transaction, null, null, {}, {}) }
+
+        assertShows("1. Swap the tokens", "Deadline", "2030-01-01")
+        assertHides("2. Deadline")
     }
 
     @Test

@@ -47,7 +47,16 @@ class VaultCleanupStepsTest {
     /** Runs at the start of each read of a wallet folder's key, which writing the key file of a new wallet starts with. */
     @Volatile
     private var onFolderKeyRead: () -> Unit = {}
+
+    /** Runs at the start of each listing of the wallet folders' keys, which an unlock makes once it has read which key each folder names. */
+    @Volatile
+    private var onFolderKeysListed: () -> Unit = {}
     private val keys = object : VaultKeys by memory {
+        override fun folderKeyIds(): List<String> {
+            onFolderKeysListed()
+            return memory.folderKeyIds()
+        }
+
         override fun folderKey(keyId: String): SecretKey? {
             onFolderKeyRead()
             return memory.folderKey(keyId)
@@ -521,6 +530,80 @@ class VaultCleanupStepsTest {
         key.fill(0)
         cleaned.close()
         other.close()
+    }
+
+    @Test
+    fun theCleanupOfARemovalWaitsForANewWallet() {
+        setUpSecondVault()
+        val other = unlock(P1)
+        val writer = unlock(P1)
+        assertTheCleanupWaitsForANewWallet(writer, step = "purgeUnowned") { vault.removeDuress(other) }
+        other.close()
+    }
+
+    @Test
+    fun theCleanupOfAStoppedSetupWaitsForANewWallet() {
+        val writer = unlock(P1)
+        assertFails { runBlocking { vault.setDuress(writer, P2.toCharArray()) { throw Error("the process stopped") } } }
+        assertTheCleanupWaitsForANewWallet(writer, step = "releaseUncommittedCandidates") { unlock(P1).close() }
+    }
+
+    @Test
+    fun theFolderKeyCheckAndANewWalletRunOneAfterTheOther() {
+        val writer = unlock(P1)
+        // Every slot is in use, so the next wallet adds folders, each with a key of its own.
+        repeat(WALLET_SLOT_STEP) { writer.createWallet() }
+        val other = unlock(P1)
+        val made = CompletableFuture<String>()
+        val making = Thread { made.complete(writer.createWallet()) }
+        onFolderKeysListed = {
+            if (making.state == Thread.State.NEW) {
+                making.start()
+                await("the new wallet neither waited nor ended") { making.state == Thread.State.BLOCKED || !making.isAlive }
+            }
+        }
+
+        other.ensurePadded()
+
+        assertTheWalletOpens(writer, made.get(HANG_MINUTES, TimeUnit.MINUTES))
+        other.close()
+        writer.close()
+    }
+
+    /**
+     * [writer] makes a wallet and stops where the wallet has taken its slot and has no key file of its own yet. [cleanUp] then runs until its
+     * [step] waits for the wallet, and both end. The wallet must still open.
+     */
+    private fun assertTheCleanupWaitsForANewWallet(writer: VaultSession, step: String, cleanUp: suspend () -> Unit) {
+        val making = CompletableFuture<Unit>()
+        onFolderKeyRead = {
+            if (Throwable().stackTrace.any { it.methodName == "writeKeyFile" }) {
+                making.complete(Unit)
+                goOn.await()
+            }
+        }
+        val made = threads.submit<String> { writer.createWallet() }
+        making.get(HANG_MINUTES, TimeUnit.MINUTES)
+        onFolderKeyRead = {}
+
+        val cleaning = threads.submit { runBlocking { cleanUp() } }
+        await("$step never waited for the new wallet") {
+            Thread.getAllStackTraces().any { (thread, frames) ->
+                thread.state == Thread.State.BLOCKED && frames.any { step in it.className || step in it.methodName }
+            }
+        }
+        goOn.countDown()
+
+        val id = made.get(HANG_MINUTES, TimeUnit.MINUTES)
+        cleaning.get(HANG_MINUTES, TimeUnit.MINUTES)
+        assertTheWalletOpens(writer, id)
+        writer.close()
+    }
+
+    private fun assertTheWalletOpens(session: VaultSession, id: String) {
+        val key = session.copyOfVaultKey()
+        assertTrue(ownsWallet(memory, layout, key, id), "the new wallet does not open")
+        key.fill(0)
     }
 
     /**
