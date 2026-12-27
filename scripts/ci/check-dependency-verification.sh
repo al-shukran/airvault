@@ -12,7 +12,8 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
 
-mode='([Oo][Ff][Ff]|[Ll][Ee][Nn][Ii][Ee][Nn][Tt])'
+# The value ends there, so that a longer word, such as official, is not read as it.
+mode='([Oo][Ff][Ff]|[Ll][Ee][Nn][Ii][Ee][Nn][Tt])([^[:alnum:]_]|$)'
 quote="[\"']?"
 flag="(dependency-verification|(^|[[:space:]\"'])-F)${quote}[[:space:]=]*${quote}${mode}"
 property="org[.]gradle[.]dependency[.]verification[[:space:]]*[=:[:space:]][[:space:]]*${mode}"

@@ -62,7 +62,7 @@ paths = ['''^app/src/test/java/app/lensly/ui/screenshot/KeyScreenshotTest\.kt$''
 regexes = ['''^0123456789abcdef$''']
 
 [[allowlists]]
-description = "Published test key (the web3.js signing examples) and its address; it has never held funds"
+description = "Published test key (the web3.js signing examples) and its address"
 condition = "AND"
 paths = ['''^app/src/test/java/app/lensly/app/WalletStoreKindTest\.kt$''', '''^app/src/test/java/app/lensly/core/wallet/PrivateKeyTest\.kt$''']
 regexes = ['''^4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318$''', '''^0x2c7536E3605D9C16a7a3D7b1898e529396a65c23$''']
