@@ -352,6 +352,8 @@ class EvmTransactionRequestTest {
         val labels = call.sections.flatMap { it.rows }.map { it.label }
         assertTrue(labels.toString(), "deadline (uint256)" in labels)
         assertEquals(emptyList<String>(), labels.filter { it in listOf("From", "Function", "Transaction Type", "Nonce") })
+        // The sheet states the site itself, so the review's row of it is left out wherever the review puts it.
+        assertEquals(emptyList<String>(), labels.filter { it == "Claimed by Request (Not Verified)" })
     }
 
     /** The catalog files alone approve no contract: the approvals are in the signed package that [lenslyRegistry] applies. */

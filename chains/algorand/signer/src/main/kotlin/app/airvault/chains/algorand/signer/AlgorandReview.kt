@@ -226,16 +226,17 @@ private val AlgoSignedField.path: FieldPath
 private class Accounted(val path: FieldPath, val rows: List<ReviewRow>, val exclusion: String? = null)
 
 /**
- * The accounting of every signed value, in the order the Transaction section shows them: the sender, then the claimed origin, then the rest.
- * The origin is claimed by the request and is not signed, so it is no field. It is counted here beside the signed values, with its row.
+ * The accounting of every signed value, in the order the Transaction section shows them: the sender, then the rest, then the claimed origin,
+ * so it is below each recipient and amount. The origin is claimed by the request and is not signed, so it is no field. It is counted here
+ * beside the signed values, with its row.
  */
 private fun AlgorandRequestReview.accounting(chain: ChainId): List<Accounted> {
     val (sender, signed) = signedFields().map { accounted(it, chain) }.partition { it.path == Fields.sender }
-    // The claimed origin from the request, not signed: shown after the sender. The review counts it as decoded.
+    // The claimed origin from the request, not signed: shown last. The review counts it as decoded.
     val claimedOrigin = origin?.let {
         Accounted(Fields.origin, listOf(ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(it), Fields.origin, notes = listOf(ORIGIN_NOTE) + basicLatinNotes(DisplayValue.Text(it)))))
     }
-    return sender + listOfNotNull(claimedOrigin) + signed
+    return sender + signed + listOfNotNull(claimedOrigin)
 }
 
 /**

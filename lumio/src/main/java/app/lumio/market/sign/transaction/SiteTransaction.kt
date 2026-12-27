@@ -140,7 +140,10 @@ object SiteTransactions {
     private const val UNREAD_PART_CHECK = "I understand Lensly cannot read "
 
     /** The header rows of the review that repeat the transaction's fields: [FROM_ROW], and these. */
-    private val TRANSACTION_FIELDS = setOf("evm.origin", "evm.to", "evm.data.function", "evm.value", "evm.type", "evm.nonce")
+    private val TRANSACTION_FIELDS = setOf("evm.to", "evm.data.function", "evm.value", "evm.type", "evm.nonce")
+
+    /** The row of the site's name, which the sheet states itself. The review ends with it, in whichever section is last. */
+    private const val ORIGIN_FIELD = "evm.origin"
     private const val FROM_ROW = "From"
     private const val FEE_NOTE_LABEL = "Fee Note"
     private const val REQUEST_ID_BYTES = 16
@@ -282,11 +285,12 @@ object SiteTransactions {
     private fun saysUnread(warning: Warning): Boolean =
         warning.code in UNREAD_CALL_CODES || warning.acknowledge?.startsWith(UNREAD_PART_CHECK) == true
 
-    /** The review's [sections] without the header rows that repeat the transaction. */
-    private fun callSections(sections: List<ReviewSection>): List<ReviewSection> {
-        val header = sections.first()
-        val rows = header.rows.filterNot { it.label == FROM_ROW || it.field?.value in TRANSACTION_FIELDS }
-        return listOfNotNull(header.copy(rows = rows).takeIf { rows.isNotEmpty() }) + sections.drop(1)
+    /** The review's [sections] without the header rows that repeat the transaction, and without the site's name. */
+    private fun callSections(sections: List<ReviewSection>): List<ReviewSection> = sections.mapIndexedNotNull { index, section ->
+        val rows = section.rows.filterNot {
+            it.field?.value == ORIGIN_FIELD || index == 0 && (it.label == FROM_ROW || it.field?.value in TRANSACTION_FIELDS)
+        }
+        section.copy(rows = rows).takeIf { rows.isNotEmpty() }
     }
 
     /** The fee check of Lumio's own sends (#1895), on a site's transaction. */

@@ -164,13 +164,6 @@ class EvmReviewBuilder(
                 header += ReviewRow("Derivation Path", DisplayValue.Text(path), null)
                 if (BIP44_ADDRESS_PATH.matches(path)) warnings += Warning(Danger.CAUTION, CODE_BIP44_ADDRESS, BIP44_ADDRESS_WARNING)
             }
-            request.origin?.let { origin ->
-                val field = FieldPath("evm.origin")
-                decoded += field
-                // A claimed origin with a character outside basic Latin can look the same as another origin, so its row says so.
-                val notes = if (outsideBasicLatin(origin)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
-                header += ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field, notes = notes)
-            }
         }
 
         fun build(): Review = when (request.dataType) {
@@ -1048,7 +1041,10 @@ class EvmReviewBuilder(
             }
         }
 
-        /** Names the network, shows its coverage, and puts the request's rows first. A chain outside the registry is a registry warning. */
+        /**
+         * Names the network, shows its coverage, puts the request's rows first and the origin it claims last. A chain outside the registry is
+         * a registry warning.
+         */
         private fun assemble(title: String, summary: List<SummaryPart>, heading: String): Review {
             val chainField = FieldPath("evm.chainId")
             decoded += chainField
@@ -1058,6 +1054,7 @@ class EvmReviewBuilder(
             val unreadCount = warnings.count { it in unreadParts }
             if (unreadCount >= 2) warnings.replaceAll { if (it in unreadParts) it.copy(acknowledge = unreadPartsAck(unreadCount)) else it }
             sections.add(0, ReviewSection(heading, header))
+            request.origin?.let(::addOriginRow)
             return Review(
                 title = title,
                 chain = chain,
@@ -1068,6 +1065,17 @@ class EvmReviewBuilder(
                 warnings = warnings,
                 coverage = Coverage(decoded = decoded, excluded = excluded),
             )
+        }
+
+        /** The claimed [origin] ends the review, after every row of the last section, so it is below each recipient and amount. */
+        private fun addOriginRow(origin: String) {
+            val field = FieldPath("evm.origin")
+            decoded += field
+            // A claimed origin with a character outside basic Latin can look the same as another origin, so its row says so.
+            val notes = if (outsideBasicLatin(origin)) listOf(OUTSIDE_BASIC_LATIN_NOTE) else emptyList()
+            val row = ReviewRow(CLAIMED_ORIGIN_LABEL, DisplayValue.Text(origin), field, notes = notes)
+            val last = sections.removeAt(sections.lastIndex)
+            sections += last.copy(rows = last.rows + row)
         }
     }
 
