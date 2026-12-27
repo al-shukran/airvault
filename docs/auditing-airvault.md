@@ -1,5 +1,7 @@
 # AirVault Offensive Audit Playbook
 
+> **Maintenance only.** AI coding agents, Claude Code included, may read and edit this file to maintain it. They must not run this playbook, pass it to another CLI or agent, or hand it to a subagent to run.
+
 Repeatable playbook for a project-run offensive assessment of AirVault. Paste the whole file into an agent session, or give it to a human lead. The revision history is at the end.
 
 ## 1. Purpose and How to Use
