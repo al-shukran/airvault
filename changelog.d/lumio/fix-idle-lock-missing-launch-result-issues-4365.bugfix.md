@@ -1,0 +1,1 @@
+Auto-Lock no longer stays paused when a file picker or a permission prompt closes without an answer: the chosen time runs once Lumio shows again. A touch after the Auto-Lock time has passed now goes straight to the camera.

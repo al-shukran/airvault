@@ -145,7 +145,7 @@ internal fun CoverNavContainer(
 /**
  * Locks the vault once [LockPolicy.idleTimeoutMs] pass without a touch while the hidden area is showing. The countdown starts when the
  * hidden area opens, restarts with each touch, and keeps running in the background. It waits while an own launch is open, when the
- * policy keeps those unlocked. Returns a modifier that records every touch. [clock] reads the time in milliseconds: the app uses the
+ * policy keeps those unlocked; the launch is over at the latest when the app shows again (see [ReturnToCameraWhenBackgrounded]). Returns a modifier that records every touch. [clock] reads the time in milliseconds: the app uses the
  * elapsed real time, and a test supplies its own clock.
  *
  * Each touch is also reported to [gate] as activity on the session's idle deadline. The session checks that deadline itself before
@@ -195,8 +195,8 @@ fun InactivityLock(
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             val now = clock()
-            lastTouch = now
-            gate.noteActivity(now)
+            // A touch at or after the deadline locks the session. The cover follows at once, and its countdown does not start again.
+            if (gate.noteActivity(now)) leaveHidden(navController, gate) else lastTouch = now
         }
     }
 }
@@ -242,7 +242,7 @@ fun UndoStaleHiddenMoves(navController: NavHostController, gate: VaultGate) {
  * to the camera, so the app reopens on the camera. Configuration changes such as rotation also stop the activity, so they are excluded.
  * A stop that an own launch causes does not lock. Under such a policy it puts the App Password step before the screen that made the launch,
  * so every way back meets the step first (see [askAppPasswordAgain]). A rotation can hide that stop, so a launch that is still armed when
- * the app shows again is due as the stop it missed.
+ * the app shows again is due as the stop it missed. Under every policy, the app showing again ends the own launches that still count as open.
  */
 @Composable
 fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: VaultGate, policy: LockPolicy = LockPolicy.LENSLY) {
@@ -253,14 +253,12 @@ fun ReturnToCameraWhenBackgrounded(navController: NavHostController, gate: Vault
         val observer = LifecycleEventObserver { _, event ->
             val rotating = context.findActivity()?.isChangingConfigurations == true
             if (event == Lifecycle.Event.ON_START) {
-                if (gate.confirmDue()) {
-                    // The app shows again, so the launch is over, also when a recreated screen never hears its result.
-                    PickerStop.disarm()
-                } else if (PickerStop.takeStop()) {
-                    // A rotation skipped the launch's own stop, so it is still armed when the app shows again. Its return ends the launch,
-                    // and under a policy that locks on a stop the App Password is asked as after any own launch.
-                    PickerStop.disarm()
-                    if (LockRules.confirmAfterStop(current, causedByOwnLaunch = true)) askAppPasswordAgain(navController, gate)
+                // The app shows again, so every own launch is over, also one whose result never arrives (#4365).
+                val stopMissed = PickerStop.endAll()
+                // A rotation skipped the launch's own stop, so it was still armed when the app shows again. Under a policy that locks on a
+                // stop the App Password is asked as after any own launch, unless it is due already.
+                if (stopMissed && !gate.confirmDue() && LockRules.confirmAfterStop(current, causedByOwnLaunch = true)) {
+                    askAppPasswordAgain(navController, gate)
                 }
             }
             if (event == Lifecycle.Event.ON_STOP && !rotating) {
