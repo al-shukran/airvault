@@ -1,6 +1,8 @@
 package app.lumio
 
 import app.lensly.core.vault.VaultLayout
+import java.io.File
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -29,5 +31,20 @@ class LumioStartupShredTest {
         runBlocking { app.startupShred!!.join() }
 
         assertFalse(leftover.exists(), "the leftover recording is still in the cache after the start of Lumio")
+    }
+
+    @Test
+    fun startingLumioClearsCaptureTempFiles() {
+        val app = RuntimeEnvironment.getApplication() as LumioApp
+        runBlocking { app.startupShred!!.join() }
+        app.cacheDir.mkdirs()
+        // Named as CameraX and ExifInterface name theirs.
+        val temps = listOf(File.createTempFile("CameraX", ".tmp", app.cacheDir), File.createTempFile("temp", "tmp", app.cacheDir))
+        temps.forEach { it.writeBytes(ByteArray(64) { 7 }) }
+
+        app.onCreate()
+        runBlocking { app.startupShred!!.join() }
+
+        assertEquals(emptyList<File>(), temps.filter { it.exists() })
     }
 }

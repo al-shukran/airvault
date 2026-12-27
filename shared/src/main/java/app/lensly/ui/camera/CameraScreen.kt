@@ -341,6 +341,7 @@ private fun CameraViewfinder(
         touch.onShutterClick {
             when {
                 mode == CameraMode.PHOTO -> controller.takePhoto(
+                    context = context,
                     executor = ContextCompat.getMainExecutor(context),
                     onCaptured = { jpeg ->
                         scope.launch {
