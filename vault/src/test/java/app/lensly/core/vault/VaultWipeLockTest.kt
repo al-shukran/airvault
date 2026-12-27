@@ -6,9 +6,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
 import org.junit.Test
@@ -39,8 +39,8 @@ class VaultWipeLockTest {
 
         val unlock = async(Dispatchers.Default) { runCatching { vault.unlock(APP.toCharArray()) } }
         assertTrue(started.await(5, TimeUnit.SECONDS), "the unlock reached the device-authentication prompt")
-        val wipe = async(Dispatchers.IO) { vault.wipe() }
-        delay(300)
+        // UNDISPATCHED: the wipe runs up to its wait for the vault lock before async returns, so no fixed delay is needed.
+        val wipe = async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { vault.wipe() }
         assertFalse(wipe.isCompleted, "the wipe ran while the unlock still held the vault lock")
         assertTrue(vault.exists(), "the vault was erased while the unlock still held the lock")
 
