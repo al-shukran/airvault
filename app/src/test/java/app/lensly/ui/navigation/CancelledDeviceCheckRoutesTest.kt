@@ -6,6 +6,8 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -289,9 +291,11 @@ class CancelledDeviceCheckRoutesTest {
         compose.onAllNodes(hasContentDescription("Done"))[0].performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    /** Taps [text] once it is enabled: Continue is off until the saved setting is read, and a tap before that does nothing. */
     private fun click(text: String) {
-        awaitUntil { showing(text) }
-        compose.onAllNodesWithText(text, ignoreCase = true)[0].performClick()
+        val target = hasText(text, ignoreCase = true) and isEnabled()
+        awaitUntil { compose.onAllNodes(target).fetchSemanticsNodes().isNotEmpty() }
+        compose.onAllNodes(target)[0].performClick()
         compose.waitForIdle()
     }
 
