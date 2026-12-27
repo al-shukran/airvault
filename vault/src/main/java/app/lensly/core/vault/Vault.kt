@@ -240,6 +240,10 @@ class Vault constructor(
     @Volatile
     internal var duressSetupDroppedForTesting: (() -> Unit)? = null
 
+    /** Runs right after a failed [setDuress] commits the drop of its decoy, before the cleanup of that drop. Tests swap it to die there. */
+    @Volatile
+    internal var duressDropCommittedForTesting: (() -> Unit)? = null
+
     /**
      * Waits for the cleanup that the last unlock started, for a caller that reads the vault's files right after a promotion, such as a test
      * or a benchmark. A caller that opens a session only to read from it hands the session to [closeAfterCleanup] instead, since the cleanup
@@ -1210,10 +1214,8 @@ class Vault constructor(
     private fun releaseUncommittedCandidates(session: VaultSession, vaultKey: ByteArray, candidates: Set<String>) {
         val existing = candidates.filter { layout.walletDir(it).isDirectory }
         if (existing.isEmpty()) return
-        val owned = session.listWallets().toSet()
-        val release = existing.filter { it !in owned }
         withPadOf(vaultKey, session.side) { pad ->
-            if (release.isNotEmpty()) pad.release(release)
+            pad.releaseNotOwned(existing)
             pad.trim()
         }
     }
@@ -1226,8 +1228,9 @@ class Vault constructor(
      * committed decoy until it is promoted or removed. Otherwise the setup did not commit: every candidate folder becomes an unused slot
      * again and the store is trimmed to its size. The marker and journal go last. Returns true when a setup marker was active.
      *
-     * An old live Decoy Vault is not touched: its slots are not in the real vault's unused list or the journal. The journal is sealed
-     * with the vault key, so a stale one under an earlier key is discarded.
+     * An old live Decoy Vault is not touched: its slots are not in the real vault's unused list or the journal. Once a drop is committed no
+     * Decoy Vault is live, so the rest of that drop's cleanup runs too (see [cleanUpDroppedDecoy]), and the marker and journal stay when it
+     * fails. The journal is sealed with the vault key, so a stale one under an earlier key is discarded.
      */
     private fun recoverDuressSetupLocked(session: VaultSession): Boolean {
         val file = setupJournalFile()
@@ -1248,7 +1251,10 @@ class Vault constructor(
                     withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
                 }
                 inPlace == journal.oldDigest -> releaseUncommittedCandidates(session, vaultKey, journal.candidates)
-                journal.dropDigest != null && inPlace == journal.dropDigest -> releaseUncommittedCandidates(session, vaultKey, journal.candidates)
+                journal.dropDigest != null && inPlace == journal.dropDigest -> {
+                    releaseUncommittedCandidates(session, vaultKey, journal.candidates)
+                    if (!cleanUpDroppedDecoy(vaultKey, session.side)) return true
+                }
                 else -> {
                     // The current key file was verified before this unlock and matches neither digest this journal recorded (for
                     // example after another change, or a dropped setup from an older record whose delete failed). It directs no
@@ -2108,7 +2114,13 @@ class Vault constructor(
             dropDigest = digest
             saveJournal()
         }
-        fun clearSetup() = clearSetupState(vaultKey, oldDigest)
+        var dropCleaned = true
+        fun drop(): DuressResult =
+            dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest) { dropCleaned = it }
+        // After a drop whose cleanup failed, the journal and marker stay, so the next unlock runs that cleanup again.
+        fun clearSetup() {
+            if (dropCleaned) clearSetupState(vaultKey, oldDigest)
+        }
         fun abandon() {
             discard(decoyKey, decoySide, realPad)
             clearSetup()
@@ -2182,7 +2194,7 @@ class Vault constructor(
                 realPad.removeFree(candidates)
             } catch (e: Exception) {
                 // Leave the journal and marker so the next unlock finishes this; drop the committed decoy like a failed claim.
-                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
+                val dropped = drop()
                 duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
@@ -2207,7 +2219,8 @@ class Vault constructor(
                     // The catch below drops the decoy and passes the lock on (#3820).
                     throw e
                 } catch (e: Exception) {
-                    val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
+                    val dropped = drop()
+                    duressSetupDroppedForTesting?.invoke()
                     clearSetup()
                     return dropped
                 }
@@ -2280,9 +2293,9 @@ class Vault constructor(
                 // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
                 // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
                 val dropped = try {
-                    dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
-                } catch (drop: Throwable) {
-                    e.addSuppressed(drop)
+                    drop()
+                } catch (failure: Throwable) {
+                    e.addSuppressed(failure)
                     null
                 }
                 duressSetupDroppedForTesting?.invoke()
@@ -2291,7 +2304,7 @@ class Vault constructor(
                 throw e
             }
             if (setupFails) {
-                val dropped = dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest)
+                val dropped = drop()
                 duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
@@ -2332,16 +2345,15 @@ class Vault constructor(
      * cannot be replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept, and the
      * result is [DuressResult.Erased] once the erase is recorded ([DuressResult.Failed] while it is only owed).
      *
-     * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
-     * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
-     * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
+     * [onCleaned] gets the result of the cleanup that follows a committed drop (see [cleanUpDroppedDecoy]).
      */
     private fun dropDecoyAfterFailedClaim(
         vaultKey: ByteArray,
         side: Int,
         realSlot: ByteArray,
         format: Byte,
-        onDigest: (String) -> Unit = {},
+        onDigest: (String) -> Unit,
+        onCleaned: (Boolean) -> Unit,
     ): DuressResult {
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format, onDigest = onDigest)
@@ -2352,9 +2364,27 @@ class Vault constructor(
             return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
         }
         duressUnfinished = false
-        if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
-        bestEffort { purgeUnowned(listOf(vaultKey), side) }
+        duressDropCommittedForTesting?.invoke()
+        onCleaned(cleanUpDroppedDecoy(vaultKey, side))
         return DuressResult.Failed
+    }
+
+    /**
+     * Cleans up after a committed drop of a decoy, at the drop or at the next unlock (see [recoverDuressSetupLocked]). Safe to run again.
+     * Returns false when files that no key owns could not be turned back into spares.
+     *
+     * No slot opens the decoy's key any longer, so the photo copies mark of the real vault is cleared too: the next unlock would otherwise
+     * make copies for that key. A clear that fails is tried once more with a fresh session. One that fails again leaves the vault as it
+     * is: the next unlock makes one round of copies for the dead key, and that round clears the mark (see [resumePhotoCopies]).
+     */
+    private fun cleanUpDroppedDecoy(vaultKey: ByteArray, side: Int): Boolean {
+        if (!clearPhotoCopiesMark(vaultKey, side)) clearPhotoCopiesMark(vaultKey, side)
+        return try {
+            purgeUnowned(listOf(vaultKey), side)
+            true
+        } catch (e: Exception) {
+            false
+        }
     }
 
     /** Clears the photo copies mark of the real vault of [vaultKey] in a session of its own. True when no mark is left. */
@@ -2975,12 +3005,15 @@ class Vault constructor(
         listOf<() -> Unit>(
             {
                 withPadOf(keep.first(), side) { pad ->
-                    val listed = pad.freeSlots()
-                    val dropped = layout.wallets.list()?.filter { id ->
-                        id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
-                    }.orEmpty()
-                    pad.release(dropped)
-                    pad.trim()
+                    // One lock for the list and the release, as for the pool files below.
+                    WalletPad.underPadLock {
+                        val listed = pad.freeSlots()
+                        val dropped = layout.wallets.list()?.filter { id ->
+                            id !in listed && layout.walletKeyFile(id).isFile && keep.none { ownsWallet(keys, layout, it, id) }
+                        }.orEmpty()
+                        pad.release(dropped)
+                        pad.trim()
+                    }
                 }
             },
             // The files that no kept key names, a gone decoy's or a failed one's, become spares again, so the file count stays the same.

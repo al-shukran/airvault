@@ -382,6 +382,14 @@ class WalletPad(
     }
 
     /**
+     * [release] of those of [ids] that this vault's key does not open, asked and released under one hold of the pad's lock. A folder that cannot
+     * be checked is left alone. Used by :vault.
+     */
+    fun releaseNotOwned(ids: Collection<String>): Unit = locked {
+        release(notOwned(ids.toSet(), ids.size, mutableSetOf(), mutableSetOf()))
+    }
+
+    /**
      * Gives up to [count] unused slots of this section to [other], another vault's section. The Duress setup uses it, so a new
      * Decoy Vault starts with slots of its own and the store does not grow for it. The slots leave this section first, so a crash
      * cannot leave one in both lists. A listed slot that this vault's key still opens holds a live wallet, which a lost write left on the
@@ -579,6 +587,13 @@ class WalletPad(
          * file and the wallet folders it changes, so no other lock is taken inside it.
          */
         private val LOCK = Any()
+
+        /**
+         * Runs [block] under the pad's lock, which a new wallet holds from the take of its slot to the write of its key file. A cleanup asks
+         * which folders are in use and changes the others in one such block. [block] must take no other lock: a writer holds its session's
+         * lock here. Used by :vault.
+         */
+        fun <T> underPadLock(block: () -> T): T = synchronized(LOCK) { block() }
 
         /** The folders that a [releaseOld] is overwriting. Read and changed under [LOCK]. */
         private val RELEASING = mutableSetOf<String>()
@@ -1008,7 +1023,7 @@ class VaultSession constructor(
         val key = requireOpen()
         val wallets = listWallets()
         pad?.ensure(wallets.toSet())
-        WalletFolder.reconcileFolderKeys(layout.wallets, keys)
+        WalletPad.underPadLock { WalletFolder.reconcileFolderKeys(layout.wallets, keys) }
         for (walletId in wallets) {
             val walletKey = unwrapWalletKey(key, walletId) ?: continue
             try {
