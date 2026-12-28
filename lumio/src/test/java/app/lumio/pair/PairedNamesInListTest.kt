@@ -121,6 +121,8 @@ class PairedNamesInListTest {
 
         assertEquals(sent(exact).accounts.map { it.name }, wallet.solana.indices.map { wallet.solanaNameAt(it) })
         assertEquals(ScanStep.Refused(PairImport.NAMES_TOO_LONG), scanToEnd(PairingCodec.urParts(sent(exact + "x"), brotli = null)))
+        // The record is full, so a code that also carries a Lensly version is refused, not stored without it.
+        assertEquals(ScanStep.Refused(PairImport.NAMES_TOO_LONG), scanToEnd(PairingCodec.urParts(sent(exact).copy(lenslyVersion = "2.1.0"), brotli = null)))
     }
 
     @Test

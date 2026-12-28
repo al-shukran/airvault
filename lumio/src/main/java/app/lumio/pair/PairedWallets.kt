@@ -51,6 +51,8 @@ data class PairedAccount(val index: Int, val address: String, val name: String?,
  * Lensly that does not announce it, holds false until it is paired again. [mayAddSignatureKeys] is true when the wallet's pairing announced that its
  * Lensly may add keys to its signature responses (pairing feature 2). A wallet paired before that, or by a Lensly that does not announce it, holds false
  * until it is paired again; the signature decoders refuse an unknown key unless it is true.
+ * [lenslyVersion] is the version of the Lensly that the wallet was last paired with, such as "2.1.0". It is null when that pairing carried none, or was
+ * saved by a Lumio that did not keep it, until the wallet is paired again.
  * [addressBookUnread] is true when the wallet's Address Book is unknown: the books record failed authentication or did not parse, or a pairing wrote
  * over such a record and this wallet's book was lost with it. Its [addressBook] is then empty, and a send review warns that the recipient was not
  * checked for a lookalike (#3581).
@@ -74,6 +76,7 @@ data class PairedWallet(
     val signsCancel: Boolean = false,
     val mayAddSignatureKeys: Boolean = false,
     val addressBookUnread: Boolean = false,
+    val lenslyVersion: String? = null,
 ) {
     /**
      * The address keys of each Bitcoin account, from [BtcAddressKeys]: its addresses out to the window of its [bitcoinUsed]. They are read when the wallet
@@ -393,6 +396,7 @@ object PairedWallets {
             algorandNames = PairImport.storedNamesOf(pairing, Networks.ALGORAND),
             signsCancel = pairing.signsCancel,
             mayAddSignatureKeys = pairing.mayAddSignatureKeys,
+            lenslyVersion = pairing.lenslyVersion,
         )
         val records = mutableMapOf(WalletRecordNames.META to PairRecords.encodeMeta(meta))
         for ((index, address) in PairImport.ethereumAddressesOf(pairing).withIndex()) {
@@ -497,6 +501,7 @@ object PairedWallets {
             bitcoinUsed = bitcoin.map { used[BtcAccountRef(id, it).key] ?: BtcUsed.NONE },
             signsCancel = meta.signsCancel,
             mayAddSignatureKeys = meta.mayAddSignatureKeys,
+            lenslyVersion = meta.lenslyVersion,
         )
         if (meta.written1_1) rewrite1_1(session, id, records.getValue(WalletRecordNames.META), meta, accounts, wallet)
         return wallet

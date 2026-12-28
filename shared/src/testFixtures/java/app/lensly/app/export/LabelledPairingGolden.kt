@@ -7,7 +7,8 @@ package app.lensly.app.export
  * Lensly, and Lumio's pairing test reads the same frames, so the two apps agree on what a pairing carries. Re-record them only when the
  * pairing itself changes.
  *
- * [FRAMES] is the version-8 code with the body stored as it is, which the JVM tests write.
+ * [FRAMES] is the version-8 code with the body stored as it is, which the JVM tests write. It leaves out the version of Lensly, which a code carries
+ * since then, so a new version does not change it.
  */
 object LabelledPairingGolden {
     /**

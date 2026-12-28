@@ -18,6 +18,7 @@ import java.util.UUID
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
@@ -171,6 +172,49 @@ class PairingCodecTest {
         val noList = PairingCodec.decode(envelope(9L, MINIMAL_BODY), null)
         assertFalse(noList.signsCancel)
         assertFalse(noList.mayAddSignatureKeys)
+    }
+
+    @Test
+    fun aPairingWithALenslyVersionRoundTripsAsVersion9WithOneFeatureNumber() {
+        val payload = RealisticPairing.payload().copy(lenslyVersion = "2.1.0")
+        val bytes = PairingCodec.encode(payload, null)
+        assertEquals(PairingCodec.VERSION, versionOf(bytes))
+        assertEquals(listOf(0x1_0002_0001_0000L), featuresOf(bytes))
+        assertSamePayload(payload, PairingCodec.decode(bytes, null))
+
+        // The version is the last feature, so the list stays in increasing order beside the others.
+        val all = payload.copy(signsCancel = true, mayAddSignatureKeys = true)
+        assertEquals(listOf(1L, 2L, 0x1_0002_0001_0000L), featuresOf(PairingCodec.encode(all, null)))
+        assertSamePayload(all, roundTrip(all))
+        for (version in listOf("0.0.0", "1.3.0", "10.20.30", "65535.65535.65535")) {
+            assertEquals(version, roundTrip(payload.copy(lenslyVersion = version)).lenslyVersion)
+        }
+    }
+
+    @Test
+    fun aCodeWithoutALenslyVersionReadsAsNoneInBothFormats() {
+        assertNull(PairingCodec.fromUr(scanned(LabelledPairingGolden.LENSLY_1_3_0_FRAMES), null).lenslyVersion)
+        assertNull(PairingCodec.decode(envelope(VERSION, MINIMAL_BODY), null).lenslyVersion)
+        assertNull(PairingCodec.decode(envelope(9L, MINIMAL_BODY), null).lenslyVersion)
+        // The numbers beside the version's range are features this build does not know.
+        assertNull(PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(1, 2, 1000, (1L shl 48) - 1, 1L shl 49)), null).lenslyVersion)
+    }
+
+    @Test
+    fun aCodeWithTwoLenslyVersionsIsRefused() {
+        val first = PairingCodec.FEATURE_LENSLY_VERSION
+        assertEquals(
+            "This is not a pairing code from Lensly.",
+            refusalOf { PairingCodec.decode(envelope(9L, MINIMAL_BODY, features = arr(first, first + 1)), null) },
+        )
+    }
+
+    @Test
+    fun aLenslyVersionThatIsNotThreeNumbersIsNotEncoded() {
+        for (version in listOf("", "2.1", "2.1.0.1", "2.1.0-rc1", "02.1.0", "2.1.65536", "-1.0.0", "2.1.x")) {
+            val message = refusalOf { PairingCodec.encode(RealisticPairing.payload().copy(lenslyVersion = version), null) }
+            assertEquals(version, "A Lensly version is three numbers, such as 2.1.0.", message)
+        }
     }
 
     @Test
@@ -436,6 +480,7 @@ class PairingCodecTest {
         assertEquals(expected.addressBook, actual.addressBook)
         assertEquals(expected.signsCancel, actual.signsCancel)
         assertEquals(expected.mayAddSignatureKeys, actual.mayAddSignatureKeys)
+        assertEquals(expected.lenslyVersion, actual.lenslyVersion)
     }
 
     /** The message of the refusal that [block] throws, or a failure when [block] is accepted. */

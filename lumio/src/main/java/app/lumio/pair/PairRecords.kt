@@ -47,6 +47,16 @@ internal object PairRecords {
     /** The layout of [META_VERSION] for a wallet whose Lensly announced both features ([Meta.signsCancel] and [Meta.mayAddSignatureKeys]). */
     private const val META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS: Byte = 10
 
+    /**
+     * The first of the four layouts of [META_VERSION] for a wallet whose pairing carried the version of its Lensly ([Meta.lenslyVersion]). The version
+     * text follows the account names, with its length, so it takes the room of one more name. The version byte carries the two features:
+     * [SIGNS_CANCEL_BIT] and [MAY_ADD_SIGNATURE_KEYS_BIT] are added to this byte.
+     */
+    private const val META_VERSION_LENSLY_VERSION: Byte = 11
+    private const val SIGNS_CANCEL_BIT = 1
+    private const val MAY_ADD_SIGNATURE_KEYS_BIT = 2
+    private val META_VERSIONS_LENSLY_VERSION = META_VERSION_LENSLY_VERSION..META_VERSION_LENSLY_VERSION + SIGNS_CANCEL_BIT + MAY_ADD_SIGNATURE_KEYS_BIT
+
     /** The META layout of Lumio 1.1.0, which holds the address of each Ethereum account and no account names and no base. It is read, never written. */
     private const val META_VERSION_1_1: Byte = 4
 
@@ -111,7 +121,8 @@ internal object PairRecords {
      * cancel with every send; a record of version 6 or 4 reads as false. [mayAddSignatureKeys] is true when the wallet's pairing announced that its
      * Lensly may add keys to its signature responses; a record of version 6, 7 or 8 reads as false. [noNames] is true for a wallet whose accounts
      * carry no names: a record that Lumio 1.1.0 wrote, whose name lists are empty, and its rewrite, whose name lists hold one null per account.
-     * [written1_1] is true for a record that Lumio 1.1.0 wrote, which is read, never written.
+     * [written1_1] is true for a record that Lumio 1.1.0 wrote, which is read, never written. [lenslyVersion] is the version of the Lensly that the
+     * wallet's pairing carried, and null for a pairing without one, which every record of version 4 or 6 to 10 is.
      */
     class Meta(
         val fingerprint: Long,
@@ -127,6 +138,7 @@ internal object PairRecords {
         val mayAddSignatureKeys: Boolean = false,
         val noNames: Boolean = false,
         val written1_1: Boolean = false,
+        val lenslyVersion: String? = null,
     ) {
         val otherNames: List<List<String?>> get() = listOf(bitcoinNames, solanaNames, algorandNames)
     }
@@ -140,9 +152,11 @@ internal object PairRecords {
             "A wallet holds 0 to ${PairingCodec.MAX_ETHEREUM_ACCOUNTS} accounts."
         }
         require(meta.addresses1_1.isEmpty() && !meta.written1_1) { "Only Lumio 1.1.0 kept the addresses in the wallet record." }
-        require(!meta.noNames || (!meta.signsCancel && !meta.mayAddSignatureKeys && meta.otherNames.all { list -> list.all { it == null } })) {
-            "A wallet without names holds no name and no feature flag."
+        require(!meta.noNames || (!meta.signsCancel && !meta.mayAddSignatureKeys && meta.lenslyVersion == null && meta.otherNames.all { list -> list.all { it == null } })) {
+            "A wallet without names holds no name, no feature flag and no Lensly version."
         }
+        val lenslyVersion = meta.lenslyVersion?.toByteArray(Charsets.UTF_8)
+        require(lenslyVersion == null || lenslyVersion.size in 1..PairingCodec.MAX_NAME_BYTES) { "A Lensly version holds 1 to ${PairingCodec.MAX_NAME_BYTES} bytes." }
         val names = meta.otherNames.map { list -> list.map { it.orEmpty().toByteArray(Charsets.UTF_8) } }
         require(names.all { list -> list.all { it.size <= PairingCodec.MAX_NAME_BYTES } }) {
             "A name holds at most ${PairingCodec.MAX_NAME_BYTES} bytes."
@@ -152,12 +166,16 @@ internal object PairRecords {
         val namesBytes = names.sumOf { list -> META_COUNT_BYTES + list.sumOf { 1 + it.size } }
         val sameBase = meta.autoNameBase == meta.name
         val baseBytes = if (sameBase) 0 else base.size
-        val size = META_HEADER_BYTES + name.size + 1 + baseBytes + META_COUNT_BYTES + namesBytes
+        val size = META_HEADER_BYTES + name.size + 1 + baseBytes + META_COUNT_BYTES + namesBytes + (lenslyVersion?.let { 1 + it.size } ?: 0)
         require(size <= WalletRecordNames.META_CAPACITY) { "The account names take more room than the wallet record holds." }
         val buffer = ByteBuffer.allocate(size)
             .put(
                 when {
                     meta.noNames -> META_VERSION_NO_NAMES
+                    lenslyVersion != null -> (
+                        META_VERSION_LENSLY_VERSION + (if (meta.signsCancel) SIGNS_CANCEL_BIT else 0) +
+                            (if (meta.mayAddSignatureKeys) MAY_ADD_SIGNATURE_KEYS_BIT else 0)
+                        ).toByte()
                     meta.signsCancel && meta.mayAddSignatureKeys -> META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS
                     meta.signsCancel -> META_VERSION_SIGNS_CANCEL
                     meta.mayAddSignatureKeys -> META_VERSION_MAY_ADD_SIGNATURE_KEYS
@@ -177,23 +195,28 @@ internal object PairRecords {
                 if (text == "") buffer.put(CUT_AUTO_NAME.toByte()) else buffer.put(utf8.size.toByte()).put(utf8)
             }
         }
+        lenslyVersion?.let { buffer.put(it.size.toByte()).put(it) }
         return buffer.array()
     }
 
     fun decodeMeta(bytes: ByteArray): Meta {
         require(
-            bytes.size > META_HEADER_BYTES && bytes[0] in listOf(
-                META_VERSION,
-                META_VERSION_SIGNS_CANCEL,
-                META_VERSION_NO_NAMES,
-                META_VERSION_MAY_ADD_SIGNATURE_KEYS,
-                META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
-                META_VERSION_1_1,
-            ),
+            bytes.size > META_HEADER_BYTES && (
+                bytes[0] in META_VERSIONS_LENSLY_VERSION || bytes[0] in listOf(
+                    META_VERSION,
+                    META_VERSION_SIGNS_CANCEL,
+                    META_VERSION_NO_NAMES,
+                    META_VERSION_MAY_ADD_SIGNATURE_KEYS,
+                    META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
+                    META_VERSION_1_1,
+                )
+                ),
         ) { "Not a pairing record." }
         val version = bytes[0]
         val released = version == META_VERSION_1_1
         val noNames = released || version == META_VERSION_NO_NAMES
+        // The features that the version byte of a record with a Lensly version carries, and null for every other record.
+        val features = if (version in META_VERSIONS_LENSLY_VERSION) version - META_VERSION_LENSLY_VERSION else null
         val buffer = ByteBuffer.wrap(bytes)
         buffer.get()
         val fingerprint = buffer.int.toLong() and UINT32_MASK
@@ -219,15 +242,27 @@ internal object PairRecords {
         }
         require(addresses.all { evmAddressOf(it) == it }) { "Not a pairing record." }
         val (bitcoin, solana, algorand) = List(3) { if (released) emptyList() else namesIn(buffer) }
+        val lenslyVersion = features?.let { lenslyVersionIn(buffer) }
         require(!buffer.hasRemaining()) { "Not a pairing record." }
         require(!noNames || listOf(bitcoin, solana, algorand).all { list -> list.all { it == null } }) { "Not a pairing record." }
         return Meta(
             fingerprint, createdAtMs, name, autoNameBase, accountCount, bitcoin, solana, algorand, addresses,
-            signsCancel = version == META_VERSION_SIGNS_CANCEL || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
-            mayAddSignatureKeys = version == META_VERSION_MAY_ADD_SIGNATURE_KEYS || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS,
+            signsCancel = features?.let { it and SIGNS_CANCEL_BIT != 0 }
+                ?: (version == META_VERSION_SIGNS_CANCEL || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS),
+            mayAddSignatureKeys = features?.let { it and MAY_ADD_SIGNATURE_KEYS_BIT != 0 }
+                ?: (version == META_VERSION_MAY_ADD_SIGNATURE_KEYS || version == META_VERSION_SIGNS_CANCEL_AND_MAY_ADD_SIGNATURE_KEYS),
             noNames = noNames,
             written1_1 = released,
+            lenslyVersion = lenslyVersion,
         )
+    }
+
+    /** The Lensly version that follows the account names of a META record: its length, then its text. */
+    private fun lenslyVersionIn(buffer: ByteBuffer): String {
+        require(buffer.hasRemaining()) { "Not a pairing record." }
+        val length = buffer.get().toInt() and UNSIGNED_BYTE_MASK
+        require(length in 1..PairingCodec.MAX_NAME_BYTES && buffer.remaining() >= length) { "Not a pairing record." }
+        return ByteArray(length).also { buffer.get(it) }.toString(Charsets.UTF_8)
     }
 
     /**

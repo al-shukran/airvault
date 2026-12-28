@@ -40,7 +40,7 @@ class PairNamesFitTest {
                 last += "x"
                 val meta = PairRecords.Meta(
                     shape.fingerprint, shape.createdAtMs, shape.name, shape.autoNameBase, shape.ethereumCount,
-                    lists[0] + last, lists[1], lists[2],
+                    lists[0] + last, lists[1], lists[2], lenslyVersion = shape.lenslyVersion,
                 )
                 crossed = !agree(meta, "edge $case at ${last.length} bytes")
             }
@@ -49,7 +49,7 @@ class PairNamesFitTest {
 
     /** True when [meta] fits. Fails unless the island and the record agree on it. */
     private fun agree(meta: PairRecords.Meta, case: String): Boolean {
-        val lengths = meta.otherNames.flatten().map { it.orEmpty().toByteArray(Charsets.UTF_8).size }.toIntArray()
+        val lengths = (meta.otherNames.flatten() + listOfNotNull(meta.lenslyVersion)).map { it.orEmpty().toByteArray(Charsets.UTF_8).size }.toIntArray()
         val island = Islands.pairingNamesFit(
             meta.name.toByteArray(Charsets.UTF_8).size,
             PairRecords.baseRoom(meta.name, meta.autoNameBase),
@@ -60,7 +60,7 @@ class PairNamesFitTest {
         return island
     }
 
-    /** A META record of [lists] (Bitcoin, Solana, Algorand) with a random wallet name, base and Ethereum account count. */
+    /** A META record of [lists] (Bitcoin, Solana, Algorand) with a random wallet name, base, Ethereum account count and Lensly version. */
     private fun metaOf(random: Random, lists: List<List<String?>>): PairRecords.Meta {
         val name = "n".repeat(random.nextInt(1, PairingCodec.MAX_NAME_BYTES + 1))
         val base = when (random.nextInt(3)) {
@@ -68,7 +68,10 @@ class PairNamesFitTest {
             1 -> ""
             else -> "€".repeat(random.nextInt(0, PairingCodec.MAX_NAME_BYTES / 3 + 1))
         }
-        return PairRecords.Meta(1L, 0L, name, base, random.nextInt(0, PairingCodec.MAX_ETHEREUM_ACCOUNTS + 1), lists[0], lists[1], lists[2])
+        return PairRecords.Meta(
+            1L, 0L, name, base, random.nextInt(0, PairingCodec.MAX_ETHEREUM_ACCOUNTS + 1), lists[0], lists[1], lists[2],
+            lenslyVersion = listOf(null, "2.1.0", "65535.65535.65535").random(random),
+        )
     }
 
     /** An account name as the record stores it: none, an Auto-Name cut as the pairing cuts it (empty), or a custom name of 1 to 96 bytes. */

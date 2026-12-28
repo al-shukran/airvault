@@ -40,6 +40,7 @@ data class PairingAccount(
  * when the Lensly announced that its signature responses may carry map keys beyond the ones this app knows (feature 2 of version 9), and false
  * for every code without that feature. Only a pairing that announced feature 2 may answer with an unknown key; a reader refuses one from any
  * other ([app.lensly.core.ur.EthSignature.decode], [app.lensly.core.ur.SolSignature.decode], [app.lensly.core.ur.AlgoSignature.decode]).
+ * [lenslyVersion] is the version of the Lensly that wrote the code, such as "2.1.0", and null for a code that carries none.
  */
 data class PairingPayload(
     val fingerprint: Long,
@@ -49,6 +50,7 @@ data class PairingPayload(
     val addressBook: List<AddressBookEntry> = emptyList(),
     val signsCancel: Boolean = false,
     val mayAddSignatureKeys: Boolean = false,
+    val lenslyVersion: String? = null,
 )
 
 /** Compresses the body of a pairing. Lensly passes Google's Brotli encoder. */
@@ -76,6 +78,9 @@ fun interface BrotliDecompressor {
  *    ignores a feature number it does not know. Feature 1: Lensly signs a cancel with every send ([PairingPayload.signsCancel]).
  *    Feature 2: Lensly may add keys to its signature responses ([PairingPayload.mayAddSignatureKeys]); a reader ignores a key it does not know
  *    from such a Lensly and refuses one from any other.
+ *    A feature from 2^48 to 2^49 - 1 is the version of the Lensly that wrote the code ([PairingPayload.lenslyVersion]): 2^48 + major × 2^32 +
+ *    minor × 2^16 + patch, each part 0 to 65535. A code carries at most one. It is a feature number and not a field of its own because a released
+ *    reader of version 9 ignores a feature it does not know and refuses a key it does not know.
  *    A code with no feature is written as version 8, byte for byte as before, so every reader of version 8 reads it.
  *  - body, once it is decompressed: { 2: fingerprint (uint32), 3: name, 4: auto-name base (may be empty), 5: [run],
  *    6: [label or group] (optional: absent when no account has a label or group), 7: [address] (optional: absent when the Address Book is empty) }
@@ -112,6 +117,9 @@ object PairingCodec {
      * feature, code reads an unknown map key as one to ignore; without it, code refuses an unknown map key.
      */
     const val FEATURE_MAY_ADD_SIGNATURE_KEYS = 2L
+
+    /** The first of the feature numbers that carry the version of Lensly: this number plus the version's three parts, 16 bits each. */
+    const val FEATURE_LENSLY_VERSION = 1L shl 48
 
     /** The most feature numbers one code carries. */
     const val MAX_FEATURES = 32
@@ -170,6 +178,9 @@ object PairingCodec {
     private const val ED25519_SLIP10_CODE = 1L
     private const val ED25519_BIP32_CODE = 2L
     private const val DEFAULT_KIND_CODE = 0L
+    private const val VERSION_PART_BITS = 16
+    private const val VERSION_PART_MAX = 0xFFFFL
+    private val VERSION_TEXT = Regex("(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})\\.(0|[1-9][0-9]{0,4})")
 
     /**
      * The frames of the pairing [payload]: one code when it fits, otherwise the uncoded parts of an animated code. [brotli] compresses
@@ -200,6 +211,7 @@ object PairingCodec {
         val features = buildList {
             if (payload.signsCancel) add(FEATURE_SIGNS_CANCEL)
             if (payload.mayAddSignatureKeys) add(FEATURE_MAY_ADD_SIGNATURE_KEYS)
+            payload.lenslyVersion?.let { add(requireNotNull(versionFeatureOf(it))) }
         }
         // A code with no feature stays version 8, byte for byte, so a reader of version 8 (Lumio 1.1.0) still reads it.
         val version = if (features.isEmpty()) VERSION_WITHOUT_FEATURES else VERSION
@@ -238,6 +250,7 @@ object PairingCodec {
                 bodyFieldsOf(envelope, brotli),
                 signsCancel = FEATURE_SIGNS_CANCEL in features,
                 mayAddSignatureKeys = FEATURE_MAY_ADD_SIGNATURE_KEYS in features,
+                lenslyVersion = lenslyVersionOf(features),
             )
         } catch (e: IllegalArgumentException) {
             throw IllegalArgumentException(NOT_A_PAIRING, e)
@@ -252,6 +265,22 @@ object PairingCodec {
         val features = items(item, MAX_FEATURES).map { uintValue(it, Long.MAX_VALUE) }
         if (features.zipWithNext().any { (before, after) -> after <= before }) refuse()
         return features
+    }
+
+    /** The feature number that carries [version], or null when [version] is not three numbers of 0 to 65535 with no leading zero, such as "2.1.0". */
+    private fun versionFeatureOf(version: String): Long? {
+        val parts = VERSION_TEXT.matchEntire(version)?.groupValues?.drop(1)?.map { it.toLong() } ?: return null
+        if (parts.any { it > VERSION_PART_MAX }) return null
+        return FEATURE_LENSLY_VERSION + parts.fold(0L) { number, part -> (number shl VERSION_PART_BITS) + part }
+    }
+
+    /** The version of Lensly that [features] carry, or null when they carry none. More than one refuses the code. */
+    private fun lenslyVersionOf(features: List<Long>): String? {
+        val versions = features.filter { it in FEATURE_LENSLY_VERSION until 2 * FEATURE_LENSLY_VERSION }
+        if (versions.size > 1) refuse()
+        return versions.firstOrNull()?.let { number ->
+            listOf(2, 1, 0).joinToString(".") { part -> (number shr part * VERSION_PART_BITS and VERSION_PART_MAX).toString() }
+        }
     }
 
     /** The fields 2 to 7 of the body, read from the fields of its [envelope] and decompressed with [brotli] when it is compressed. */
@@ -276,7 +305,7 @@ object PairingCodec {
     }
 
     /** The pairing of the fields 2 to 7 of a body, and the features its envelope announced. */
-    private fun payloadOf(fields: Map<Long, Cbor>, signsCancel: Boolean, mayAddSignatureKeys: Boolean): PairingPayload {
+    private fun payloadOf(fields: Map<Long, Cbor>, signsCancel: Boolean, mayAddSignatureKeys: Boolean, lenslyVersion: String?): PairingPayload {
         val fingerprint = uintValue(required(fields, 2L), UINT32_MAX)
         val autoNameBase = textOf(required(fields, 4L), 0, MAX_NAME_BYTES)
         val dictionary = fields[6L]?.let { items(it, MAX_DICTIONARY).map { item -> textOf(item, 1, MAX_LABEL_BYTES) } } ?: emptyList()
@@ -288,6 +317,7 @@ object PairingCodec {
             addressBook = fields[7L]?.let { book -> items(book, MAX_ADDRESS_BOOK).map { decodeAddress(it) } } ?: emptyList(),
             signsCancel = signsCancel,
             mayAddSignatureKeys = mayAddSignatureKeys,
+            lenslyVersion = lenslyVersion,
         )
         validate(payload)
         return payload
@@ -543,6 +573,7 @@ object PairingCodec {
             account.group?.let { require(isPlain(it, 1, MAX_LABEL_BYTES)) { "A group is 1 to $MAX_LABEL_BYTES bytes." } }
         }
         val distinct = payload.accounts.flatMap { listOfNotNull(it.label, it.group) }.distinct()
+        payload.lenslyVersion?.let { require(versionFeatureOf(it) != null) { "A Lensly version is three numbers, such as 2.1.0." } }
         require(distinct.size <= MAX_DICTIONARY) { "A pairing carries at most $MAX_DICTIONARY distinct labels and groups." }
         require(payload.addressBook.size <= MAX_ADDRESS_BOOK) { "A pairing carries at most $MAX_ADDRESS_BOOK Address Book entries." }
         for (entry in payload.addressBook) {
