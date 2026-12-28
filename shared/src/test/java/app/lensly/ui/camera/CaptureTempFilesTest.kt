@@ -5,6 +5,8 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.impl.ImageCaptureConfig
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.lang.reflect.InvocationTargetException
+import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -106,5 +108,25 @@ class CaptureTempFilesTest {
         clearCaptureTemps(folder.root).get(5, TimeUnit.SECONDS)
 
         assertEquals(false, temp.exists())
+    }
+
+    @Test
+    fun theTempFileThatExifInterfaceCreatesIsCleared() {
+        // ExifInterface's own naming, so a new version that names the file otherwise fails here. It keeps its temp file, and names it in the error,
+        // when it can write neither the new image nor the old one back, so the photo is made read-only after it is read.
+        val jpeg = folder.newFile("photo.jpg").apply { writeBytes(byteArrayOf(-1, -40, -1, -39)) }
+        val type = Class.forName("androidx.exifinterface.media.ExifInterface")
+        val exif = type.getConstructor(File::class.java).newInstance(jpeg)
+        assertTrue(jpeg.setWritable(false))
+        val failure = assertFailsWith<InvocationTargetException> { type.getMethod("saveAttributes").invoke(exif) }
+        val kept = File(failure.targetException.message.orEmpty().substringAfter("Original file is stored in "))
+        assertTrue(kept.isFile, "ExifInterface named no temp file: ${failure.targetException.message}")
+        // The library puts it in the JVM's temp folder. It moves, under the name the library gave it, into the folder that is cleared here.
+        val temp = File(folder.root, kept.name)
+        Files.move(kept.toPath(), temp.toPath())
+
+        clearCaptureTemps(folder.root).get(5, TimeUnit.SECONDS)
+
+        assertEquals(false, temp.exists(), "ExifInterface's temp file ${temp.name} was not cleared")
     }
 }
