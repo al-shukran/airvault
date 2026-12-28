@@ -15,6 +15,7 @@
 #   check-compose-test-rule.sh   a unit test imports the v1 Compose test rule (#4346)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools, NDK and signing-certificate digests, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   ci.yml secrets scan          (scan_guard) the scan step passes the base commit's ignore list and --ignore-gitleaks-allow, and reads the git directory (#3670)
 #   check-release-cert.sh        the DER SHA-256 of apksigner's single PEM signing certificate, refusing v3.1 rotation, multiple signers and a crafted DN that injects a pinned digest line (GHSA-4f29-vvrj-jc8w)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
 #   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
@@ -925,8 +926,7 @@ expect_environment_error "a release build that does not check its APK for Log ca
 mutate release.yml "(.jobs.build.steps[] | $dex_step | .run) = \"true\" | (.jobs.rebuild.steps[] | $dex_step | .run) = \"true\""
 expect_environment_error "a release build whose Log check runs nothing" 'build must run the step'
 # --- ci.yml, the secrets scan (#3670): the ignore list is the base commit's .gitleaksignore (empty when it has none), inline
-# gitleaks:allow comments are not honored, and the scan reads the git directory. gitleaks also reads the .gitleaksignore of the
-# directory it scans, so a scan of the checkout would take the pull request's copy.
+# gitleaks:allow comments are not honored, and the scan reads the git directory.
 scan_guard() {
     # scan_guard <ci.yml>: error: unless the scan step passes the base-commit ignore list and scans the git directory.
     local run
