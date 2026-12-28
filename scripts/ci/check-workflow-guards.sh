@@ -9,12 +9,14 @@
 # than GITHUB_TOKEN, in the same job, so an off-master tag is never signed (#624, #1408). Every job that reads a signing secret
 # also has environment: release (whose tag rules keep a branch workflow from reading the secrets), contents: read as its only
 # permission, no Gradle, the secrets of one app only (#1493, GitHub advisory on repository-level signing secrets) and no step
-# other than the seven of SIGN_STEPS (#1531, #1532, #3651). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
+# other than the seven of SIGN_STEPS (#1531, #1532, #3651). The build job checks the APK it built for android.util.Log calls with
+# scripts/ci/check-release-dex-log.sh, before any job signs it (check_dex_log). release-needs-rebuild (check_rebuild): each sign job needs build, rebuild and
 # verify_rebuild; rebuild repeats build's steps on its own runner, and both hold only what the allow-list in check_rebuild names (no
 # cache, artifact, container, token or other run's output); verify_rebuild fails unless both reported the same unsigned SHA-256 (#1944). CMakeLists.txt keeps the prefix-map and build-id flags the rebuild match needs (check (d)).
 #
 # ci.yml: the secrets scan reads .gitleaks.toml from a base commit, never the checkout (#3670). codeql-command.yml: the on-demand gate
-# refuses a pull request head outside this repository (#3674, #3662).
+# refuses a pull request head outside this repository (#3674, #3662), and the case of its trust step lists only OWNER, MEMBER and
+# COLLABORATOR.
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
 # any pull request or push with its head commit (#1604). The checks job keeps its Kani scope step and its Kani step (#2596). check_ci pins
@@ -109,6 +111,12 @@ gate_trimmed=$(sed 's/^[[:space:]]*//' <<<"$gate_run")
 if ! grep -qxF '[ "$head_repo" = "$GH_REPO" ] || deny "the pull request head is not in this repository"' <<<"$gate_trimmed"; then
     fail "codeql-command.yml: the on-demand gate does not refuse a pull request head outside this repository (#3674, #3662)"
 fi
+trust_case=$(sed -n '/^case "$ASSOCIATION" in$/,/^esac$/p' <<<"$gate_trimmed")
+expected_case='case "$ASSOCIATION" in
+OWNER|MEMBER|COLLABORATOR) ;;
+*) deny "no repository permission was looked up" ;;
+esac'
+[ "$trust_case" = "$expected_case" ] || fail "codeql-command.yml: the case of the on-demand gate's trust step is not exactly: $expected_case"
 
 # (f) codeql-command.yml: the concurrency group is exactly the trusted-/run-codeql gate, as comment-run.yml's is in (a). The
 # trusted-association list stays in it: a commenter outside the list gets a group of its own and cannot cancel a running request.
@@ -234,6 +242,12 @@ BUILD_TOOLS_ENV = "ANDROID_BUILD_TOOLS_VERSION"
 BUILD_TOOLS_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 BUILD_TOOLS_STEP = "Use the pinned Android build-tools"
 NDK_RUN = "bash scripts/ci/install-ndk.sh"
+# build's check of the APK it made, before anything signs it; rebuild repeats it (check_rebuild).
+DEX_LOG_STEP = {
+    "name": "Check the release APK for Log calls",
+    "env": {"MODULE": "$" + "{{ steps.tag.outputs.module }}"},
+    "run": 'bash scripts/ci/check-release-dex-log.sh "$MODULE/build/outputs/apk/release/$MODULE-release-unsigned.apk"',
+}
 # The job that waits for the release environment approval before any job that can write runs (#3827). It has no permissions and no
 # code, so the environment's keystore secrets reach no job that writes.
 APPROVE_JOB = "approve_publish"
@@ -664,6 +678,14 @@ def check_ndk(jobs):
             errors.append("release.yml %s must run `%s` (a step with only name and run) before its first Gradle step, so the native libraries are built with the NDK of the recorded archive hash (#3826)" % (name, NDK_RUN))
 
 
+def check_dex_log(jobs):
+    build = jobs.get("build") if isinstance(jobs.get("build"), dict) else {}
+    steps = build.get("steps") or []
+    built = next((i for i, s in enumerate(steps) if isinstance(s, dict) and "gradlew" in str(s.get("run", ""))), len(steps))
+    if DEX_LOG_STEP not in steps[built + 1 :]:
+        errors.append("release.yml build must run the step %r after its Gradle step, so no APK that calls Log is signed" % (DEX_LOG_STEP,))
+
+
 def check_ndk_script(path):
     # The NDK version install-ndk.sh records is the ndkVersion of both apps, so a bump of the pin cannot skip the archive hash (#3826).
     try:
@@ -723,6 +745,7 @@ def check_release(doc):
     else:
         check_build_tools(doc.get("jobs", {}), env[BUILD_TOOLS_ENV])
     check_ndk(doc.get("jobs", {}))
+    check_dex_log(doc.get("jobs", {}))
     check_cert_pin(doc.get("jobs", {}))
     check_writers("release.yml", doc, release=True)
     check_published(doc.get("jobs", {}))

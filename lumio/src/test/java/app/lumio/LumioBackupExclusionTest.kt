@@ -14,7 +14,8 @@ import org.w3c.dom.Element
  */
 class LumioBackupExclusionTest {
 
-    private val appDomains = setOf("root", "file", "database", "sharedpref")
+    private val appDomains =
+        setOf("root", "file", "database", "sharedpref", "device_root", "device_file", "device_database", "device_sharedpref")
 
     @Test
     fun thePackagedManifestSetsAllowBackupToFalseAndNamesTheRules() {
