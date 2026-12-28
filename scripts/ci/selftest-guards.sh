@@ -905,6 +905,19 @@ mutate codeql-command.yml 'sed:s/OWNER|MEMBER|COLLABORATOR) ;;/OWNER|MEMBER|COLL
 expect_environment_error "a longer association list in the CodeQL trust step" 'trust step is not exactly'
 mutate codeql-command.yml '(.jobs.gate.steps[] | select(.id == "trust") | .run) |= sub("(?m)^esac$", "  *) ;;\nesac")'
 expect_environment_error "another arm in the association case of the CodeQL trust step" 'trust step is not exactly'
+# --- the permission case of the two comment gates (codeql-command.yml and comment-run.yml): wider, gone or no longer refusing.
+for workflow in codeql-command.yml comment-run.yml; do
+    mutate "$workflow" 'sed:s/admin|maintain|write) ;;/admin|maintain|write|triage) ;;/'
+    expect_environment_error "a longer permission list in $workflow" 'permission case of .* is not exactly'
+done
+mutate codeql-command.yml 'sed:/case "\$permission" in/,/esac/d'
+expect_environment_error "a CodeQL gate without the permission case" 'permission case of .* is not exactly'
+mutate codeql-command.yml 'sed:s/\*) deny "repository permission is \$permission" ;;/*) ;;/'
+expect_environment_error "a CodeQL gate that admits any permission" 'permission case of .* is not exactly'
+mutate comment-run.yml 'sed:/case "\$perm" in/,/esac/d'
+expect_environment_error "a comment-run gate without the permission case" 'permission case of .* is not exactly'
+mutate comment-run.yml 'sed:/only write access may trigger/{n;d;}'
+expect_environment_error "a comment-run gate that does not stop on another permission" 'permission case of .* is not exactly'
 # --- release.yml: build checks the APK it made for Log calls, after its Gradle step (#4397); rebuild repeats it.
 dex_step='select(.name == "Check the release APK for Log calls")'
 mutate release.yml "del(.jobs.build.steps[] | $dex_step) | del(.jobs.rebuild.steps[] | $dex_step)"
