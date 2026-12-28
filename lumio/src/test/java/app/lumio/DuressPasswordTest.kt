@@ -30,6 +30,7 @@ import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
 import app.lumio.ui.firstrun.NewPasswordProblem
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.SecretKey
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -242,8 +243,30 @@ class DuressPasswordTest {
             files = names.map { decoy.vaultRecordFileForTesting(it) }
         }
         assertEquals(DuressResult.Enabled, result)
+        // The set leaves a run on another thread that rewrites every record file, which would put back a file deleted meanwhile.
+        vault.awaitPhotoCopies()
         gate.lock()
         return files
+    }
+
+    // #4433: the last write of a set runs in the background and rewrites every record file, so it can put back one that a test deletes meanwhile.
+    @Test
+    fun theDecoyRecordFilesAreGivenAfterTheLastWriteOfTheSet() = runBlocking {
+        create()
+        val lastWrite = AtomicBoolean()
+        photoMarkHookForTesting = {
+            if (it == null) {
+                Thread.sleep(200)
+                lastWrite.set(true)
+            }
+        }
+        try {
+            setDuressKeepingTheDecoyRecordFile()
+        } finally {
+            photoMarkHookForTesting = null
+        }
+
+        assertTrue(lastWrite.get())
     }
 
     /** Unlocks with [DURESS], which promotes the decoy, and reads its transaction settings. */
