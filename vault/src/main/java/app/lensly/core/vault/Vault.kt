@@ -1420,10 +1420,12 @@ class Vault constructor(
                 } catch (e: Exception) {
                     // The slots of a committed decoy must leave the list, or its wallets could be taken for unused slots. Only the old file and
                     // the file of a drop are known to hold no such decoy. A password change since the setup leaves a file that the journal does not name.
-                    if (inPlace != setup.oldDigest && inPlace != journal.setup?.dropDigest) throw e
+                    if (inPlace != setup.oldDigest && inPlace != journal.setup?.dropDigest) {
+                        throw e as? VaultException ?: VaultException("The wallet slots could not be saved.", e)
+                    }
                 }
-                // Under a file that the journal does not name, the slots are then in no list and not recorded: the real vault's key cannot tell the
-                // decoy's wallets from the slots it did not use. The next setup or removal lists the unused ones again (see [purgeUnowned]).
+                // Under a file that the journal does not name, the slots are then not in the real vault's list and not recorded: its key cannot tell
+                // the decoy's wallets from the slots it did not use. The next setup or removal lists the unused ones again (see [purgeUnowned]).
             }
             if (!finishOwedCleanup(vaultKey, session.side, journal.owedUnder(inPlace), inPlace)) return true
             bestEffort { file.delete() }

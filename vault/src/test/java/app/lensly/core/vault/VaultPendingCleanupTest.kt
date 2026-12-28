@@ -392,14 +392,21 @@ class VaultPendingCleanupTest {
     }
 
     @Test
-    fun aJournalOfTheLastReleaseStaysUntilItsSlotsLeaveTheListAfterAnAppPasswordChange() {
-        val decoyWallet = stopWithAJournalOfVersion2(committed = true, passwordChanged = true)
+    fun aJournalOfTheLastReleaseStaysUntilItsSlotsLeaveTheList() = assertJournalStaysUntilItsSlotsLeaveTheList(passwordChanged = false)
+
+    @Test
+    fun aJournalOfTheLastReleaseStaysUntilItsSlotsLeaveTheListAfterAnAppPasswordChange() =
+        assertJournalStaysUntilItsSlotsLeaveTheList(passwordChanged = true)
+
+    private fun assertJournalStaysUntilItsSlotsLeaveTheList(passwordChanged: Boolean) {
+        val password = if (passwordChanged) OTHER else APP
+        val decoyWallet = stopWithAJournalOfVersion2(committed = true, passwordChanged = passwordChanged)
         WalletPad.writeHookForTesting = { throw IOException("forced") }
-        assertFailsWith<IOException> { newProcessUnlocked(OTHER) }
+        assertFailsWith<VaultException> { newProcessUnlocked(password) }
         assertTrue(journal().isFile, "the journal is kept")
         WalletPad.writeHookForTesting = null
 
-        real = newProcessUnlocked(OTHER)
+        real = newProcessUnlocked(password)
         assertFalse(decoyWallet in freeSlots(), "the live decoy's folder is no unused slot")
         assertFalse(journal().exists(), "the journal is done")
         assertOpensDecoy(DURESS, decoyWallet)
