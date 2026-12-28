@@ -37,7 +37,7 @@ sealed interface DuressResult {
 
     /**
      * The new vault key file could not be written and read back, or the decoy could not be made. The vault is as it was, unless the undo
-     * of a half-made decoy failed and its erase is only owed: then the next gate erases it.
+     * of the decoy failed: then the next unlock undoes it, or, for a decoy with half-made records, the next gate erases the vault.
      */
     data object Failed : DuressResult
 
