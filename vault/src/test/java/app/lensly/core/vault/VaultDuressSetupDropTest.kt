@@ -28,9 +28,10 @@ class VaultDuressSetupDropTest {
 
     /** The saves of the failure state that still succeed. At 0 no new `unlock.bin` can be committed. */
     private var savesLeft = Int.MAX_VALUE
+    private var refusal = { VaultException("The Keystore refused the key.") }
     private val keys = object : VaultKeys by memory {
         override fun createFailureMacKey(seq: Long): SecretKey {
-            if (savesLeft-- <= 0) throw VaultException("The Keystore refused the key.")
+            if (savesLeft-- <= 0) throw refusal()
             return memory.createFailureMacKey(seq)
         }
     }
@@ -136,6 +137,74 @@ class VaultDuressSetupDropTest {
         unlocked(OTHER).also { assertEquals(wallets, it.listWallets().toSet()) }.close()
     }
 
+    @Test
+    fun aNewDuressSetupThatFailsBeforeItsCommitFinishesTheDropFirst() {
+        assertEquals(DuressResult.Failed, failThePhotoStep())
+
+        // This setup never replaces the slot itself, so only the owed drop can.
+        assertEquals(DuressResult.DecoyEmpty, runBlocking { vault.setDuress(real, OTHER.toCharArray()) {} })
+        real.close()
+
+        assertFinishedBy(unlocked())
+        assertRejected(OTHER)
+    }
+
+    @Test
+    fun aNewDuressSetupAfterAnOwedDropIsEnabled() {
+        assertEquals(DuressResult.Failed, failTheUnusedListStep())
+
+        var decoyWallet = ""
+        assertEquals(DuressResult.Enabled, runBlocking { vault.setDuress(real, OTHER.toCharArray()) { decoyWallet = it.createWallet() } })
+        assertFalse(vault.duressUnfinished)
+        runBlocking { vault.awaitPhotoCopies() }
+        real.close()
+
+        assertRejected(DURESS)
+        unlocked().also { assertEquals(wallets, it.listWallets().toSet()) }.close()
+        val promoted = unlocked(OTHER)
+        runBlocking { vault.awaitCleanup() }
+        assertEquals(listOf(decoyWallet), promoted.listWallets())
+        promoted.close()
+    }
+
+    @Test
+    fun anAppPasswordChangeIsRefusedWhileTheDropStillFails() = assertRefusedWhileTheDropStillFails {
+        vault.rekey(real, OTHER.toCharArray())
+    }
+
+    @Test
+    fun aNewDuressSetupIsRefusedWhileTheDropStillFails() = assertRefusedWhileTheDropStillFails {
+        vault.setDuress(real, OTHER.toCharArray()) { it.createWallet() }
+    }
+
+    @Test
+    fun aRemovalFinishesTheDropFirst() {
+        assertEquals(DuressResult.Failed, failTheUnusedListStep())
+
+        runBlocking {
+            vault.removeDuress(real)
+            vault.awaitPhotoCopies()
+        }
+        assertFalse(journal().exists(), "the removal finished the drop, not the next unlock")
+        real.close()
+
+        assertFinishedBy(unlocked())
+    }
+
+    @Test
+    fun aLockDuringTheDropAfterAFailedUnusedListStepIsFinishedByALaterUnlock() {
+        refusal = { VaultDeviceLockedException() }
+        assertFailsWith<VaultDeviceLockedException> { failTheUnusedListStep() }
+        assertKeptThenFinishedByANewProcess()
+    }
+
+    @Test
+    fun aLockDuringTheDropAfterAFailedPhotoStepIsFinishedByALaterUnlock() {
+        refusal = { VaultDeviceLockedException() }
+        assertFailsWith<VaultDeviceLockedException> { failThePhotoStep() }
+        assertKeptThenFinishedByANewProcess()
+    }
+
     private fun setDuress(): DuressResult = runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
 
     /** The real vault's unused list cannot be written after the commit, and neither can a new `unlock.bin`. */
@@ -172,6 +241,25 @@ class VaultDuressSetupDropTest {
             photoPrivateKeyHookForTesting = null
             savesLeft = Int.MAX_VALUE
         }
+    }
+
+    private fun assertRefusedWhileTheDropStillFails(change: suspend () -> Unit) {
+        assertEquals(DuressResult.Failed, failThePhotoStep())
+        val key = layout.vaultKey.readBytes()
+        // Only the drop's own save fails, so a change that went on after it would be committed.
+        savesLeft = 0
+        refusal = {
+            savesLeft = Int.MAX_VALUE
+            VaultException("The Keystore refused the key.")
+        }
+
+        assertFailsWith<VaultException> { runBlocking { change() } }
+
+        assertTrue(savesLeft > 0, "the drop was tried again")
+        assertTrue(layout.vaultKey.readBytes().contentEquals(key), "the vault was not changed")
+        assertTrue(journal().isFile, "the drop stays owed")
+        assertKeptThenFinishedByANewProcess()
+        assertRejected(OTHER)
     }
 
     private fun assertKept() {
