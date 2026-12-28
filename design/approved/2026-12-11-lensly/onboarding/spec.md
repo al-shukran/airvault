@@ -1143,7 +1143,7 @@ Day frame (`d`). All numbers in dp, measured from the render. `gap` is the space
 | lead | 1 | 20 | 160 | 371.4 | 22 | 12 | Insert removable storage with a signed packa |
 | sub | 1 | 20 | 190 | 371.4 | 54 | 8 | A package adds networks and tokens, and sets |
 | installed | 1 | 20 | 264 | 371.4 | 14 | 20 | INSTALLED · SEQUENCE 7 |
-| counts | 1 | 20 | 282 | 371.4 | 20 | 4 | +1 NETWORKS +1 TOKENS |
+| counts | 1 | 20 | 282 | 371.4 | 20 | 4 | 1 NETWORKS  1 TOKENS |
 | net | 1 | 20 | 332 | 371.4 | 40 | 0 | L Linea · chain 59144 |
 | token | 1 | 20 | 398 | 371.4 | 40 | 0 | USDC · chain 59144 |
 | footer | 1 | 0 | 878.3 | 411.4 | 76 | 440.3 | Choose File |
