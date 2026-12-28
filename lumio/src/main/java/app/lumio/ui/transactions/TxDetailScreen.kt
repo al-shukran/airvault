@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,12 +35,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.lensly.app.AddressBookEntry
@@ -553,10 +556,14 @@ private fun Sectioned(label: String) {
     ClearAirEyebrow(text = label, modifier = Modifier.padding(start = ClearAirSpacing.gutter, top = ClearAirSpacing.md))
 }
 
-/** The initials in a circle: a sunk disc for a known party, and a dashed ring for one that is not in the address book. */
+/**
+ * The initials in a circle: a sunk disc for a known party, and a dashed ring for one that is not in the address book. The letters are sized in the disc's
+ * own pixels, not the system font scale, so both stay in it at a large font scale.
+ */
 @Composable
 internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DISC, textStyle: TextStyle = ClearAirType.label, ring: Dp = 1.6.dp, textColor: Color? = null) {
     val palette = LocalClearAirPalette.current
+    val density = LocalDensity.current
     Box(modifier = Modifier.size(size), contentAlignment = Alignment.Center) {
         if (known) {
             Box(modifier = Modifier.fillMaxSize().clip(CircleShape).background(palette.raised))
@@ -570,7 +577,9 @@ internal fun Monogram(text: String, known: Boolean = true, size: Dp = ADDRESS_DI
                 )
             }
         }
-        Text(text = text, style = textStyle, color = textColor ?: palette.ink)
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            Text(text = text, style = textStyle, color = textColor ?: palette.ink)
+        }
     }
 }
 

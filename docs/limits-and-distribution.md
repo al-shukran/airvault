@@ -72,6 +72,7 @@ Its limits:
 - **Photos and videos stay.** The Decoy Vault gets a copy of everything you took with the camera, including shots taken before you set the password (`shared/src/main/java/app/lensly/ui/camera/PhotoStore.kt`, `Vault.kt`). Delete what must not be seen.
 - **Biometric unlock goes around it (Lumio).** With Device Protection on, your fingerprint or face opens your real vault with no password, so someone who can force that does not need a password. Turn it off if you rely on the Duress Password. After a Duress unlock it stays on and opens the decoy (`vault/src/main/java/app/lensly/core/vault/BiometricUnlock.kt`, `Vault.kt`).
 - **Lumio shows whether one is set.** The Security page reads Set or Not Set to anyone who has Lumio unlocked (`lumio/src/main/java/app/lumio/ui/settings/SettingsPages.kt`).
+- **A failed setup can leave it set.** If a failed setup could not record that it still has to be undone, and the app ends before your vault is next unlocked, the new Duress Password can stay set (`vault/src/main/java/app/lensly/core/vault/Vault.kt`, `installDecoy`).
 - **Each app has its own.** Using it in Lensly changes nothing on the Lumio phone, which still holds pairings to your real accounts. Set one in Lumio too if you need it there.
 - **Traces can remain.** The erase has the limits in [Residual Traces](#residual-traces).
 

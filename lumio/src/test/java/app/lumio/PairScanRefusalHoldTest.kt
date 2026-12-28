@@ -4,7 +4,9 @@ import android.Manifest
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Handler
 import android.os.Looper
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -12,6 +14,8 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.Text
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -58,10 +62,13 @@ import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Rule
@@ -157,6 +164,19 @@ class PairScanRefusalHoldTest {
         compose.onNodeWithText(refusal).assertDoesNotExist()
         compose.mainClock.advanceTimeBy(HOLD_MS)
         compose.onNodeWithText(SCAN_STALLED).assertExists()
+    }
+
+    /** A part is read and drawn also after an earlier test of the sandbox lost a dispatch of Compose's main dispatcher, so it never runs again. */
+    @Test
+    fun aPartIsDrawnAfterALostComposeDispatch() {
+        val code = UREncoder.encode(UR(PairingCodec.UR_TYPE, byteArrayOf(0x01)))
+        val refusal = assertIs<ScanStep.Refused>(PairScan().onText(code)).reason
+
+        withALostDispatch {
+            showScan(testVaultGate(newVault()), listOf(code))
+            readPart()
+            compose.onNodeWithText(refusal).assertExists()
+        }
     }
 
     /** With no refusal on screen, the stall hint still shows when no part comes. */
@@ -273,7 +293,25 @@ class PairScanRefusalHoldTest {
         compose.mainClock.advanceTimeBy(PART_MS)
         assertTrue(postedSteps.tryAcquire(WAIT_MS, TimeUnit.MILLISECONDS), "the part was not decoded")
         shadowOf(Looper.getMainLooper()).idle()
+        // The recomposer is told of the step's writes here, not through Compose's main dispatcher. An earlier test of this sandbox can leave that dispatcher
+        // waiting for a message that Robolectric removed between the tests, and then the one frame below draws nothing new.
+        Snapshot.sendApplyNotifications()
         compose.mainClock.advanceTimeByFrame()
+    }
+
+    /** Runs [block] with Compose's main dispatcher as an earlier test can leave it: waiting to run, with its message and its frame callback removed. */
+    private fun withALostDispatch(block: () -> Unit) {
+        val dispatcher = AndroidUiDispatcher.Main[ContinuationInterceptor] as AndroidUiDispatcher
+        fun field(name: String) = AndroidUiDispatcher::class.java.getDeclaredField(name).apply { isAccessible = true }.get(dispatcher)
+        val run = field("dispatchCallback") as Runnable
+        CoroutineScope(AndroidUiDispatcher.Main).launch {}
+        (field("handler") as Handler).removeCallbacks(run)
+        dispatcher.choreographer.removeFrameCallback(run as Choreographer.FrameCallback)
+        try {
+            block()
+        } finally {
+            run.run()
+        }
     }
 
     /**

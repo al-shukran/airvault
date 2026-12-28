@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotSelected
@@ -61,14 +62,14 @@ class ConnectSheetTest {
     private val connected = mutableListOf<String>()
     private var declined = 0
 
-    private fun show(listed: Boolean, host: String = "app.aave.com", fontScale: Float = 1f) = compose.setContent {
+    private fun show(listed: Boolean, host: String = "app.aave.com", fontScale: Float = 1f, offered: List<SiteAccount> = accounts) = compose.setContent {
         CompositionLocalProvider(LocalReducedMotion provides true, LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
             ClearAirTheme {
                 ConnectSheet(
                     visible = true,
                     host = host,
                     network = "Ethereum",
-                    accounts = accounts,
+                    accounts = offered,
                     listed = listed,
                     onConnect = { connected.add(it) },
                     onDecline = { declined++ },
@@ -164,6 +165,19 @@ class ConnectSheetTest {
         compose.onNodeWithText("Change").performClick()
         compose.onNodeWithText("Demo 0").assertIsSelected().assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
         compose.onNodeWithText("Demo 1").assertIsNotSelected()
+    }
+
+    @Test
+    fun theAccountInitialsKeepBothLettersAtFontScaleTwo() {
+        // "MW" is about the widest pair of initials there is.
+        show(listed = true, fontScale = 2f, offered = listOf(SiteAccount("Mara Wolfe", accounts[0].address)))
+
+        compose.onNodeWithText("Change").performClick()
+
+        val node = compose.onNodeWithText("MW", useUnmergedTree = true).fetchSemanticsNode()
+        val layout = mutableListOf<TextLayoutResult>().also { node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(it) }.single()
+        assertEquals(1, layout.lineCount, "the initials are one line")
+        assertEquals(2, layout.getLineEnd(0, visibleEnd = false), "both letters are on the line, none cut or broken off at font scale 2")
     }
 
     @Test
