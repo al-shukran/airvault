@@ -23,10 +23,10 @@ private const val THIRD_AFTER_MS = 4 * DAY_MS
 internal data class LenslyPairing(val id: String, val name: String, val version: LenslyVersion?)
 
 /** The wallet as the warning sees it. */
-internal fun PairedWallet.lenslyPairing() = LenslyPairing(id, name, null)
+internal fun PairedWallet.lenslyPairing() = LenslyPairing(id, name, LenslyVersion.parse(lenslyVersion))
 
 /** The version of the Lensly that wrote the pairing code, or null when the code carries none. */
-internal fun PairingPayload.sentVersion(): LenslyVersion? = null
+internal fun PairingPayload.sentVersion(): LenslyVersion? = LenslyVersion.parse(lenslyVersion)
 
 /** What the owner sees of the warning. */
 internal enum class WarningStage { NONE, FIRST, SECOND, GATE, KEPT }

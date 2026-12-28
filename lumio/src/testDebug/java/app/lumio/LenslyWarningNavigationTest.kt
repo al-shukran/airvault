@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import app.lensly.app.export.PairingCodec
+import app.lensly.app.export.PairingPayload
 import app.lensly.core.vault.CreateResult
 import app.lensly.core.vault.FakeClock
 import app.lensly.core.vault.KdfParams
@@ -29,7 +30,6 @@ import app.lensly.core.vault.VaultLayout
 import app.lensly.ui.navigation.LenslyRoute
 import app.lumio.pair.PairFixtures
 import app.lumio.pair.PairedWallets
-import app.lumio.update.LenslyVersion
 import app.lumio.update.LenslyWarning
 import app.lumio.update.SafeVersionFixtures
 import app.lumio.update.WarningStage
@@ -62,10 +62,6 @@ class LenslyWarningNavigationTest {
     private val app: LumioApp get() = RuntimeEnvironment.getApplication() as LumioApp
     private lateinit var nav: NavHostController
     private lateinit var warning: LenslyWarning
-
-    /** The version that the wallet's pairing carried, as the warning reads it. */
-    @Volatile
-    private var paired: String? = "2.0.0"
 
     private var launchedAs: ComponentName? = null
 
@@ -130,7 +126,7 @@ class LenslyWarningNavigationTest {
 
     @Test
     fun aReviewThatIsLeftReturnsToTheLastWarning() {
-        open(day = 7, scans = true)
+        open(day = 7, scans = code("2.0.0"))
         review()
         back()
         shows(GATE)
@@ -142,7 +138,7 @@ class LenslyWarningNavigationTest {
     @Test
     fun aReviewAfterATurnOfThePhoneReturnsToTheLastWarning() {
         val restoration = StateRestorationTester(compose)
-        open(day = 7, scans = true, restoration = restoration)
+        open(day = 7, scans = code("2.0.0"), restoration = restoration)
         review()
         restoration.emulateSavedInstanceStateRestore()
         shows(GATE)
@@ -151,20 +147,41 @@ class LenslyWarningNavigationTest {
 
     @Test
     fun aPairingThatIsStillOutOfDateReturnsToTheLastWarning() {
-        open(day = 7, scans = true)
+        open(day = 7, scans = code("2.0.9"))
         review()
-        // The code of the fixture carries no version.
-        shows("This Lensly still lacks a security fix.")
+        shows("Version 2.0.9. Safe: 2.1.0 or newer.")
         compose.onNodeWithText("Update").performClick()
         shows(GATE)
+        showsVersion("2.0.9")
         assertEquals(LumioRoute.HOME, route())
     }
 
     @Test
-    fun anUpdatedPairingOpensTheWallet() {
-        open(day = 7, scans = true)
+    fun aCodeWithoutAVersionReturnsToTheLastWarning() {
+        open(day = 7, scans = code(null))
         review()
-        paired = "2.1.0"
+        shows("Too old to send its version. Safe: 2.1.0 or newer.")
+        compose.onNodeWithText("Update").performClick()
+        shows(GATE)
+        showsVersion("Unknown")
+    }
+
+    @Test
+    fun anOlderCodeOverAnUpdatedPairingSaysSo() {
+        open(day = 0, stored = "2.1.0", scans = code("2.0.0"))
+        shows("Send")
+        assertEquals(WarningStage.NONE, warning.view.value?.stage)
+        compose.runOnUiThread { nav.navigate(LumioRoute.PAIR_RESCAN) }
+        reaches(LumioRoute.PAIR_REVIEW)
+        shows(STILL_LACKS)
+        shows("Version 2.0.0. Safe: 2.1.0 or newer.")
+    }
+
+    @Test
+    fun anUpdatedPairingOpensTheWallet() {
+        open(day = 7, scans = code("2.1.0"))
+        review()
+        compose.onNodeWithText(STILL_LACKS).assertDoesNotExist()
         compose.onNodeWithText("Update").performClick()
         reaches(LumioRoute.FIRST_SYNC)
         assertEquals(WarningStage.NONE, warning.view.value?.stage)
@@ -186,7 +203,7 @@ class LenslyWarningNavigationTest {
 
     @Test
     fun aReviewLeftFromACardReturnsToHome() {
-        open(day = 3, scans = true)
+        open(day = 3, scans = code("2.0.0"))
         shows("Update Lensly Now")
         review()
         compose.onNodeWithText("Cancel").performClick()
@@ -200,13 +217,16 @@ class LenslyWarningNavigationTest {
         assertEquals(WarningStage.NONE, app.lumioVault()?.lenslyWarning?.view?.value?.stage)
     }
 
-    /** Opens Lumio on the visit of [day] after the first warning, or with the app's own warning when [day] is null. With [scans] the scan reads the code. */
-    private fun open(day: Int?, scans: Boolean = false, restoration: StateRestorationTester? = null) {
+    /**
+     * Opens Lumio on the visit of [day] after the first warning, or with the app's own warning when [day] is null. The wallet was paired with a Lensly of
+     * version [stored], and the scan reads [scans].
+     */
+    private fun open(day: Int?, stored: String = "2.0.0", scans: PairingPayload? = null, restoration: StateRestorationTester? = null) {
         runBlocking {
             val vault = Vault(VaultLayout(File(tmp.root, "vault")), MemoryKeystore(), FakeClock(), KdfParams(memoryKiB = 8 * 1024, iterations = 1))
             assertEquals(CreateResult.Created, vault.create(PASSWORD.toCharArray()))
             val session = (vault.unlock(PASSWORD.toCharArray()) as UnlockResult.Unlocked).session
-            PairedWallets.save(session, PAIRING, nowMs = 100L)
+            PairedWallets.save(session, code(stored), nowMs = 100L)
             assertTrue(app.vaultGate.adopt(session, app.vaultGate.unlockEpoch()))
             if (day != null) {
                 listOf(0, 3, 7).filter { it <= day }.forEach { visit ->
@@ -214,7 +234,7 @@ class LenslyWarningNavigationTest {
                         cache = checkNotNull(app.lumioVault()).cache,
                         keys = listOf(SafeVersionFixtures.key),
                         now = { visit * DAY },
-                        wallets = { PairedWallets.list(session).map { it.lenslyPairing().copy(version = LenslyVersion.parse(paired)) } },
+                        wallets = { PairedWallets.list(session).map { it.lenslyPairing() } },
                         fetch = { SafeVersionFixtures.file(SafeVersionFixtures.payload("2.1.0" to "high")) },
                     )
                     warning.open()
@@ -222,9 +242,9 @@ class LenslyWarningNavigationTest {
                 app.lumioVault()?.lenslyWarning = warning
             }
         }
-        if (scans) {
+        if (scans != null) {
             launchedAs = compose.activity.intent.component
-            compose.activity.intent.putExtra("debugPairParts", PairingCodec.urParts(PAIRING, brotli = null).joinToString(" "))
+            compose.activity.intent.putExtra("debugPairParts", PairingCodec.urParts(scans, brotli = null).joinToString(" "))
             compose.activity.intent.component = ComponentName(app, "app.lumio.DebugEntry")
         }
         val content = @androidx.compose.runtime.Composable {
@@ -239,6 +259,9 @@ class LenslyWarningNavigationTest {
         }
     }
 
+    /** The wallet's pairing code, from a Lensly of [version], or from one that sends none. */
+    private fun code(version: String?) = PAIRING.copy(lenslyVersion = version)
+
     /** Pairs again from the warning that shows, up to the review. */
     private fun review() {
         compose.waitUntil(WAIT) { compose.onAllNodesWithText("Pair Again").fetchSemanticsNodes().isNotEmpty() }
@@ -250,6 +273,11 @@ class LenslyWarningNavigationTest {
     private fun field(): SemanticsNodeInteraction = compose.onNode(isEditable()).performScrollTo()
 
     private fun shows(text: String) = compose.waitUntil(WAIT) { compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+
+    /** Waits for the row of the paired version, which is read as one description. */
+    private fun showsVersion(version: String) = compose.waitUntil(WAIT) {
+        compose.onAllNodesWithContentDescription(", $version, ", substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
 
     /** Waits for [route]. A scan hands its steps back through the main looper, which only the idle runs. */
     private fun reaches(route: String) = compose.waitUntil(WAIT) {
@@ -271,6 +299,7 @@ class LenslyWarningNavigationTest {
         const val WAIT = 20_000L
         const val DAY = 24 * 60 * 60 * 1000L
         const val GATE = "Your Funds Could Be at Risk"
+        const val STILL_LACKS = "This Lensly still lacks a security fix."
         const val GO_ON = "Go On without the Fix"
     }
 }
