@@ -144,9 +144,9 @@ internal fun CoverNavContainer(
 
 /**
  * Locks the vault once [LockPolicy.idleTimeoutMs] pass without a touch while the hidden area is showing. The countdown starts when the
- * hidden area opens, restarts with each touch, and keeps running in the background. It waits while an own launch is open, when the
- * policy keeps those unlocked; the launch is over at the latest when the app shows again (see [ReturnToCameraWhenBackgrounded]). Returns a modifier that records every touch. [clock] reads the time in milliseconds: the app uses the
- * elapsed real time, and a test supplies its own clock.
+ * hidden area opens, restarts with each touch, and keeps running in the background and while an own launch is open. When
+ * the policy keeps own launches unlocked, a launch that returns before the lock is due restarts it too (see [LockRules.idleRemainingMs]).
+ * Returns a modifier that records every touch. [clock] reads the time in milliseconds: the app uses the elapsed real time, and a test supplies its own clock.
  *
  * Each touch is also reported to [gate] as activity on the session's idle deadline. The session checks that deadline itself before
  * every read of [VaultGate.openSession] or [VaultGate.sessionAttachment], so a process that was frozen and missed this timer still
@@ -184,9 +184,10 @@ fun InactivityLock(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    // A key of the countdown, so the return of a launch works out the time left again.
     val launchOpen = PickerStop.openCount > 0
     LaunchedEffect(inHidden, enteredAt, lastTouch, resumes, policy, launchOpen) {
-        if (!inHidden || enteredAt == NOT_ENTERED || LockRules.idlePaused(policy, launchOpen)) return@LaunchedEffect
+        if (!inHidden || enteredAt == NOT_ENTERED) return@LaunchedEffect
         val remaining = LockRules.idleRemainingMs(policy, enteredAt, lastTouch, PickerStop.lastReturnMs, clock())
         if (remaining > 0) delay(remaining)
         leaveHidden(navController, gate)

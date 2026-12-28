@@ -273,9 +273,49 @@ class VaultHolderTest {
         assertNull(holder.openSession(), "the shorter choice applies at once")
     }
 
-    /** Under Lumio's policy an open own launch pauses the deadline, and its return counts as activity. */
+    /** Under Lumio's policy the deadline runs while an own launch is open. */
     @Test
-    fun anOpenOwnLaunchPausesTheLumioDeadlineAndItsReturnCountsAsActivity() {
+    fun aLaunchOpenPastTheLumioDeadlineLocks() = withLumioSession { holder, session, clock ->
+        PickerStop.arm()
+        clock.advance(30 * 60_000L - 1L)
+        assertSame(session, holder.openSession())
+
+        clock.advance(1L)
+        assertNull(holder.openSession(), "the thirty minutes ran while the launch was open")
+        assertFalse(isOpen(session))
+    }
+
+    @Test
+    fun aLaunchReturnedWithinTheLumioDeadlineCountsAsActivity() = withLumioSession { holder, session, clock ->
+        PickerStop.arm()
+        clock.advance(20 * 60_000L)
+        PickerStop.disarm(clock.elapsedMillis())
+
+        clock.advance(30 * 60_000L - 1L)
+        assertSame(session, holder.openSession(), "the return restarted the thirty minutes")
+
+        clock.advance(1L)
+        assertNull(holder.openSession())
+    }
+
+    /** Nothing reads the session until the launch is over, so the first read decides on the recorded return alone. */
+    @Test
+    fun aLaunchThatEndsAfterTheLumioDeadlineDoesNotReviveTheSession() {
+        val ends = listOf<(Long) -> Unit>({ PickerStop.disarm(it) }, { PickerStop.endAll(it) })
+        for (end in ends) {
+            withLumioSession { holder, session, clock ->
+                PickerStop.arm()
+                clock.advance(40 * 60_000L)
+                end(clock.elapsedMillis())
+
+                assertTrue(holder.noteActivity(clock.elapsedMillis()), "a touch after the late return finds the deadline passed")
+                assertNull(holder.openSession())
+                assertFalse(isOpen(session))
+            }
+        }
+    }
+
+    private fun withLumioSession(check: (VaultHolder, VaultSession, FakeClock) -> Unit) {
         PickerStop.reset()
         try {
             val clock = FakeClock()
@@ -283,17 +323,7 @@ class VaultHolderTest {
             val holder = VaultHolder(idlePolicy = { policy }, clock = clock)
             val session = open(3)
             holder.adopt(session, holder.unlockEpoch())
-
-            PickerStop.arm()
-            clock.advance(40 * 60_000L)
-            assertSame(session, holder.openSession(), "the deadline waits while a launch is open")
-
-            PickerStop.disarm(clock.elapsedMillis())
-            clock.advance(29 * 60_000L)
-            assertSame(session, holder.openSession(), "the return restarted the thirty minutes")
-
-            clock.advance(60_000L + 1L)
-            assertNull(holder.openSession())
+            check(holder, session, clock)
         } finally {
             PickerStop.reset()
         }

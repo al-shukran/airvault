@@ -39,6 +39,7 @@ import app.lensly.ui.screenshot.SCREENSHOT_QUALIFIERS
 import app.lumio.data.config.AutoLock
 import app.lumio.data.config.LockSettings
 import app.lumio.ui.scan.rememberCameraAccess
+import java.time.Duration
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -51,6 +52,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
 
 /**
  * The automatic locks of Lumio's cover, with the policy the owner can set. The test clock drives the idle countdown, and synthetic
@@ -307,13 +309,29 @@ class CoverLockTest {
     }
 
     @Test
-    fun ownPickerDoesNotLockWhileItIsOpenEvenPastTheTimeout() {
+    fun ownPickerOpenPastTheTimeoutLocks() {
         showHiddenArea(defaults)
         compose.mainClock.advanceTimeBy(10 * MINUTE)
         onUi { PickerStop.arm() }
-        compose.mainClock.advanceTimeBy(40 * MINUTE)
-        assertEquals(LenslyRoute.HIDDEN, route(), "the idle lock waits for an open picker")
-        assertEquals(0L, gate.unlockEpoch())
+        compose.mainClock.advanceTimeBy(19 * MINUTE)
+        assertEquals(LenslyRoute.HIDDEN, route())
+        compose.mainClock.advanceTimeBy(2 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route(), "the thirty minutes ran while the picker was open")
+        assertEquals(1L, gate.unlockEpoch())
+    }
+
+    /** The timer did not run while the process was frozen, so the return to the foreground finds the time over. */
+    @Test
+    fun ownPickerThatEndsAfterTheTimeoutLocksOnceTheAppShows() {
+        showHiddenArea(defaults)
+        onUi { PickerStop.arm() }
+        lifecycle(Lifecycle.Event.ON_STOP)
+        frozenMs = 40 * MINUTE
+        ShadowSystemClock.advanceBy(Duration.ofMillis(frozenMs))
+        assertEquals(LenslyRoute.HIDDEN, route(), "the timer did not run")
+        lifecycle(Lifecycle.Event.ON_START)
+        assertEquals(LenslyRoute.CAMERA, route(), "the end of the launch does not restart the thirty minutes")
+        assertEquals(1L, gate.unlockEpoch())
     }
 
     @Test
@@ -321,7 +339,7 @@ class CoverLockTest {
         showHiddenArea(defaults)
         compose.mainClock.advanceTimeBy(10 * MINUTE)
         onUi { PickerStop.arm() }
-        compose.mainClock.advanceTimeBy(40 * MINUTE)
+        compose.mainClock.advanceTimeBy(15 * MINUTE)
         onUi { PickerStop.disarm(compose.mainClock.currentTime) }
 
         compose.mainClock.advanceTimeBy(29 * MINUTE)
@@ -342,28 +360,40 @@ class CoverLockTest {
         assertEquals(1L, gate.unlockEpoch())
     }
 
-    /** #3656: the camera permission prompt is an outside launch. It holds the idle lock until it is answered, and its answer ends the hold. */
+    /** The camera permission prompt is an outside launch. Its answer ends it, and the chosen time runs while it is open. */
     @Test
-    fun defaults_theCameraPromptHoldsTheIdleLockUntilItIsAnswered() {
+    fun defaults_theCameraPromptEndsWithItsAnswerAndTheChosenTimeRunsThroughIt() {
         showHiddenArea(defaults) { rememberCameraAccess() }
         compose.waitForIdle()
         compose.mainClock.advanceTimeByFrame()
         val asked = shadowOf(compose.activity).lastRequestedPermission
         assertEquals(listOf(Manifest.permission.CAMERA), asked?.requestedPermissions?.toList(), "the scanner asks for the camera")
-        compose.mainClock.advanceTimeBy(40 * MINUTE)
-        assertEquals(LenslyRoute.HIDDEN, route(), "the idle lock waits while the prompt is open")
+        assertEquals(1, PickerStop.openCount, "the prompt is open")
+        compose.mainClock.advanceTimeBy(20 * MINUTE)
+        assertEquals(LenslyRoute.HIDDEN, route())
 
         onUi {
             @Suppress("DEPRECATION")
             compose.activity.onRequestPermissionsResult(asked!!.requestCode, arrayOf(Manifest.permission.CAMERA), intArrayOf(PackageManager.PERMISSION_DENIED))
         }
-        assertEquals(0, PickerStop.openCount, "the answer ends the hold")
-        // The answer is stamped on the system clock, which this test's clock does not drive, so only the end of the wait is checked here.
-        compose.mainClock.advanceTimeBy(31 * MINUTE)
-        assertEquals(LenslyRoute.CAMERA, route(), "once answered, the scanner locks like any screen")
+        assertEquals(0, PickerStop.openCount, "the answer ends the launch")
+        // The answer is stamped on the system clock, which this test's clock does not drive, so it does not restart the time here.
+        compose.mainClock.advanceTimeBy(11 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route(), "the chosen time ran while the prompt was open")
     }
 
-    /** #4365: a prompt whose answer never arrives does not hold the idle lock once the app shows again. */
+    @Test
+    fun defaults_aCameraPromptOpenPastTheChosenTimeLocks() {
+        showHiddenArea(defaults) { rememberCameraAccess() }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeByFrame()
+        assertEquals(1, PickerStop.openCount, "the prompt is open")
+        compose.mainClock.advanceTimeBy(31 * MINUTE)
+        assertEquals(LenslyRoute.CAMERA, route())
+        assertEquals(1L, gate.unlockEpoch())
+    }
+
+    /** #4365: a prompt whose answer never arrives is over once the app shows again, and the chosen time runs. */
     @Test
     fun defaults_aCameraPromptWithoutAnAnswerLocksOnceTheAppShows() {
         showHiddenArea(defaults) { rememberCameraAccess() }

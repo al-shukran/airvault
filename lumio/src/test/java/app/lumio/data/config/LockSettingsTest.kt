@@ -28,14 +28,14 @@ class LockSettingsTest {
         val policy = LockSettings().policy
         assertEquals(30 * minute, policy.idleTimeoutMs)
         assertFalse(policy.lockWhenBackgrounded, "leaving Lumio must not lock under After 30 Minutes")
-        assertTrue(policy.ownLaunchesKeepUnlocked, "Lumio's own launches never lock")
+        assertTrue(policy.ownLaunchesKeepUnlocked, "the return of Lumio's own launch counts as a touch")
     }
 
     @Test
     fun immediatelyLocksWhenLumioLeavesTheForeground() {
         val policy = LockSettings(AutoLock.IMMEDIATELY).policy
         assertTrue(policy.lockWhenBackgrounded)
-        assertTrue(policy.ownLaunchesKeepUnlocked, "Lumio's own launches never lock, even under Immediately")
+        assertTrue(policy.ownLaunchesKeepUnlocked, "the return of Lumio's own launch counts as a touch, also under Immediately")
     }
 
     @Test

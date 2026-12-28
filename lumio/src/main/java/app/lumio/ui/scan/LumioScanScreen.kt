@@ -154,8 +154,8 @@ class CameraAccess(val granted: Boolean, val refused: Boolean)
  * Asks for the camera when a scanner is shown, and reads the answer again each time the app comes back from Settings. A test's own [frameSource]
  * needs no camera.
  *
- * The scanner itself is a Lumio screen, so the chosen Auto-Lock time runs while it is shown. Only the camera permission prompt, an outside launch,
- * holds the idle lock, from the ask until the answer or until the scanner goes (#3656).
+ * The scanner itself is a Lumio screen, so the chosen Auto-Lock time runs while it is shown (#3656). It also runs while the camera permission prompt,
+ * an outside launch, is open, and the answer within that time counts as a touch.
  */
 @Composable
 fun rememberCameraAccess(frameSource: FrameSource? = null): CameraAccess {

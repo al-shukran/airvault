@@ -199,8 +199,9 @@ internal fun CommentBackupRoute(gate: VaultGate) {
     val app = context.applicationContext as LumioApp
     val scope = rememberCoroutineScope()
     var notice by remember { mutableStateOf<String?>(null) }
-    // Each picker is a launch of the app's own. It stops the app while it is open, and that stop and the time away never lock the vault. With
-    // Auto-Lock at Immediately, the App Password is asked on the way back, before the file is written or read.
+    // Each picker is a launch of the app's own. It stops the app while it is open, and that stop never locks the vault. The Auto-Lock time
+    // runs meanwhile, and a lock drops the picked file with this screen. With Auto-Lock at Immediately, the App Password is asked on the way
+    // back, before the file is written or read.
     val export = rememberPickerLauncher(gate, ActivityResultContracts.CreateDocument(EXPORT_TYPE)) { uri ->
         scope.launch { notice = withContext(Dispatchers.IO) { exportComments(context, app, gate.openSession(), uri) } }
     }

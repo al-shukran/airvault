@@ -39,7 +39,7 @@ fun <I> rememberPickerLauncher(gate: VaultGate, contract: ActivityResultContract
         }
     }
     return { input ->
-        // Read first: an idle deadline that has already passed locks here, before the launch can pause it.
+        // Read first: an idle deadline that has already passed locks here, and no picker opens.
         if (gate.openSession() != null && PickerStop.arm()) {
             try {
                 launcher.launch(input)

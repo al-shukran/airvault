@@ -18,9 +18,9 @@ import app.lensly.ui.navigation.PickerStop
  * Android froze does not run the cover's lock timer, so a caller that reaches the session after the deadline must still find it locked.
  * The deadline uses the same monotonic [clock] and [LockPolicy] as the cover's `InactivityLock`: [idlePolicy] is Lensly's policy by
  * default and Lumio's saved Auto-Lock choice with its own gate. The idle time counts from the session's [adopt], restarts when the cover
- * reports a touch ([noteActivity]), pauses while an own launch is open under a policy that keeps launches unlocked, and counts that
- * launch's return as activity. A read never counts as activity. At or after the deadline a read locks as [lock] does: it wipes the
- * attachment, closes the session, ends any unlock still running, and increments the snapshot state so every reader hears of the lock.
+ * reports a touch ([noteActivity]), and runs while an own launch is open. Under a policy that keeps launches unlocked, a launch's return
+ * before the deadline counts as activity (see [LockRules.idleRemainingMs]). A read never counts as activity. At or after the
+ * deadline a read locks as [lock] does: it wipes the attachment, closes the session, ends any unlock still running, and increments the snapshot state so every reader hears of the lock.
  * The check and the lock run under the holder's monitor, as every other change does, so the cover and another thread cannot race.
  *
  * An unlock takes [unlockEpoch] before it starts and hands it to [adopt] when it finishes. If the vault was locked
@@ -149,26 +149,22 @@ class VaultHolder(
 
     /**
      * Locks the open session when the idle deadline has passed at [nowMs], which defaults to the clock's reading. Runs under the
-     * holder's monitor. An open own launch pauses the countdown under a policy that keeps launches unlocked, as it does for
-     * [LockRules.idlePaused].
+     * holder's monitor.
      *
-     * It runs in the global snapshot, because a read can come from a composition or a read-only snapshot. The launch count is then the
-     * current one, and the lock is a change that every reader hears of and that no snapshot can refuse.
+     * It runs in the global snapshot, because a read can come from a composition or a read-only snapshot. The lock is then a
+     * change that every reader hears of and that no snapshot can refuse.
      */
     private fun expireIdleLocked(nowMs: Long = clock.elapsedMillis()) {
         if (session == null) return
         Snapshot.global {
-            val policy = idlePolicy()
-            if (!LockRules.idlePaused(policy, PickerStop.openCount > 0)) {
-                val remaining = LockRules.idleRemainingMs(
-                    policy = policy,
-                    enteredAt = lastActivityMs,
-                    lastTouch = lastActivityMs,
-                    launchReturnedAt = PickerStop.lastReturnMs,
-                    now = nowMs,
-                )
-                if (remaining <= 0) lockLocked()
-            }
+            val remaining = LockRules.idleRemainingMs(
+                policy = idlePolicy(),
+                enteredAt = lastActivityMs,
+                lastTouch = lastActivityMs,
+                launchReturnedAt = PickerStop.lastReturnMs,
+                now = nowMs,
+            )
+            if (remaining <= 0) lockLocked()
         }
     }
 
