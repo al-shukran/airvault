@@ -4,6 +4,19 @@ All notable changes to Lumio. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.2] - 2026-12-28
+
+**Upgrading:** Lumio 2.1.2 opens the vault that Lumio 2.1.1 saved, with its paired wallets.
+
+### Changed
+
+- A file picker or camera permission prompt left open past the Auto-Lock time now locks Lumio. An export or import that was waiting for a file has to be started again.
+
+### Fixed
+
+- A cleanup of an old Decoy Vault that fails is now finished by a later unlock, even if the App Password was changed or a new Duress Password was set in between. A wallet made while a Duress Password is being set no longer makes that setup fail.
+- At large text sizes, the initials on a transaction page, a pending send and the address sheet, and the numbers in a data provider list, stay whole inside their circle.
+
 ## [2.1.1] - 2026-12-28
 
 **Upgrading:** Lumio 2.1.1 opens the vault that Lumio 2.1.0 saved, with its paired wallets.
