@@ -4,6 +4,46 @@ All notable changes to Lensly. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-28
+
+**Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.
+
+### Changed
+
+- Lensly now clears the temporary files of a photo capture after each photo and when the app starts. The Update Catalog screen now says which details of built-in networks and tokens a package cannot change.
+- The documentation now says what the entry gesture protects, how a vault is erased, what the Duress Password does, and where a secret is held in memory that cannot be zeroed. [Issue #4405](https://github.com/al-shukran/airvault/issues/4405) [Issue #4403](https://github.com/al-shukran/airvault/issues/4403)
+
+### Fixed
+
+- A Duress Password setup that cannot finish is now undone by a later unlock in more cases.
+- A Review Record saved while Lensly cleans up after a Duress unlock, or while a Duress Password is set or removed, is no longer lost. [Issue #4364](https://github.com/al-shukran/airvault/issues/4364)
+- A password tried in the last second of the Failure Delay now shows "Next try in 1 s" instead of showing nothing. [Issue #4358](https://github.com/al-shukran/airvault/issues/4358)
+- A password typed too soon after a wrong or cancelled try now shows how long to wait, such as "Next try in 38 s", on every page that asks for the Application Password. Before, nothing showed, and a screen reader said that the password did not work. Turning the phone no longer hides the notice on Export Account and Pair Wallet. [Issue #4339](https://github.com/al-shukran/airvault/issues/4339)
+- A screen lock prompt that is cancelled right after the vault is created no longer ends on the unavailable screen: the new vault stays, and the unlock screen opens and says that the try counts. [Issue #4348](https://github.com/al-shukran/airvault/issues/4348)
+- A storage cleanup that fails after a failed or stopped Duress Password setup no longer keeps the vault from opening. [Issue #4371](https://github.com/al-shukran/airvault/issues/4371)
+- A token registry update whose version fields are not plain numbers is now refused with the usual invalid-package message.
+- A touch after the Auto-Lock time has passed now goes straight to the camera. [Issue #4365](https://github.com/al-shukran/airvault/issues/4365)
+- At large text, the letter in a network circle with no logo now shows whole inside its circle, instead of being cut off at its edge.
+- Auto-lock now locks a session once the Auto-Lock time has passed, even when the phone froze the app in the background and the lock timer did not run. [Issue #4325](https://github.com/al-shukran/airvault/issues/4325)
+- Password screens on short phones show more of their text. The compact layout now follows the height between the system bars, so more phones get it, the sign confirmation scrolls, so the tries left can be read to the end, and the current-password step of Change Password and Duress Password has a smaller field. [Issue #4340](https://github.com/al-shukran/airvault/issues/4340)
+
+### Security
+
+- A Solana request that loads an account from an address lookup table without using it now shows the warning that Lensly cannot check that address offline.
+- A gallery password try made before setup now uses the device's saved Argon2id calibration, the same parameters vault creation stores, and the password field waits for that calibration before accepting input. Under sustained load the two paths scale alike; load that changes between tries, or the Keystore work a vault adds, can still change their timing. On a fresh install the first gallery open ignores keys until that calibration is saved, while an open with a saved calibration takes them at once; this first-open difference is an accepted residual next to #3473.
+- A lock while the vault is being created no longer counts a try or starts a Failure Delay; the unlock page opens with nothing counted.
+- A lock while the vault is being created now also applies to the new vault: opening it asks for the App Password.
+- A password check, a password change and a Duress Password set now ask for the phone's screen lock at most once each. Before, a check or change that began just before the last screen lock confirmation ran out could ask again or fail.
+- A registry update that gives a built-in network or token another name, symbol or number of decimals is now refused as a whole. An update can still add networks and tokens.
+- After the system file picker of Update Catalog, Lensly asks for the App Password before it shows any screen or reads the file.
+- If the app is killed while a Duress Password is being set, the next unlock now turns the unfinished new Decoy Vault's folders back into unused slots and keeps an older Duress Password and its decoy working.
+- In Ethereum, Algorand and Solana reviews, the row "Claimed by Request (Not Verified)" now comes after the recipient and amount rows of the transaction itself; in a send that carries its cancel, the cancel section, which pays your own account with value 0, still follows the row.
+- Lensly now keeps the vault when the phone's key service throws a temporary error while it checks the vault or the wrong-try count: the password step says the key service did not answer, and a right password opens the vault once the service recovers. A missing key or a changed vault file still erases the vault before any password is checked. On the last allowed try, a hardware step that cannot finish still erases the vault, even with the right password.
+- Opening the vault, unlocking and password checks no longer wait until the vault has finished its work in the background.
+- Removing the Duress Password now finishes its cleanup at the next unlock if the app is killed partway, so the removed Decoy Vault's folders, photos and record files no longer stay behind.
+- The in-app keyboard's key preview and accent strip no longer show which key is held to accessibility services, and a filled restore slot no longer reveals its word's letter count through its width. The keyboard looks the same on screen, and in right-to-left layouts the preview and strip now sit over the held key instead of its mirror, with the strip's accents chosen in the order shown.
+- Wiping the vault (or Reset Lumio) now waits for any vault operation already in progress, so a background cleanup can no longer leave a sealed file behind after the wipe.
+
 ## [2.0.1] - 2026-12-24
 
 **Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.

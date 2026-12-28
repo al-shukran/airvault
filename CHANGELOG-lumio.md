@@ -4,6 +4,48 @@ All notable changes to Lumio. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.1.1] - 2026-12-28
+
+**Upgrading:** Lumio 2.1.1 opens the vault that Lumio 2.1.0 saved, with its paired wallets.
+
+### Changed
+
+- Lumio now clears the temporary files of a photo capture after each photo and when the app starts.
+- The documentation now says what the entry gesture protects, that Reset Lumio asks for no password, what the Duress Password does, and where a secret is held in memory that cannot be zeroed. [Issue #4405](https://github.com/al-shukran/airvault/issues/4405) [Issue #4403](https://github.com/al-shukran/airvault/issues/4403)
+
+### Fixed
+
+- A Duress Password setup that cannot finish is now undone by a later unlock in more cases.
+- A password tried in the last second of the Failure Delay now shows "Next try in 1 s" instead of showing nothing, and turning the phone no longer hides the wait or the "Screen lock not confirmed" notice on Device Protection, or closes the Auto-Lock password dialog. [Issue #4358](https://github.com/al-shukran/airvault/issues/4358)
+- A password typed too soon after a wrong or cancelled try in Settings now shows how long to wait, such as "Next try in 38 s". Before, the page said "That isn't your current password", even for the right one. [Issue #4339](https://github.com/al-shukran/airvault/issues/4339)
+- A screen lock prompt that is cancelled right after the vault is created no longer ends on the unavailable screen: the new vault stays, and the unlock screen opens and says that the try counts. [Issue #4348](https://github.com/al-shukran/airvault/issues/4348)
+- A storage cleanup that fails after a failed or stopped Duress Password setup no longer keeps the vault from opening. [Issue #4371](https://github.com/al-shukran/airvault/issues/4371)
+- At large text, a letter shown in a circle for an asset or network with no logo now shows whole inside its circle, instead of being cut off at its edge.
+- Auto-Lock no longer stays paused when a file picker or a permission prompt closes without an answer: the chosen time runs once Lumio shows again. A touch after the Auto-Lock time has passed now goes straight to the camera. [Issue #4365](https://github.com/al-shukran/airvault/issues/4365)
+- Auto-lock now locks a session once the chosen Auto-Lock time has passed, even when the phone froze the app in the background and the lock timer did not run. [Issue #4325](https://github.com/al-shukran/airvault/issues/4325)
+- Lumio's cold-start splash and arrival notification showed the AirVault mark, so someone looking at the phone could tell it ran an AirVault companion app before the camera cover appeared. Both now show a neutral camera glyph. The launcher icon is a deliberate brand choice and is unchanged.
+- Password steps on short phones, such as turning on Biometric Unlock or changing the Hidden Entry Gesture, show more of their text: the compact layout now follows the height between the system bars, so more phones get it. [Issue #4340](https://github.com/al-shukran/airvault/issues/4340)
+- Rotating the phone while the Auto-Lock step checks your password no longer drops the result: the check goes on, and the step then applies your choice or says what went wrong. [Issue #4380](https://github.com/al-shukran/airvault/issues/4380)
+- The pages of a cancel, the notes of a send with a cancel out and the note of a dropped revoke now show your account's address with its name, except on Bitcoin, where an account has many addresses.
+- The pages of an Algorand opt-in and of a Solana send or one-time setup now show your account's address with its name, and the Solana trading key sheet lists the network fee, and who pays it and who also signs, like other Solana sign sheets. [Issue #4404](https://github.com/al-shukran/airvault/issues/4404)
+
+### Security
+
+- A Solana request that loads an account from an address lookup table without using it now shows the warning that Lensly cannot check that address offline.
+- A gallery password try made before setup now uses the device's saved Argon2id calibration, the same parameters vault creation stores, and the password field waits for that calibration before accepting input. Under sustained load the two paths scale alike; load that changes between tries, or the Keystore work a vault adds, can still change their timing. On a fresh install the first gallery open ignores keys until that calibration is saved, while an open with a saved calibration takes them at once; this first-open difference is an accepted residual next to #3473.
+- A lock while the vault is being created no longer counts a try or starts a Failure Delay; the unlock page opens with nothing counted.
+- A lock while the vault is being created now also applies to the new vault: opening it asks for the App Password.
+- A password check, a password change and a Duress Password set now ask for the phone's screen lock at most once each. Before, a check or change that began just before the last screen lock confirmation ran out could ask again or fail.
+- If the app is killed while a Duress Password is being set, the next unlock now turns the unfinished new Decoy Vault's folders back into unused slots and keeps an older Duress Password and its decoy working.
+- Lumio now keeps the vault when the phone's key service throws a temporary error while it checks the vault or the wrong-try count: the password step says the key service did not answer, and a right password opens the vault once the service recovers. A missing key or a changed vault file still erases the vault before any password is checked. On the last allowed try, a hardware step that cannot finish still erases the vault, even with the right password.
+- Lumio now says before reading positions that it sends every Ethereum account address to Hyperliquid and Lighter, lists both under Trading Apps in Settings, and stops sending them when Ethereum is switched off.
+- Lumio opens, and checks a password, without waiting until the vault has finished its work in the background, and in-app browser data that Lumio could not check against the open vault before it was closed is deleted at the next start.
+- Removing the Duress Password now finishes its cleanup at the next unlock if the app is killed partway, so the removed Decoy Vault's folders, photos and record files no longer stay behind.
+- The in-app keyboard's key preview and accent strip no longer show which key is held to accessibility services. The keyboard looks the same on screen, and in right-to-left layouts the preview and strip now sit over the held key instead of its mirror, with the strip's accents chosen in the order shown.
+- The sheet that asks whether to allow trading without Lensly now also shows the warnings about the request itself for Solana transactions.
+- Wiping the vault (or Reset Lumio) now waits for any vault operation already in progress, so a background cleanup can no longer leave a sealed file behind after the wipe.
+- With Auto-Lock at Immediately, Lumio asks for the App Password after the file picker of Export Comments and Import Comments, before it shows any screen or uses the file.
+
 ## [2.1.0] - 2026-12-24
 
 **Upgrading:** Lumio 2.1.0 opens the vault that Lumio 2.0.0 saved, with its paired wallets.

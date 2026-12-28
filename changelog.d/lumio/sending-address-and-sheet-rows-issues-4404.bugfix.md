@@ -1,1 +1,0 @@
-The pages of an Algorand opt-in and of a Solana send or one-time setup now show your account's address with its name, and the Solana trading key sheet lists the network fee, and who pays it and who also signs, like other Solana sign sheets.
