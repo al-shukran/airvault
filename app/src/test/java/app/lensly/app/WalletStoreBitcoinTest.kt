@@ -8,6 +8,7 @@ import app.airvault.core.signer.KeyAccess
 import app.airvault.core.signer.KeyScopeViolation
 import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKeyAccess
+import app.lensly.BuildConfig
 import app.lensly.app.export.LabelledPairingGolden
 import app.lensly.app.export.PairingAccount
 import app.lensly.app.export.PairingCodec
@@ -515,7 +516,10 @@ class WalletStoreBitcoinTest {
             AccountProfile(name = "Cold BTC", colour = ProfileColour.TEAL, label = "vault", group = "Long term"),
         )
 
-        assertEquals(LabelledPairingGolden.FRAMES, store.pairingParts(id, null))
+        // The fixture carries no version, so a new version of Lensly does not change it.
+        val sent = pairingOf(store.pairingParts(id, null))
+        assertEquals(BuildConfig.VERSION_NAME, sent.lenslyVersion)
+        assertEquals(LabelledPairingGolden.FRAMES, PairingCodec.urParts(sent.copy(lenslyVersion = null), null))
     }
 
     /** The pairing account of the Bitcoin key on [scriptType], [network] and account [index], among the Bitcoin accounts [accounts]. */

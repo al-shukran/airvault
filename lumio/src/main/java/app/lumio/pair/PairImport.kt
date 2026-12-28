@@ -121,10 +121,11 @@ object PairImport {
 
     /**
      * Whether the wallet record holds every name of [payload] as Lensly sent it, as the island decides (FS-661 P1). Lumio never replaces a name to
-     * make room: the proof shows that every code Lensly can make fits, so only a code that Lensly cannot make is refused.
+     * make room: the proof shows that every code Lensly can make fits, so only a code that Lensly cannot make is refused. The record keeps the
+     * version of Lensly as it keeps a name, so it counts as one more; the proof does not count it, and a Lensly code leaves more room than it takes.
      */
     private fun namesFit(payload: PairingPayload): Boolean {
-        val names = NAMED.flatMap { storedNamesOf(payload, it) }.map { it.orEmpty().toByteArray(Charsets.UTF_8).size }
+        val names = (NAMED.flatMap { storedNamesOf(payload, it) } + listOfNotNull(payload.lenslyVersion)).map { it.orEmpty().toByteArray(Charsets.UTF_8).size }
         val walletName = payload.name.toByteArray(Charsets.UTF_8).size
         return Islands.pairingNamesFit(walletName, PairRecords.baseRoom(payload.name, payload.autoNameBase), names.toIntArray())
     }

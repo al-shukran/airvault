@@ -440,8 +440,9 @@ class WalletStoreInstallTest {
         val names = accounts.map { it.profile.name?.toByteArray(Charsets.UTF_8)?.size ?: 0 }
         assertTrue(refused > 0 && names.count { it == PairingCodec.MAX_NAME_BYTES } == 100 - refused, "named ${100 - refused}, refused $refused")
         assertTrue(assertNotNull(session.getRecord(id, WalletRecords.BITCOIN)).size <= 8192)
-        // What Lumio stores: the length of each Bitcoin name, and 0 for each of 100 Solana and 100 Algorand accounts, which have Auto-Names.
-        val lengths = (names + List(200) { 0 }).toIntArray()
+        // What Lumio stores: the length of each Bitcoin name, 0 for each of 100 Solana and 100 Algorand accounts, which have Auto-Names, and the
+        // longest version of Lensly, which takes the room of one more name.
+        val lengths = (names + List(200) { 0 } + "65535.65535.65535".length).toIntArray()
         assertTrue(
             Islands.pairingNamesFit(PairingCodec.MAX_NAME_BYTES, PairingCodec.MAX_NAME_BYTES, lengths),
             "${names.sum()} bytes of names in ${100 - refused} Bitcoin accounts do not fit Lumio's wallet record",

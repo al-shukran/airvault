@@ -11,6 +11,7 @@ import app.airvault.core.signer.Path
 import app.airvault.core.signer.PublicKey
 import app.airvault.core.signer.PublicKeyAccess
 import app.airvault.core.signer.ScopedPublicKeyAccess
+import app.lensly.BuildConfig
 import app.lensly.app.export.BrotliCompressor
 import app.lensly.app.export.BrotliEncoder
 import app.lensly.app.export.PairingCodec
@@ -969,8 +970,8 @@ class WalletStore(
      * The frames of the AirVault pairing of wallet [id]: one `ur:x-airvault-pairing` that holds the accounts of every App in
      * [WalletApp], in its order, with the names, labels and groups Lensly shows for them. Lumio replaces what it holds for the wallet with
      * it, so Lensly is the source of truth. The Address Book goes with it, the first [PairingCodec.MAX_ADDRESS_BOOK] entries in the order they
-     * were added. A book that cannot be read fails the pairing, so Lumio never replaces its book with an empty one. The seed is derived for
-     * the pairing and zeroed after it. [brotli] compresses the body of the code: Lensly passes its encoder, and null stores the body as it is,
+     * were added. A book that cannot be read fails the pairing, so Lumio never replaces its book with an empty one. The code carries the version of
+     * this Lensly. The seed is derived for the pairing and zeroed after it. [brotli] compresses the body of the code: Lensly passes its encoder, and null stores the body as it is,
      * which the JVM tests use. The pairing asks for no App Password, and it carries public data only.
      *
      * @throws IllegalArgumentException if the wallet is missing or is a Single Key, which has no account key to pair.
@@ -993,7 +994,14 @@ class WalletStore(
             val name = fitBytes(meta.name.ifBlank { DEFAULT_PAIRING_NAME }, PairingCodec.MAX_NAME_BYTES)
             val autoNameBase = fitBytes(meta.autoNameBase, PairingCodec.MAX_NAME_BYTES)
             val book = AddressBookStore(session).load().take(PairingCodec.MAX_ADDRESS_BOOK)
-            val payload = PairingPayload(fingerprint = fingerprint, name = name, autoNameBase = autoNameBase, accounts = accounts, addressBook = book)
+            val payload = PairingPayload(
+                fingerprint = fingerprint,
+                name = name,
+                autoNameBase = autoNameBase,
+                accounts = accounts,
+                addressBook = book,
+                lenslyVersion = BuildConfig.VERSION_NAME,
+            )
             return PairingCodec.urParts(payload, brotli)
         } finally {
             seed.fill(0)
