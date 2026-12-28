@@ -55,7 +55,7 @@ class ProgressAndResultLiveRegionTest {
         compose.setContent { LumenTheme { RegistryImportScreen(state = installed, onChooseFile = {}, onBack = {}) } }
 
         assertPolite("INSTALLED · SEQUENCE 4")
-        assertPolite("+0 NETWORKS  +0 TOKENS")
+        assertPolite("0 NETWORKS  0 TOKENS")
     }
 
     private fun assertPolite(text: String) {

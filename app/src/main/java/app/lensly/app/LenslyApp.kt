@@ -6,6 +6,7 @@ import app.lensly.core.parse.BinderTransport
 import app.lensly.core.parse.RequestParser
 import app.lensly.core.parse.SandboxedParser
 import app.lensly.core.vault.VaultLayout
+import app.lensly.ui.camera.clearCaptureTemps
 import kotlinx.coroutines.Job
 
 /**
@@ -32,7 +33,12 @@ class LenslyApp : Application(), VaultApplication {
         // A video that an interrupted recording left in the cache is plain, so it goes at the start, whether or not a vault exists.
         // A large one takes seconds, so it goes in the background. A new recording waits for it (see [VaultLayout.shredRecording]).
         val layout = VaultLayout.of(this)
-        startupShred = shredRecordingInBackground { startupShredAction(layout) }
+        // Capture temp files are cleared first: this call queues the work before any capture can be saved.
+        val captureTemps = clearCaptureTemps(cacheDir)
+        startupShred = shredRecordingInBackground {
+            startupShredAction(layout)
+            captureTemps.get()
+        }
     }
 
     /** The shred that the start of the app began, for tests to wait on. */
