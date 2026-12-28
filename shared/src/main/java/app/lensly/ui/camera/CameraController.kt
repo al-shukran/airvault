@@ -67,7 +67,7 @@ class CameraController {
     ): Boolean = try {
         val provider = awaitProvider(context)
         val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
-        val capture = ImageCapture.Builder().build()
+        val capture = stillCapture()
         val video = VideoCapture.withOutput(
             Recorder.Builder().setQualitySelector(QualitySelector.from(Quality.HD)).build(),
         )
@@ -113,25 +113,17 @@ class CameraController {
     }
 
     /**
-     * Captures one JPEG into memory and hands its bytes to [onCaptured] on [executor], which then owns them and must zero them. Nothing is
-     * written to storage here. [onFailure] runs on [executor] when the capture fails.
+     * Captures one JPEG into memory and hands its bytes to [onCaptured] on [executor], which then owns them and must zero them. [onFailure]
+     * runs on [executor] when the capture fails. CameraX saves by way of temp files in the cache folder, which are cleared when the capture
+     * ends, see [clearCaptureTemps].
      */
-    fun takePhoto(executor: Executor, onCaptured: (ByteArray) -> Unit, onFailure: () -> Unit = {}) {
+    fun takePhoto(context: Context, executor: Executor, onCaptured: (ByteArray) -> Unit, onFailure: () -> Unit = {}) {
         val capture = imageCapture ?: return
         val buffer = WipingBuffer()
         capture.takePicture(
             ImageCapture.OutputFileOptions.Builder(buffer).build(),
             executor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    onCaptured(buffer.takeBytes())
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    buffer.wipe()
-                    onFailure()
-                }
-            },
+            stillSavedCallback(context.cacheDir, buffer, onCaptured, onFailure),
         )
     }
 
@@ -178,6 +170,28 @@ class CameraController {
         }
 }
 
+/** The still capture use case. It saves on [captureSaver], see [clearCaptureTemps]. */
+internal fun stillCapture(): ImageCapture = ImageCapture.Builder().setIoExecutor(captureSaver).build()
+
+/** Ends a still capture, saved or failed: the capture temp files in [cacheDir] are cleared, and [buffer] is emptied. */
+internal fun stillSavedCallback(
+    cacheDir: File,
+    buffer: WipingBuffer,
+    onCaptured: (ByteArray) -> Unit,
+    onFailure: () -> Unit,
+): ImageCapture.OnImageSavedCallback = object : ImageCapture.OnImageSavedCallback {
+    override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+        clearCaptureTemps(cacheDir)
+        onCaptured(buffer.takeBytes())
+    }
+
+    override fun onError(exception: ImageCaptureException) {
+        clearCaptureTemps(cacheDir)
+        buffer.wipe()
+        onFailure()
+    }
+}
+
 /**
  * Tells whether a closed recording leaves a file worth keeping. A recording the camera stopped because its source went
  * inactive still keeps what it wrote, but only when it wrote something: a missing or empty file is removed and reported
@@ -192,7 +206,7 @@ internal fun recordingFileSaved(hasError: Boolean, error: Int, file: File): Bool
 }
 
 /** A JPEG held in memory while it is captured. [wipe] zeroes the bytes it held, so no copy of the photo is left in the heap. */
-private class WipingBuffer : ByteArrayOutputStream() {
+internal class WipingBuffer : ByteArrayOutputStream() {
     /** A copy of the bytes written so far. The buffer itself is then wiped. */
     fun takeBytes(): ByteArray = toByteArray().also { wipe() }
 

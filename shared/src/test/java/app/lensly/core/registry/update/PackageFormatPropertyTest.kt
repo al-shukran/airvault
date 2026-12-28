@@ -19,7 +19,8 @@ import org.junit.Test
  * [PackageFormat.read] on seeded random packages. What a signed package states is read back. A package changed after it was signed, cut,
  * lengthened or made of other bytes is refused with a [RegistryUpdateException], and so is one over [PackageFormat.MAX_BYTES]. A signed
  * payload with single values replaced by other single values, or with fields and list items dropped, added or repeated, is read, or refused
- * with a [RegistryUpdateException]. A failure names its seed.
+ * with a [RegistryUpdateException], as is one with an object or a list for a version number or with values nested in one another many times
+ * over. A failure names its seed.
  */
 class PackageFormatPropertyTest {
 
@@ -142,6 +143,65 @@ class PackageFormatPropertyTest {
         assertTrue(read in PAYLOADS / 10..PAYLOADS * 9 / 10, "read $read of $PAYLOADS")
     }
 
+    @Test(timeout = TIMEOUT_MS)
+    fun aSignedPayloadWithAnObjectOrListForAVersionIsRefused() {
+        repeat(VERSION_SHAPES) { seed ->
+            val random = Random(seed)
+            val field = listOf("formatVersion", "minSchemaVersion")[seed % 2]
+            val payload = JsonObject(base(random) + (field to container(random, depth = 0))).toString()
+
+            val failure = runCatching { PackageFormat.read(TestPackages.signed(payload), TestPackages.TRUSTED) }.exceptionOrNull()
+
+            assertIs<RegistryUpdateException.Malformed>(failure, "seed $seed: $failure for $payload")
+        }
+    }
+
+    @Test(timeout = TIMEOUT_MS)
+    fun aDeeplyNestedSignedPayloadIsRefused() {
+        repeat(NESTED_PAYLOADS) { seed ->
+            val random = Random(seed)
+            val depth = DEPTHS[seed % DEPTHS.size] + random.nextInt(100)
+            val payload = nested(random, seed % NESTED_PLACES, depth)
+            val bytes = TestPackages.signed(payload)
+            assertTrue(bytes.size <= PackageFormat.MAX_BYTES, "seed $seed, depth $depth, ${bytes.size} bytes")
+
+            val failure = runCatching { PackageFormat.read(bytes, TestPackages.TRUSTED) }.exceptionOrNull()
+
+            assertIs<RegistryUpdateException>(failure, "seed $seed, depth $depth: $failure")
+        }
+    }
+
+    /** An object or a list of up to two values, which may be objects and lists in turn. */
+    private fun container(random: Random, depth: Int): JsonElement {
+        val items = List(random.nextInt(3)) { if (depth < 3 && random.nextBoolean()) container(random, depth + 1) else scalar(random) }
+        return if (random.nextBoolean()) JsonArray(items) else JsonObject(items.withIndex().associate { "k${it.index}" to it.value })
+    }
+
+    /**
+     * A payload, as text, holding lists, objects or tuple fields nested [depth] deep: as the whole payload, as the value of one of its
+     * fields or of an unknown field, or as an argument of a whitelist entry.
+     */
+    private fun nested(random: Random, place: Int, depth: Int): String {
+        if (place == 0) {
+            val field = """{"name":"a","type":"tuple","components":["""
+            val argument = field.repeat(depth) + """{"name":"a","type":"uint256"}""" + "]}".repeat(depth)
+            val whitelist = TestPackages.LINEA_SWAP.replace("""{"name":"to","type":"address"}""", argument)
+            return TestPackages.payload(whitelist = whitelist)
+        }
+        val lists = BooleanArray(depth) { random.nextBoolean() }
+        val value = buildString {
+            lists.forEach { append(if (it) "[" else """{"a":""") }
+            append(1)
+            lists.reversed().forEach { append(if (it) ']' else '}') }
+        }
+        if (place == 1) return value
+        val base = base(random)
+        val name = if (place == 2) "unknown" else base.keys.random(random)
+        // The value goes in as text: building or printing a JsonElement this deep would itself recurse.
+        val others = JsonObject(base - name).toString().dropLast(1)
+        return """$others,"$name":$value}"""
+    }
+
     private fun drawn(random: Random): Drawn {
         val networks = List(random.nextInt(4)) { index ->
             Network(
@@ -245,6 +305,11 @@ class PackageFormatPropertyTest {
         const val FILES = 5_000
         const val LARGE_FILES = 8
         const val PAYLOADS = 5_000
+        const val VERSION_SHAPES = 200
+        const val NESTED_PAYLOADS = 200
+        const val NESTED_PLACES = 4
+        /** Each depth is met in every place; the deepest stays under the size limit. */
+        val DEPTHS = listOf(100, 200, 400, 1_000, 15_000)
         const val PARENT = 1L
         const val TIMEOUT_MS = 120_000L
         const val HEX = "0123456789abcdef"

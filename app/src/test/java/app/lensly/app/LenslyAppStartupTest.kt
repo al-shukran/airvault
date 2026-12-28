@@ -1,8 +1,10 @@
 package app.lensly.app
 
 import app.lensly.core.vault.VaultLayout
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -29,6 +31,23 @@ class LenslyAppStartupTest {
         runBlocking { app.startupShred!!.join() }
 
         assertFalse(leftover.exists())
+    }
+
+    @Test
+    fun startingTheAppClearsCaptureTempFiles() {
+        val app = RuntimeEnvironment.getApplication() as LenslyApp
+        runBlocking { app.startupShred!!.join() }
+        app.cacheDir.mkdirs()
+        // Named as CameraX and ExifInterface name theirs.
+        val temps = listOf(File.createTempFile("CameraX", ".tmp", app.cacheDir), File.createTempFile("temp", "tmp", app.cacheDir))
+        temps.forEach { it.writeBytes(ByteArray(64) { 7 }) }
+        val other = File(app.cacheDir, "other.tmp").apply { writeBytes(byteArrayOf(1)) }
+
+        app.onCreate()
+        runBlocking { app.startupShred!!.join() }
+
+        assertEquals(emptyList<File>(), temps.filter { it.exists() })
+        assertTrue(other.exists())
     }
 
     @Test

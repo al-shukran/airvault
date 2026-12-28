@@ -17,6 +17,7 @@ import app.lensly.core.registry.Registry
 import app.lensly.core.registry.RegistryLoader
 import app.lensly.core.vault.VaultLayout
 import app.lensly.core.vault.VaultSession
+import app.lensly.ui.camera.clearCaptureTemps
 import app.lensly.ui.navigation.LockPolicy
 import app.lumio.approvals.SpenderNames
 import app.lumio.btc.networkId
@@ -350,7 +351,11 @@ class LumioApp : Application(), VaultApplication {
         val layout = VaultLayout.of(this)
         websiteData.deleteAtStart()
         deleteReleasedShareFolder(this)
-        startupShred = shredRecordingInBackground { layout.shredRecordingAtStartup() }
+        val captureTemps = clearCaptureTemps(cacheDir)
+        startupShred = shredRecordingInBackground {
+            layout.shredRecordingAtStartup()
+            captureTemps.get()
+        }
         // The chain registry parses its catalogs on the app scope, so no screen's first composition parses them on the main thread.
         runInAppScope { registry }
     }

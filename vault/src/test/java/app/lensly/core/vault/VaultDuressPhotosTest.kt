@@ -19,7 +19,11 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -1047,14 +1051,13 @@ class VaultDuressPhotosTest {
             val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
             while (queuedByTests.count > 1L && System.nanoTime() < deadline) Thread.onSpinWait()
             assertTrue(queuedByTests.count <= 1L, "the setup queued its start")
-            val wipe = FutureTask { runBlocking { vault.wipe() } }
-            val wipeThread = Thread(wipe).apply { start() }
-            val waitDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30)
-            while (!wipe.isDone && wipeThread.state != Thread.State.WAITING && wipeThread.state != Thread.State.TIMED_WAITING &&
-                wipeThread.state != Thread.State.BLOCKED && System.nanoTime() < waitDeadline) Thread.onSpinWait()
-            assertFalse(wipe.isDone, "the wipe waited for the vault lock held by the setup")
-            held.countDown()
-            wipe.get(30, TimeUnit.SECONDS)
+            runBlocking {
+                // Undispatched: the wipe has stopped the copies and waits for the vault lock by the time async returns.
+                val wipe = async(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { vault.wipe() }
+                assertFalse(wipe.isCompleted, "the wipe waited for the vault lock held by the setup")
+                held.countDown()
+                withTimeout(30_000) { wipe.await() }
+            }
             setup.get(30, TimeUnit.SECONDS)
         } finally {
             held.countDown()

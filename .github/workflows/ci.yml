@@ -212,7 +212,7 @@ jobs:
       # (GITLEAKS_LICENSE), and this repository has none. The tarball is checked against the SHA-256 published with the release.
       # The range is the commit range of the event (the pull request or the push), so only changed content is checked.
       # The config is the .gitleaks.toml of the base commit, never the checkout's copy, which a pull request can change (#3670).
-      # It keeps the default rules and allowlists shared/src/test/resources/vectors.
+      # It keeps the default rules and allowlists only published test vectors and public test values.
       # The ignore list is the base commit's .gitleaksignore, or an empty file when it has none. gitleaks also reads the
       # .gitleaksignore of the directory it scans, so the scan reads the git directory, which has no working tree, and
       # --ignore-gitleaks-allow turns off the inline gitleaks:allow comments.

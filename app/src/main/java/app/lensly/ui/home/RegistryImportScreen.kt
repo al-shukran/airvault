@@ -54,7 +54,7 @@ sealed interface ImportState {
     data class Refused(val reason: String) : ImportState
 }
 
-/** The state for an accepted package: its sequence and the networks and tokens it added, and the registry's [chains]. */
+/** The state for an accepted package: its sequence, the networks and tokens it carries, new or built in, and the registry's [chains]. */
 fun importedState(pkg: RegistryPackage, chains: List<NetworkEntry> = emptyList()): ImportState.Installed = ImportState.Installed(
     sequence = pkg.sequence,
     networks = pkg.networks,
@@ -87,7 +87,7 @@ fun refusalReason(error: Throwable): String = when (error) {
 
 /**
  * Installs a signed registry package from removable storage. The owner picks the file with [onChooseFile]; the result
- * is shown here, either what the package added or the reason it was refused. While the package is checked a progress
+ * is shown here, either what the package carries or the reason it was refused. While the package is checked a progress
  * row shows, and Choose file is off. Nothing needs a network connection.
  */
 @Composable
@@ -126,8 +126,8 @@ fun RegistryImportScreen(
                 modifier = Modifier.padding(top = ClearAirSpacing.sm),
             )
             Text(
-                text = "A package adds networks and tokens, and sets the approved contracts. It cannot change or remove the " +
-                    "built-in networks and tokens.",
+                text = "A package adds networks and tokens, and sets the approved contracts. It cannot remove a built-in " +
+                    "network or token, or change its name, symbol or decimals. Other details can change.",
                 style = ClearAirType.small,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(top = ClearAirSpacing.xs),
@@ -189,7 +189,7 @@ private fun InstalledResult(state: ImportState.Installed, modifier: Modifier = M
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         Text(
-            text = "+${state.networks.size} NETWORKS  +${state.tokens.size} TOKENS",
+            text = "${state.networks.size} NETWORKS  ${state.tokens.size} TOKENS",
             style = ClearAirType.rowValue,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(top = ClearAirSpacing.xxs).semantics { liveRegion = LiveRegionMode.Polite },

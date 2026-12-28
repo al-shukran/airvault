@@ -22,8 +22,8 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import org.bouncycastle.crypto.params.Ed25519PublicKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
@@ -137,7 +137,7 @@ internal object PackageFormat {
         } catch (e: IllegalArgumentException) {
             throw RegistryUpdateException.Malformed("payload is not a JSON object")
         }
-        fun integer(name: String): Long = root[name]?.jsonPrimitive?.takeUnless { it.isString }?.longOrNull
+        fun integer(name: String): Long = (root[name] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
             ?: throw RegistryUpdateException.Malformed("payload has no integer $name")
         val version = integer("formatVersion")
         if (version != FORMAT_VERSION) throw RegistryUpdateException.UnsupportedFormat(version, FORMAT_VERSION)

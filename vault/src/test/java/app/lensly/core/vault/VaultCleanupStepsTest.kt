@@ -19,6 +19,9 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -462,16 +465,19 @@ class VaultCleanupStepsTest {
         val session = unlock(P2)
         stopped.get(HANG_MINUTES, TimeUnit.MINUTES)
 
-        val wiper = Thread { runBlocking { vault.wipe() } }.apply { start() }
-        // The wipe suspends on the vault's lock: the thread parks in runBlocking until the cleanup step ends.
-        await("the wipe neither waited nor ended") {
-            val state = wiper.state
-            state == Thread.State.WAITING || state == Thread.State.TIMED_WAITING || state == Thread.State.BLOCKED || !wiper.isAlive
+        val asked = CompletableFuture<Unit>()
+        val wiper = threads.submit {
+            runBlocking {
+                // Undispatched: when launch returns, the wipe waits for the vault's lock, held by the cleanup step.
+                launch(Dispatchers.IO, start = CoroutineStart.UNDISPATCHED) { vault.wipe() }
+                asked.complete(Unit)
+            }
         }
-        assertTrue(wiper.isAlive, "the wipe ran beside a step of the cleanup")
+        asked.get(HANG_MINUTES, TimeUnit.MINUTES)
+        assertFalse(wiper.isDone, "the wipe ran beside a step of the cleanup")
         assertTrue(vault.exists(), "the wipe ended beside a step of the cleanup")
         goOn.countDown()
-        wiper.join(TimeUnit.MINUTES.toMillis(HANG_MINUTES))
+        wiper.get(HANG_MINUTES, TimeUnit.MINUTES)
         runBlocking { vault.awaitCleanup() }
 
         assertFalse(layout.root.exists(), "a file was written after the wipe")

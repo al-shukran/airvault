@@ -58,6 +58,7 @@ GUARDS = [  # name, the files it reads
     ("design-index", r"^design/|^scripts/ci/check-design-index\.py$"),
     ("owasp-suppressions", r"^app/owasp-suppressions\.xml$|^gradle/libs\.versions\.toml$|^gradle/verification-metadata\.xml$|^scripts/ci/check-owasp-suppressions\.sh$"),
     ("compose-test-rule", r"(?i)\.(kt|java)$|^scripts/ci/check-compose-test-rule\.sh$"),
+    ("dependency-verification", r"^(?!docs/)(?!.*\.md$)"),
 ]
 DOC = re.compile(r"\.md$|^docs/|^changelog\.d/|^signatures/|^LICENSE$|^\.gitignore$|^\.gitattributes$")
 GATE = re.compile(r"^\.github/workflows/ci\.yml$|^scripts/ci/(run-step\.sh|scope\.py|selected-tests\.init\.gradle)$")
