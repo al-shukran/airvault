@@ -11,8 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
  * was never seen.
  *
  * A launch counts as open from [arm] until [disarm], and a prompt that the system shows over the app, such as the camera
- * permission prompt, counts from [hold] until [release]. Both end at the latest when the app shows again ([endAll]). A scanner screen itself is not a launch: the idle lock runs while it is shown. An open launch keeps a policy's idle countdown waiting, see [LockRules]. The return of a launch is recorded as
- * [lastReturnMs], which counts as activity. The count is observable, so a composable that reads [openCount] restarts with it.
+ * permission prompt, counts from [hold] until [release]. Both end at the latest when the app shows again ([endAll]). A scanner screen itself is not a launch: the idle lock runs while it is shown. The idle countdown runs while a
+ * launch is open. The return of a launch is recorded as [lastReturnMs], which counts as activity when it comes before the idle lock is due,
+ * see [LockRules.idleRemainingMs]. The count is observable, so a composable that reads [openCount] restarts with it.
  */
 object PickerStop {
     private var armed = false
@@ -37,20 +38,20 @@ object PickerStop {
         return true
     }
 
-    /** Called when the launch returns. A return counts as activity, at [now]. */
+    /** Called when the launch returns, at [now]. */
     @Synchronized
     fun disarm(now: Long = SystemClock.elapsedRealtime()) {
         armed = false
         release(now)
     }
 
-    /** Called when a system prompt, such as the camera permission prompt, opens. Its stop, if any, still locks: only the idle countdown waits. */
+    /** Called when a system prompt, such as the camera permission prompt, opens. Its stop, if any, still locks. */
     @Synchronized
     fun hold() {
         openLaunches.intValue++
     }
 
-    /** Called when that prompt is answered or its screen goes. The return counts as activity, at [now]. */
+    /** Called when that prompt is answered or its screen goes. The return is recorded at [now]. */
     @Synchronized
     fun release(now: Long = SystemClock.elapsedRealtime()) {
         if (openLaunches.intValue > 0) {
@@ -64,8 +65,8 @@ object PickerStop {
     fun takeStop(): Boolean = armed.also { armed = false }
 
     /**
-     * Called when the app shows again: every launch is over, also one whose result never arrives. An open launch that ends here counts as
-     * activity, at [now]. True when a launch was still armed, because a rotation hid its stop.
+     * Called when the app shows again: every launch is over, also one whose result never arrives. The return of an open launch that ends
+     * here is recorded at [now]. True when a launch was still armed, because a rotation hid its stop.
      */
     @Synchronized
     fun endAll(now: Long = SystemClock.elapsedRealtime()): Boolean {

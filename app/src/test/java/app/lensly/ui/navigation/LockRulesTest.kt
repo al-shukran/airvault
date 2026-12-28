@@ -8,7 +8,7 @@ import org.junit.Test
 /**
  * The lock rules of the cover, as pure functions of the policy and of the clock. Lumio's policy is the one the owner can set: an
  * idle timeout (thirty minutes by default), a switch that locks when the app is switched away from (off by default), and launches
- * that the app makes itself, which never lock. Lensly's policy is the one it has always had, and these rules keep it unchanged.
+ * that the app makes itself, whose stop never locks. Lensly's policy is the one it has always had, and these rules keep it unchanged.
  *
  * The rules live in :shared, and this module runs them with the cover's other navigation tests.
  */
@@ -28,10 +28,9 @@ class LockRulesTest {
     }
 
     @Test
-    fun lensly_hasItsTwoMinuteIdleTimeoutAndRunsItsCountdownThroughALaunch() {
+    fun lensly_hasItsTwoMinuteIdleTimeoutAndCountsNoLaunch() {
         assertEquals(2 * minute, LockPolicy.LENSLY.idleTimeoutMs)
         assertFalse(LockPolicy.LENSLY.ownLaunchesKeepUnlocked)
-        assertFalse(LockRules.idlePaused(LockPolicy.LENSLY, launchOpen = true))
     }
 
     @Test
@@ -91,20 +90,21 @@ class LockRulesTest {
     }
 
     @Test
-    fun anOwnLaunchPausesTheCountdownForLumio() {
-        assertTrue(LockRules.idlePaused(lumio, launchOpen = true))
-        assertFalse(LockRules.idlePaused(lumio, launchOpen = false))
+    fun aReturnWithinTheTimeoutCountsAsActivity() {
+        // Touched at fifteen minutes, and the launch returned at forty. At sixty, ten minutes of the thirty are left.
+        assertEquals(10 * minute, LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 15 * minute, launchReturnedAt = 40 * minute, now = 60 * minute))
+        assertEquals(30 * minute, LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 0, launchReturnedAt = 30 * minute - 1, now = 30 * minute - 1))
     }
 
     @Test
-    fun theReturnOfAnOwnLaunchCountsAsActivity() {
-        // The launch returned at forty minutes. At sixty, ten minutes of the thirty are left.
-        assertEquals(10 * minute, LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 0, launchReturnedAt = 40 * minute, now = 60 * minute))
+    fun aReturnAtOrAfterTheTimeoutDoesNotRestartTheCountdown() {
+        assertEquals(0L, LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 0, launchReturnedAt = 30 * minute, now = 30 * minute))
+        assertTrue(LockRules.idleRemainingMs(lumio, enteredAt = 0, lastTouch = 0, launchReturnedAt = 40 * minute, now = 40 * minute) <= 0)
     }
 
     @Test
     fun theReturnOfAnOwnLaunchDoesNotCountForLensly() {
         // Lensly's countdown has always run from the last touch, so the return of a launch changes nothing for it.
-        assertTrue(LockRules.idleRemainingMs(LockPolicy.LENSLY, enteredAt = 0, lastTouch = 0, launchReturnedAt = 40 * minute, now = 60 * minute) <= 0)
+        assertEquals(0L, LockRules.idleRemainingMs(LockPolicy.LENSLY, enteredAt = 0, lastTouch = 0, launchReturnedAt = 1 * minute, now = 2 * minute))
     }
 }

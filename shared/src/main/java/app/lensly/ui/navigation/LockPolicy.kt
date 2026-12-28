@@ -17,13 +17,13 @@ data class LockPolicy(
      */
     val lockWhenBackgrounded: Boolean,
     /**
-     * True: a launch that the app makes itself, such as the document picker or the camera permission prompt, keeps the vault open. The idle countdown
-     * waits while one is open, and its return counts as a touch. False: the countdown runs through a launch, as it always has.
+     * True: the return of a launch that the app makes itself, such as the document picker or the camera permission prompt, counts as a touch when
+     * it comes before the idle lock is due. False: the return counts for nothing. The countdown runs while a launch is open either way.
      */
     val ownLaunchesKeepUnlocked: Boolean,
 ) {
     companion object {
-        /** Lensly's policy, unchanged: a stop locks, two minutes without a touch lock, and a launch does not pause the countdown. */
+        /** Lensly's policy, unchanged: a stop locks, two minutes without a touch lock, and the return of a launch is no touch. */
         val LENSLY = LockPolicy(
             idleTimeoutMs = INACTIVITY_LOCK_MS,
             lockWhenBackgrounded = true,
@@ -40,16 +40,15 @@ object LockRules {
     /**
      * Milliseconds left before the idle lock is due at [now]. The countdown starts at the latest of the entry to the hidden area
      * ([enteredAt]), the last touch ([lastTouch]) and, when the policy keeps own launches open, the return of the last one
-     * ([launchReturnedAt]). Zero or less means the lock is due.
+     * ([launchReturnedAt]). A return at or after the time the lock was due does not count, so it cannot restart the countdown. Zero or less
+     * means the lock is due.
      */
     fun idleRemainingMs(policy: LockPolicy, enteredAt: Long, lastTouch: Long, launchReturnedAt: Long, now: Long): Long {
-        val returned = if (policy.ownLaunchesKeepUnlocked) launchReturnedAt else 0L
-        val lastActivity = maxOf(enteredAt, lastTouch, returned)
+        val touched = maxOf(enteredAt, lastTouch)
+        val returnCounts = policy.ownLaunchesKeepUnlocked && launchReturnedAt - touched < policy.idleTimeoutMs
+        val lastActivity = if (returnCounts) maxOf(touched, launchReturnedAt) else touched
         return policy.idleTimeoutMs - (now - lastActivity)
     }
-
-    /** True while the idle countdown waits: the policy keeps own launches open, and one is open. */
-    fun idlePaused(policy: LockPolicy, launchOpen: Boolean): Boolean = policy.ownLaunchesKeepUnlocked && launchOpen
 
     /** True when a stop locks the vault. A stop that an own launch causes never locks, whatever the policy says: see [confirmAfterStop]. */
     fun lockOnStop(policy: LockPolicy, causedByOwnLaunch: Boolean): Boolean = policy.lockWhenBackgrounded && !causedByOwnLaunch
