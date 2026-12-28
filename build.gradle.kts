@@ -242,6 +242,20 @@ subprojects {
     }
 }
 
+// Every Test task has a deadline, so a hung test fails its task with Gradle's timeout message instead of holding the build to the
+// CI job limit (Decision (2026-12-29)). A module's deadline is its longest recorded successful run of its test task plus 50%, rounded
+// up to the minute, and never under 10 minutes. A module with no such record gets 30 minutes.
+allprojects {
+    tasks.withType<Test>().configureEach {
+        timeout = when (project.path) {
+            ":lumio" -> java.time.Duration.ofMinutes(70)
+            ":vault" -> java.time.Duration.ofMinutes(23)
+            ":shared" -> java.time.Duration.ofMinutes(10)
+            else -> java.time.Duration.ofMinutes(30)
+        }
+    }
+}
+
 // -PtestPart=1 or 2 runs half of the test classes of every module: each part is one leg of ci.yml's tests job. A class belongs to the
 // part of the parity of the hash of its class-file path, so a class and its nested classes (Outer$Inner) stay together, and every class
 // is in exactly one part. Without the property every test runs, as it does locally and in nightly.yml. The fuzz lane never sets it.
