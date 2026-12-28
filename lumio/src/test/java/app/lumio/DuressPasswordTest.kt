@@ -452,7 +452,7 @@ class DuressPasswordTest {
     }
 
     @Test
-    fun anExceptionAfterTheCommitAndADropThatFailsAnswersErased() = runBlocking {
+    fun anExceptionAfterTheRecordsAndADropThatFailsLeavesTheDropToTheNextUnlock() = runBlocking {
         create()
         // The real vault holds a photo key, so the set writes the photo copies mark after the commit, and that write throws (#3019).
         gate.openSession()!!.ensurePhotoKeyRecord().fill(0)
@@ -469,9 +469,10 @@ class DuressPasswordTest {
             photoMarkHookForTesting = null
         }
 
-        assertEquals(PasswordChange.Erased, outcome)
-        assertFalse(vault.exists(), "The vault was erased.")
-        assertEquals(1, erasedCalls)
+        assertEquals(PasswordChange.Locked, outcome)
+        assertTrue(vault.exists())
+        assertEquals(0, erasedCalls)
+        assertTrue(gate.duressUnfinished)
     }
 
     @Test

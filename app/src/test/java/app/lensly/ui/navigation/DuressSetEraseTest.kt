@@ -31,8 +31,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 /**
- * A Duress Password set whose committed decoy cannot be dropped again erases the vault (#3019). The Settings set reports that erase as
- * [ChangeOutcome.Erased], never as a lock or as an unavailable vault, on both ways there: a claim that fails, and an exception after the commit.
+ * A Duress Password set whose decoy has half-made records and cannot be dropped again erases the vault (#3019). The Settings set reports that
+ * erase as [ChangeOutcome.Erased], never as a lock or as an unavailable vault. Once the records are written, such a set keeps the vault.
  */
 class DuressSetEraseTest {
 
@@ -107,7 +107,7 @@ class DuressSetEraseTest {
     }
 
     @Test
-    fun anExceptionAfterTheCommitAndADropThatFailsReportTheErase() {
+    fun anExceptionAfterTheRecordsAndADropThatFailsLeaveTheDropToTheNextUnlock() {
         val real = open()
         // The real vault holds a photo key, so the setup writes the photo copies mark after the commit, and that write throws.
         real.ensurePhotoKeyRecord().fill(0)
@@ -124,8 +124,10 @@ class DuressSetEraseTest {
             photoMarkHookForTesting = null
         }
 
-        assertEquals(ChangeOutcome.Erased, outcome)
-        assertErased()
+        assertEquals(ChangeOutcome.Locked, outcome)
+        assertTrue(vault.exists())
+        assertEquals(0, erasedCalls)
+        assertTrue(gate.duressUnfinished)
     }
 
     /** Creates the vault with one wallet, and opens it into the gate. */
