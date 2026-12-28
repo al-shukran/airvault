@@ -398,12 +398,14 @@ class WalletPad(
      * Decoy Vault starts with slots of its own and the store does not grow for it. The slots leave this section first, so a crash
      * cannot leave one in both lists. A listed slot that this vault's key still opens holds a live wallet, which a lost write left on the
      * list: it is not given, so the other vault cannot take it over and erase it, and it leaves the list (#3668). A slot that cannot be
-     * checked is not given and stays listed.
+     * checked is not given and stays listed. [beforeMove] gets the slots under the pad's lock before any list changes, so the caller can
+     * record them first; a failure in it moves nothing.
      */
-    fun lend(other: WalletPad, count: Int): Unit = locked {
+    fun lend(other: WalletPad, count: Int, beforeMove: (Set<String>) -> Unit = {}): Unit = locked {
         val free = freeSlots()
         val live = mutableSetOf<String>()
         val given = notOwned(free, count, live, mutableSetOf()).toSet()
+        beforeMove(given)
         if (given.isEmpty() && live.isEmpty()) return
         write(free - given - live)
         if (given.isNotEmpty()) other.receive(given)
@@ -411,20 +413,6 @@ class WalletPad(
 
     private fun receive(ids: Set<String>) = locked {
         write(freeSlots() + ids)
-    }
-
-    /**
-     * Gives up to [count] unused slots of this section to [other] like [lend], but keeps them in this vault's own unused list too. The
-     * Duress setup uses it so the real vault's list records every slot the new decoy may use until its commit removes them; a kill before
-     * the commit then leaves the list to clean up. Returns the ids given.
-     */
-    fun shareKeeping(other: WalletPad, count: Int): Set<String> = locked {
-        val free = freeSlots()
-        val live = mutableSetOf<String>()
-        val given = notOwned(free, count, live, mutableSetOf()).toSet()
-        if (live.isNotEmpty()) write(free - live)
-        if (given.isNotEmpty()) other.receive(given)
-        given
     }
 
     /** Makes the store hold [target] folders, adding unused ones to this vault's list. */
@@ -440,11 +428,6 @@ class WalletPad(
             }
         }
         write(free + added)
-    }
-
-    /** Adds [ids] to this vault's unused list before their folders exist, so a setup growth records them first. */
-    fun reserveFree(ids: Set<String>): Unit = locked {
-        if (ids.isNotEmpty()) writeIds(freeSlots() + ids, allowMissing = true)
     }
 
     /** Removes [ids] from this vault's unused list. A missing id is ignored. */
@@ -521,11 +504,9 @@ class WalletPad(
      * Seals [free] as this vault's unused-slot list and writes the file with the other section kept byte for byte. The file has a
      * fixed size, so a write never changes what the storage shows about the store.
      */
-    internal fun write(free: Set<String>): Unit = locked { writeIds(free, allowMissing = false) }
-
-    private fun writeIds(free: Set<String>, allowMissing: Boolean) {
+    internal fun write(free: Set<String>): Unit = locked {
         val dirs = folderDirs().map { it.name }.toSet()
-        val ids = free.filter { allowMissing || it in dirs }.sorted().take(PAD_CAPACITY)
+        val ids = free.filter { it in dirs }.sorted().take(PAD_CAPACITY)
         val plain = ByteArray(PAD_PLAIN_BYTES)
         try {
             ByteBuffer.wrap(plain, 0, 4).putInt(ids.size)

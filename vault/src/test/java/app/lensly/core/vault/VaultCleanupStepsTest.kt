@@ -551,7 +551,7 @@ class VaultCleanupStepsTest {
     fun theCleanupOfAStoppedSetupWaitsForANewWallet() {
         val writer = unlock(P1)
         assertFails { runBlocking { vault.setDuress(writer, P2.toCharArray()) { throw Error("the process stopped") } } }
-        assertTheCleanupWaitsForANewWallet(writer, step = "releaseUncommittedCandidates") { unlock(P1).close() }
+        assertTheCleanupWaitsForANewWallet(writer, step = "releaseFolders") { unlock(P1).close() }
     }
 
     @Test
