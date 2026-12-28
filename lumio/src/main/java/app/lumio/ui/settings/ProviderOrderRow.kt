@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -22,6 +23,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.lensly.ui.components.lumioPress
@@ -70,12 +72,16 @@ internal fun ProviderOrderRow(
             .padding(horizontal = ClearAirSpacing.gutter),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // The number is sized in the ring's own pixels, not the system font scale, so it stays whole in the ring at a large font scale.
+        val density = LocalDensity.current
         Box(modifier = Modifier.size(22.dp).border(1.5.dp, palette.ink3, CircleShape), contentAlignment = Alignment.Center) {
-            Text(
-                text = number.toString(),
-                style = ClearAirType.time.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                color = palette.ink2,
-            )
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+                Text(
+                    text = number.toString(),
+                    style = ClearAirType.time.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
+                    color = palette.ink2,
+                )
+            }
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
         Column(
