@@ -5,13 +5,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -148,16 +151,19 @@ fun LetterMonogram(letter: String, size: Dp, modifier: Modifier = Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = letter,
-            style = TextStyle(
-                fontFamily = MaterialTheme.typography.displaySmall.fontFamily,
-                fontSize = letterSize,
-                lineHeight = letterSize,
-                lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        // The letter keeps its 1x size at any text setting, as the logos beside it do: at 2x it outgrew the circle and was cut.
+        CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale = 1f)) {
+            Text(
+                text = letter,
+                style = TextStyle(
+                    fontFamily = MaterialTheme.typography.displaySmall.fontFamily,
+                    fontSize = letterSize,
+                    lineHeight = letterSize,
+                    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both),
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
     }
 }
 
