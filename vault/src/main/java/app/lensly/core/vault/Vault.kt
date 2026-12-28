@@ -647,9 +647,11 @@ class Vault constructor(
      * A setup that ends with an exception after the new decoy's slot was written drops that decoy first, as a failed setup does, so the
      * Duress Password opens nothing.
      *
-     * A drop of a written decoy that fails erases the vault, and the result is then [DuressResult.Erased], never [DuressResult.Failed] or
-     * the exception. The one exception is a device that locks: a [VaultDeviceLockedException] reaches the caller and erases nothing, and
-     * a lock during such a drop leaves the written slot in place, as a killed process does (#3812). [duressUnfinished] is then true (#3820).
+     * A drop of a written decoy whose records are half made, when it fails, erases the vault, and the result is then [DuressResult.Erased],
+     * never [DuressResult.Failed] or the exception. Before the first record is touched, and once all are written, a drop that fails keeps
+     * the vault: the setup fails, and the next unlock runs the drop again. A device that locks erases nothing either: a
+     * [VaultDeviceLockedException] reaches the caller, and the written slot stays in place, as after a killed process (#3812). In both cases
+     * [duressUnfinished] is then true (#3820).
      *
      * The hardware key seals the new decoy's slot, and it can ask for a device authentication. It asks before the slot is written, never after
      * it. A declined prompt drops the new decoy and gives [DuressResult.Declined], so an earlier Duress Password and its decoy stay (#4341).
@@ -723,9 +725,15 @@ class Vault constructor(
     private var eraseOwed = false
 
     /**
-     * True when a locked device refused the drop of a half-made decoy, so its slot is still in the key file and the Duress Password may be set
-     * (#3820). Held in this process only: a saved mark would show that a Duress setup happened. Cleared once the slot is replaced, by a Duress
-     * Password unlock, by an erase, or by [dismissDuressUnfinished].
+     * The digest of the `unlock.bin` whose decoy a failed setup could not drop, so the next unlock drops it (see [finishOwedDrop]). The setup
+     * journal says the same for a new process, when it could be written.
+     */
+    private var owedDrop: String? = null
+
+    /**
+     * True when the decoy of a failed setup could not be dropped and the vault was kept, so its slot is still in the key file and the Duress
+     * Password may be set (#3820). Held in this process only: a saved mark would show that a Duress setup happened. Cleared once the slot is
+     * replaced, by a Duress Password unlock, by an erase, or by [dismissDuressUnfinished].
      */
     @Volatile
     var duressUnfinished = false
@@ -1122,7 +1130,8 @@ class Vault constructor(
 
     /**
      * The durable record of an in-progress Duress Password setup that lets the next unlock clean a killed setup (see [installDecoy]).
-     * [newDigest] is the committed setup's file; [dropDigest] is the file that dropping that setup wrote before it was abandoned.
+     * [newDigest] is the committed setup's file; [dropDigest] is the file that dropping that setup wrote before it was abandoned. With a
+     * [dropDigest] and the file of [newDigest] still in place, the drop is owed (see [finishOwedDrop]).
      */
     private class SetupJournal(val oldDigest: String, val newDigest: String?, val dropDigest: String?, val candidates: Set<String>)
 
@@ -1248,6 +1257,8 @@ class Vault constructor(
      * runs it again (see [cleanUpUncommittedSetup]). A journal that cannot be read, or a committed setup whose slots cannot leave the unused
      * list, does stop it, since the committed decoy's wallets could then be taken for spares.
      *
+     * A drop that failed after the commit is owed, and is run again here (see [finishOwedDrop]).
+     *
      * An old live Decoy Vault is not touched: its slots are not in the real vault's unused list or the journal. Once a drop is committed no
      * Decoy Vault is live, so the rest of that drop's cleanup runs too (see [cleanUpDroppedDecoy]). The journal is sealed with the vault key,
      * so a stale one under an earlier key is discarded.
@@ -1267,6 +1278,7 @@ class Vault constructor(
             // Duress try overwrote, or any other marker change, does not discard a valid setup journal.
             val inPlace = inPlaceDigest()
             val done = when {
+                inPlace == journal.newDigest && (journal.dropDigest != null || inPlace == owedDrop) -> finishOwedDrop(session, vaultKey, journal)
                 journal.newDigest != null && inPlace == journal.newDigest -> {
                     withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
                     true
@@ -1291,6 +1303,33 @@ class Vault constructor(
         } finally {
             Arrays.fill(vaultKey, 0)
         }
+    }
+
+    /**
+     * Runs the drop again that a failed setup owes (see [dropDecoyAfterFailedClaim]): the decoy slot becomes random bytes, and the rest of
+     * the cleanup follows. A failure never stops the unlock: the drop stays owed, and the next unlock runs it again. Returns true when all was done.
+     */
+    private fun finishOwedDrop(session: VaultSession, vaultKey: ByteArray, journal: SetupJournal): Boolean {
+        try {
+            val contents = VaultKeyFile.decode(readVaultFile(layout.vaultKey), readsLumio110)
+            val realSlot = contents.slots[realSlotOf(contents, vaultKey)]
+            commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), contents.format, onDigest = { digest ->
+                writeSetupJournal(vaultKey, SetupJournal(journal.oldDigest, journal.newDigest, digest, journal.candidates))
+            })
+        } catch (e: Exception) {
+            owedDrop = journal.newDigest
+            duressUnfinished = true
+            return false
+        }
+        duressUnfinished = false
+        return cleanUpUncommittedSetup(session, vaultKey, journal.candidates, dropped = true)
+    }
+
+    /** Runs an owed drop before a change that rewrites `unlock.bin`, which would carry the decoy's slot over. False when it is still owed. */
+    private fun settleOwedDrop(session: VaultSession): Boolean {
+        if (owedDrop == null) return true
+        recoverDuressSetupLocked(session)
+        return owedDrop != inPlaceDigest()
     }
 
     /**
@@ -2036,6 +2075,7 @@ class Vault constructor(
 
             val header = verifiedHeaderOrThrow()
             finishPendingPromotion(session)
+            if (!settleOwedDrop(session)) throw VaultException(DROP_OWED)
             val vaultKey = session.copyOfVaultKey()
             val role = VaultRole.real(session.side)
             try {
@@ -2077,6 +2117,7 @@ class Vault constructor(
 
             val header = verifiedHeaderOrThrow()
             finishPendingPromotion(session)
+            if (!settleOwedDrop(session)) throw VaultException(DROP_OWED)
             val vaultKey = session.copyOfVaultKey()
             val decoyKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
@@ -2136,9 +2177,17 @@ class Vault constructor(
             saveJournal()
         }
         var dropCleaned = true
-        fun drop(): DuressResult =
-            dropDecoyAfterFailedClaim(vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest) { dropCleaned = it }
-        // After a committed drop whose cleanup did not succeed, the journal and marker stay, so the next unlock runs that cleanup again.
+        // The journal says that the drop is owed, and this process keeps it owed when the journal cannot be written.
+        fun oweDrop() {
+            dropCleaned = false
+            owedDrop = newDigest
+            bestEffort { saveDropDigest(dropDigest ?: checkNotNull(newDigest)) }
+        }
+        // [keepVault] when no record of the vault or of the decoy is half made: a drop that fails is then owed, and nothing is erased.
+        fun drop(keepVault: Boolean): DuressResult = dropDecoyAfterFailedClaim(
+            vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest, if (keepVault) ::oweDrop else null,
+        ) { dropCleaned = it }
+        // After a drop that is owed, or a committed one whose cleanup did not succeed, the journal and marker stay, so the next unlock runs it again.
         fun clearSetup() {
             if (dropCleaned) clearSetupState(vaultKey, oldDigest)
         }
@@ -2214,8 +2263,8 @@ class Vault constructor(
             try {
                 realPad.removeFree(candidates)
             } catch (e: Exception) {
-                // Leave the journal and marker so the next unlock finishes this; drop the committed decoy like a failed claim.
-                val dropped = drop()
+                // Leave the journal and marker so the next unlock finishes this; drop the committed decoy. No record file was touched yet.
+                val dropped = drop(keepVault = true)
                 duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
@@ -2226,6 +2275,7 @@ class Vault constructor(
             // told by the real key), so a decoy that lacks a record file is not kept: its slot goes, and the setup fails. The decoy's records are
             // written only after the reset, which would clear them; a decoy whose records cannot be written is not kept either.
             var setupFails = false
+            var recordsFilled = false
             try {
                 try {
                     claimSpareRecords(vaultKey, decoyKey)
@@ -2236,11 +2286,12 @@ class Vault constructor(
                     } finally {
                         filling.close()
                     }
+                    recordsFilled = true
                 } catch (e: VaultDeviceLockedException) {
                     // The catch below drops the decoy and passes the lock on (#3820).
                     throw e
                 } catch (e: Exception) {
-                    val dropped = drop()
+                    val dropped = drop(keepVault = false)
                     duressSetupDroppedForTesting?.invoke()
                     clearSetup()
                     return dropped
@@ -2314,7 +2365,7 @@ class Vault constructor(
                 // committed: the Duress Password then opens nothing new. The exception still reaches the caller, unless the drop erased the
                 // vault: then the erase is the outcome, since the exception would read as a lock or a failure while the wallets are gone.
                 val dropped = try {
-                    drop()
+                    drop(keepVault = recordsFilled)
                 } catch (failure: Throwable) {
                     e.addSuppressed(failure)
                     null
@@ -2325,7 +2376,7 @@ class Vault constructor(
                 throw e
             }
             if (setupFails) {
-                val dropped = drop()
+                val dropped = drop(keepVault = true)
                 duressSetupDroppedForTesting?.invoke()
                 clearSetup()
                 return dropped
@@ -2362,9 +2413,12 @@ class Vault constructor(
 
     /**
      * Undoes a committed decoy whose record files, photo key, photo mark or photo copies could not be made or cleared: the decoy slot
-     * becomes random bytes, in a key file of vault [format], and the files that no key owns turn back into spares. The result is [DuressResult.Failed]. A slot that
-     * cannot be replaced leaves a decoy without record files, which cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept, and the
-     * result is [DuressResult.Erased] once the erase is recorded ([DuressResult.Failed] while it is only owed).
+     * becomes random bytes, in a key file of vault [format], and the files that no key owns turn back into spares. The result is [DuressResult.Failed].
+     *
+     * When the slot cannot be replaced and [onOwed] is given, the vault is kept: [onOwed] records the drop as owed, the result is
+     * [DuressResult.Failed], and the next unlock runs the drop again (see [finishOwedDrop]). Without [onOwed] the decoy's records are half
+     * made and cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept, and the result is [DuressResult.Erased] once
+     * the erase is recorded ([DuressResult.Failed] while it is only owed).
      *
      * [onCleaned] gets false once the drop is committed, and then the result of the cleanup that follows (see [cleanUpDroppedDecoy]), so
      * a cleanup that throws counts as not done.
@@ -2375,15 +2429,20 @@ class Vault constructor(
         realSlot: ByteArray,
         format: Byte,
         onDigest: (String) -> Unit,
+        onOwed: (() -> Unit)?,
         onCleaned: (Boolean) -> Unit,
     ): DuressResult {
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format, onDigest = onDigest)
         } catch (e: VaultDeviceLockedException) {
+            onOwed?.invoke()
             duressUnfinished = true
             throw e
         } catch (e: Exception) {
-            return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
+            if (onOwed == null) return if (eraseLocked()) DuressResult.Erased else DuressResult.Failed
+            onOwed()
+            duressUnfinished = true
+            return DuressResult.Failed
         }
         duressUnfinished = false
         onCleaned(false)
@@ -2425,6 +2484,8 @@ class Vault constructor(
     private suspend fun removeDuressLocked(session: VaultSession) {
         check(layout.exists()) { "There is no vault to change." }
         finishPendingPromotion(session)
+        // A drop that is still owed is no obstacle: the removal replaces the same slot.
+        settleOwedDrop(session)
         val vaultKey = session.copyOfVaultKey()
         try {
             val keyFile = layout.vaultKey.readBytes()
@@ -3158,6 +3219,7 @@ class Vault constructor(
         /** The size of a hardware-wrapped blob: the IV, the Vault Key, its role byte and the 16-byte tag. */
         const val WRAPPED_KEY_BYTES = Aead.IV_BYTES + KEY_BYTES + 1 + 16
         const val MARKER_UNCHECKED = "The promotion marker cannot be checked."
+        const val DROP_OWED = "The failed Duress setup could not be undone, so the vault was not changed."
         const val SETUP_UNCHECKED = "The Duress setup could not be checked."
         const val CALIBRATION_PASSWORD = "lensly calibration"
         const val NO_VAULT_STRETCH_INPUT = "lensly.gallery.no-vault"

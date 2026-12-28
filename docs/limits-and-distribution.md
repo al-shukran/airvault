@@ -46,7 +46,7 @@ The app erases it:
 - When you reach the wrong-password limit: the number you chose in Lensly (10 by default), and 10 in Lumio. Every place that asks for the password counts toward it.
 - When the screen lock prompt on the last allowed try is cancelled or fails, or a hardware step on that try cannot finish, even with the right password.
 - When it cannot verify the vault's state, for example after a storage fault or a power cut, or when the vault's Keystore key is gone. This happens before your password is checked.
-- When a Duress Password setup fails and the half-made second vault cannot be removed.
+- When a Duress Password setup fails while it writes the second vault's records, and that half-made vault cannot be removed.
 - When you unlock with the Duress Password (below).
 
 The rules for the last four are in `vault/src/main/java/app/lensly/core/vault/Vault.kt`.

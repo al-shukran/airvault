@@ -207,7 +207,7 @@ class VaultDuressTest {
 
     @Test
     fun anExceptionAfterTheCommitWhoseDropFailsReportsTheEraseNotTheException() {
-        // The write of the photo copies mark throws after the decoy's slot is committed, and from then on every save of the failure state
+        // The write of the decoy's records ends with an Error after its slot is committed, and from then on every save of the failure state
         // fails, so the drop of the decoy fails too (#3019).
         var armed = false
         val failing = object : VaultKeys by keys {
@@ -221,19 +221,12 @@ class VaultDuressTest {
         createVault()
         val real = unlocked(attempt(APP))
         real.createWallet()
-        // The real vault holds a photo key, so the setup writes the mark.
-        real.ensurePhotoKeyRecord().fill(0)
-        photoMarkHookForTesting = {
-            if (it != null) {
-                armed = true
-                throw IllegalStateException("forced")
-            }
-        }
 
-        val result = try {
-            runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
-        } finally {
-            photoMarkHookForTesting = null
+        val result = runBlocking {
+            vault.setDuress(real, DURESS.toCharArray(), { it.createWallet() }) {
+                armed = true
+                throw ForcedError()
+            }
         }
 
         assertEquals(DuressResult.Erased, result)
@@ -262,18 +255,12 @@ class VaultDuressTest {
         createVault()
         val real = unlocked(attempt(APP))
         real.createWallet()
-        real.ensurePhotoKeyRecord().fill(0)
-        photoMarkHookForTesting = {
-            if (it != null) {
-                armed = true
-                throw IllegalStateException("forced")
-            }
-        }
 
-        val result = try {
-            runBlocking { vault.setDuress(real, DURESS.toCharArray()) { it.createWallet() } }
-        } finally {
-            photoMarkHookForTesting = null
+        val result = runBlocking {
+            vault.setDuress(real, DURESS.toCharArray(), { it.createWallet() }) {
+                armed = true
+                throw ForcedError()
+            }
         }
 
         assertEquals(DuressResult.Erased, result)
