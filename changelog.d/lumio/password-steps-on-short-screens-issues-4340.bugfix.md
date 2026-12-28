@@ -1,1 +1,0 @@
-Password steps on short phones, such as turning on Biometric Unlock or changing the Hidden Entry Gesture, show more of their text: the compact layout now follows the height between the system bars, so more phones get it.
