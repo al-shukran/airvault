@@ -243,14 +243,13 @@ subprojects {
 }
 
 // Every Test task has a deadline, so a hung test fails its task with Gradle's timeout message instead of holding the build to the
-// CI job limit (Decision (2026-12-29)). A module's deadline is its longest recorded successful run of its test task plus 50%, rounded
-// up to the minute, and never under 10 minutes. A module with no such record gets 30 minutes.
+// CI job limit (Decision (2026-12-29)). :lumio gets 70 minutes: its longest recorded successful run plus 50%, rounded up to the minute.
+// Every other Test task gets 30 minutes: the records come from build machines, not CI runners, and the nightly fuzz lane runs
+// :shared:testDebugUnitTest for 15 minutes per target.
 allprojects {
     tasks.withType<Test>().configureEach {
         timeout = when (project.path) {
             ":lumio" -> java.time.Duration.ofMinutes(70)
-            ":vault" -> java.time.Duration.ofMinutes(23)
-            ":shared" -> java.time.Duration.ofMinutes(10)
             else -> java.time.Duration.ofMinutes(30)
         }
     }
