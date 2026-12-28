@@ -389,7 +389,7 @@ done
 | REV-09 | Test | Algorand: rekey and clawback are refused; a close address and a group warn. | `AlgorandRequestParserTest`, `AlgorandReviewTest`, `AlgorandRequestCheckTest` |
 | REV-10 | Test | A name that looks like an address is refused or explained, hidden characters of a name are not shown, and an address that resembles a saved one is pointed out. | `DisplayNameTest`, `AddressLikeNameReasonTest` in both apps, `ReviewNamesTest`, `AddressLookalikeTest` |
 | REV-11 | Guard | No screen shortens an address on its own. | `scripts/ci/check-address-short.sh` exits 0 |
-| REV-12 | Review | Does every signing, review, summary, last-chance and status screen that names a party also show its address? | The screens listed in old 6.5 |
+| REV-12 | Review | Does every signing, review, summary, last-chance and status screen that names a party also show its address? | The screens in list R12 |
 | REV-13 | Test | Decimals and units come from the registry or are shown as unknown, and a chain ID that does not match is refused. | `ChainRegistryTest`, `EvmReviewTest`, `SolanaReviewRowsTest`, `SignPipelineTest` |
 | REV-14 | Test | Only a full hold signs, and the confirmation shows the reviewed request. | `HoldToSignTest`, `ReviewScreenTest`, `ReviewBodyTest` |
 | REV-15 | Review | Does a request that cannot be decoded warn, show its raw bytes and its hash, and need a separate confirmation, as docs 8.4 says? | `SignPipeline.kt`, `ReviewScreen.kt` |
@@ -448,7 +448,7 @@ done
 | LOS-01 | Review | Is every call that erases a vault reached only from a documented trigger? | One row per line of search `erase`, with its trigger in `docs/recover-with-ledger.md`, `docs/limits-and-distribution.md` or `README.md` |
 | LOS-02 | Test | A full disk, a passing Keystore error or a stopped write does not erase a healthy vault, except as documented. | `AtomicFileTest`, `VaultIoFailureTest`, `VaultKeystoreFaultTest`, `FailureStoreKeystoreErrorTest`, `FailureStoreListingFailureTest` |
 | LOS-03 | Review | Does no parser, scanner, registry or pairing code read or write the failure state? | Search `failure-state`: each line outside `vault/src/main` |
-| LOS-04 | Review | Does every accepted result of old 7.5 that can cost the owner access appear in a document for the owner? | Old 7.5; `README.md`, `docs/limits-and-distribution.md`, `docs/recover-with-ledger.md` |
+| LOS-04 | Review | Does every accepted result in list L04 that can cost the owner access appear in a document for the owner? | List L04; `README.md`, `docs/limits-and-distribution.md`, `docs/recover-with-ledger.md` |
 
 ### 5.17 TIM: Equal Work
 
@@ -492,6 +492,35 @@ done
 | DOC-01 | Review | Does every security claim in docs 8.1 to 8.8 and 12, and the offline claim in `README.md`, have a passing check here? | One row per claim with its check ID. A claim with no check is a fail |
 | DOC-02 | Review | Is every `[UNVERIFIED]` marker still open work, and not stated as a fact anywhere else? | Search `unverified` |
 | DOC-03 | Review | Do the header comments of `FailureDelay.kt` and `FailureStore.kt` describe what the code does? | Both files; one `file:line` per statement |
+
+### 5.L Lists Used by REV-12 and LOS-04
+
+List R12, the screens that name a party:
+
+- Lensly: the summary sentence
+- Lensly: the details below the summary
+- Lumio: the Review heading and the address grid under it
+- Lumio: the Mismatch page
+- Lumio: the Last Chance page
+- Lumio: the On Its Way page
+
+List L04, the accepted results:
+
+- Emulator debug and benchmark builds skip FLAG_SECURE
+- A release tag can trail master
+- The nightly script passes --no-build-cache
+- Brotli build metadata differs between macOS and Linux
+- Unoffered bulk-cap values read as 100
+- Registry package planted with a leaked key
+- Lumio Biometric Unlock
+- Lumio Ordinals indexer trust
+- TalkBack reads the quiz choices, restore suggestions and typed prefix
+- Plaintext recording left by a process kill
+- Temp file left in a photo folder by a process kill
+- Process kill between making the Delay State key and writing the copies
+- Boot count set back after a restart reopens the short wait
+- Benchmark APK is profileable
+- Sealed media files show their length and shot count
 
 ## 6. Mapping to the Offensive Playbook
 
