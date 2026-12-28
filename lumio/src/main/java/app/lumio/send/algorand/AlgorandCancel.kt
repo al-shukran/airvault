@@ -305,6 +305,7 @@ object AlgorandCancel {
             recipient = requireNotNull(send.recipient) { "The send does not hold its recipient." },
             recipientName = recipientNotes?.let(::notesName)?.takeIf { it.isNotEmpty() },
             ownName = own.label,
+            ownAddress = cancel.fromAddress,
             leaseStart = leaseStartOf(lease),
             lastValid = cancel.lastValid.toLong(),
             cancelFee = algoOf(cancel.fee),

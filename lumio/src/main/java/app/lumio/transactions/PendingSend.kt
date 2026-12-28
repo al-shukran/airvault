@@ -14,6 +14,7 @@ import app.lumio.home.Masking
 import app.lumio.send.cancel.newestSendOf
 import app.lumio.ui.kit.hashLineText
 import app.lumio.ui.send.clockOf
+import app.lumio.ui.send.namedWithAddress
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.math.MathContext
@@ -118,8 +119,8 @@ object EvmPendingSend {
     fun eyebrow(count: Int): String = "Attempts, Oldest First · $count"
 
     /**
-     * Pending Send of the send whose broadcasts are [attempts], in broadcast order, on [chain], sent from the account named [ownName]. [recipientName]
-     * and [recipientLine] name the send's recipient, null when nothing does. [blocksTake] is what blocks take per gas now ([app.lumio.evm.EvmCancel.blocksTake]),
+     * Pending Send of the send whose broadcasts are [attempts], in broadcast order, on [chain], sent from the account named [ownName], whose address the
+     * attempts hold. [recipientName] and [recipientLine] name the send's recipient, null when nothing does. [blocksTake] is what blocks take per gas now ([app.lumio.evm.EvmCancel.blocksTake]),
      * null when it could not be read: the fee note shows only when it is above the fee cap of every attempt. [nowMs] is the clock the age is counted to.
      * [atNonce] is the number of transactions of the account sent at the send's nonce, the send's attempts and any other send's ([app.lumio.evm.EvmCancel.atNonce]),
      * which the note of a send with a cancel out counts. [gone] is true when no provider sees any of them and the nonce is still unused (#3379), and
@@ -152,7 +153,7 @@ object EvmPendingSend {
         }
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(atNonce, nonce, attempts.size.takeIf { sendAgain }))
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(atNonce, nonce, amount, ownName))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(atNonce, nonce, amount, namedWithAddress(ownName, send.account)))
             else -> feeNote(attempts, blocksTake)
         }
         val line = when {
@@ -241,7 +242,7 @@ object EvmPendingSend {
             listOf(
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
-                    "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in $ownName.$cost",
+                    "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
                 ),
             )
         } else {

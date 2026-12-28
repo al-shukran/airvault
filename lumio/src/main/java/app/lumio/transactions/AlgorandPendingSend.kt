@@ -12,6 +12,7 @@ import app.lumio.send.algorand.AlgorandSend
 import app.lumio.send.algorand.ROUND_SECONDS
 import app.lumio.send.cancel.newestSendOf
 import app.lumio.ui.send.clockOf
+import app.lumio.ui.send.namedWithAddress
 import java.math.BigInteger
 import java.time.ZoneId
 import java.util.Locale
@@ -40,7 +41,8 @@ object AlgorandPendingSend {
     fun untilLine(lastValid: Long): String = "Can confirm until round ${roundText(lastValid)}."
 
     /**
-     * Pending Send of the Algorand send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName], with the network at
+     * Pending Send of the Algorand send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName], whose address the
+     * attempts hold, with the network at
      * [lastRound]. [recipientName] and [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to.
      * [gone] is true when no provider sees any attempt while the last valid round has not passed (#3422), and [sendAgain] when the newest attempt's
      * signed bytes are held, so Send Again can send them. Throws IllegalArgumentException when the attempts are not one Algorand send's, in one lease
@@ -73,7 +75,7 @@ object AlgorandPendingSend {
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, until, attempts.size.takeIf { sendAgain }))
             slot.lease == null -> PendingNote(PendingNoteMark.CLOCK, "$NO_LEASE It can confirm $ends. After that round it can never confirm.")
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, until, amount, ownName))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, until, amount, namedWithAddress(ownName, send.account)))
             several -> PendingNote(PendingNoteMark.CLOCK, "Only one of these attempts can confirm, $ends. After that round none of them can confirm.")
             else -> PendingNote(PendingNoteMark.CLOCK, "It can confirm $ends. After that round it can never confirm.")
         }
@@ -172,7 +174,7 @@ object AlgorandPendingSend {
             listOf(
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
-                    "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in $ownName.$cost",
+                    "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
                 ),
             )
         } else {

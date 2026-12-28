@@ -1,5 +1,6 @@
 package app.lumio.ui.send
 
+import app.lensly.ui.components.groupAddress
 import app.lumio.data.tx.AttemptFeeDetail
 import app.lumio.data.tx.AttemptKind
 import app.lumio.data.tx.AttemptSlot
@@ -64,12 +65,12 @@ class EvmCancelCopyTest {
         assertEquals("Max fee 0.0000504 ETH · 2.4 gwei", copy.sendFee)
         assertEquals("To 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2 · Not in address book", copy.sendTo)
         assertEquals("0 ETH", copy.cancelValue)
-        assertEquals("To PulsarNova #5, your own address", plain(copy.cancelTo))
+        assertEquals("To PulsarNova #5 (${groupAddress(me)}), your own address", plain(copy.cancelTo))
         assertEquals("Nonce 41", copy.nonceValue)
         assertEquals("0.000294 ETH", copy.cancelFee)
         assertEquals("At most · 14 gwei, above your send's 2.4 gwei", copy.feeDetail)
         assertEquals("Ethereum", copy.network)
-        assertEquals("Your 4.85 ETH stays in PulsarNova. You pay only the cancel's fee, at most 0.000294 ETH.", plain(copy.cancelWins))
+        assertEquals("Your 4.85 ETH stays in PulsarNova (${groupAddress(me)}). You pay only the cancel's fee, at most 0.000294 ETH.", plain(copy.cancelWins))
         assertEquals("The cancel is refused and costs nothing. The 4.85 ETH reaches 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2.", copy.sendWins)
     }
 
@@ -117,8 +118,8 @@ class EvmCancelCopyTest {
     fun aTokenSendsReviewSaysNoTokenMoves() {
         val copy = copyOf(asset = usdc, amount = BigInteger.valueOf(25_000_000_000L))
         assertEquals("Cancel Your 25,000 USDC Send?", copy.heading)
-        assertEquals("To PulsarNova #5, your own address. No USDC moves.", plain(copy.cancelTo))
-        assertEquals("Your 25,000 USDC stays in PulsarNova. You pay only the cancel's fee, at most 0.000294 ETH.", plain(copy.cancelWins))
+        assertEquals("To PulsarNova #5 (${groupAddress(me)}), your own address. No USDC moves.", plain(copy.cancelTo))
+        assertEquals("Your 25,000 USDC stays in PulsarNova (${groupAddress(me)}). You pay only the cancel's fee, at most 0.000294 ETH.", plain(copy.cancelWins))
     }
 
     @Test

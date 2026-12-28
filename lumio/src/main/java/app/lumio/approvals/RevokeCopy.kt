@@ -8,6 +8,7 @@ import app.lumio.evm.PreparedSend
 import app.lumio.tokens.Permit2
 import app.lumio.tokens.TokenCatalog
 import app.lumio.ui.kit.addressLineText
+import app.lumio.ui.send.namedWithAddress
 import java.math.BigInteger
 
 /** Where the name of a spender comes from, which the spender card says under it. */
@@ -111,7 +112,7 @@ class RevokeCopy(
     // The outcome pages (rs-reverted, rs-dropped, rs-nottaken, rs-unknown).
     val revertedBody: String get() = "The revoke did not run, so it changed nothing. $mayStillMove"
     val droppedBody: String get() = "Another transaction used its nonce, so this revoke can no longer confirm. $mayStillMove"
-    fun droppedHappened(nonce: Long): String = "A confirmed transaction from $account used nonce $nonce. This revoke was dropped, and you paid no fee for it."
+    fun droppedHappened(nonce: Long): String = "A confirmed transaction from ${namedWithAddress(account, owner)} used nonce $nonce. This revoke was dropped, and you paid no fee for it."
     val notTakenBody: String get() = "The network did not take this revoke, so it changed nothing. $mayStillMove"
     val unknownBody: String get() = "Your revoke may have reached the network. Until it confirms, $mayStillMove"
 

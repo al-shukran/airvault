@@ -192,7 +192,7 @@ internal class EvmCancelCopy(
     override val sendFee: String get() = "Max fee ${sendMaxFee} · ${sendGwei} gwei"
     override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 ${native}"
-    override val cancelTo: String get() = "To ${isolated(ownLine)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
+    override val cancelTo: String get() = "To ${namedWithAddress(ownLine, ownAddress)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     val nonceValue: String get() = "Nonce ${nonce}"
     override val slotLabel: String get() = SAME_NONCE
     override val slotValue: String get() = nonceValue
@@ -208,7 +208,7 @@ internal class EvmCancelCopy(
     override val lowBody: String
         get() = "Fees rose since ${signedAt}. Blocks take about ${blocksGwei} gwei now, above this cancel's ${cancelGwei} gwei, so it can wait too. " +
             "A new cancel signed on Lensly can pay more."
-    override val cancelWins: String get() = "Your ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, at most ${cancelFee}."
+    override val cancelWins: String get() = "Your ${amount} stays in ${namedWithAddress(ownName, ownAddress)}. You pay only the cancel's fee, at most ${cancelFee}."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
     /**
      * It names the account by [ownAddress], which Lensly's review shows in its To row, and by no name: a name the pairing carries can be renamed on
@@ -265,7 +265,7 @@ internal class EvmCancelCopy(
  * What the review, the code and the sent page of an Algorand cancel say (frames cancel-algo, csent-algo), as text (#2797). [amount] is the send's
  * amount with its symbol, and [token] the symbol of the asset it moves, null for ALGO. [attempt] is the number of the send's attempt shown, with its
  * [sendFeeText]. [recipient] is the send's recipient and [recipientName] its name, null when nothing names it; [nameDropped] says its only name looks like part of an address (#3437). [ownName] names the sending account on
- * Lumio's own lines (`SendAccountName.label`, #3159). [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
+ * Lumio's own lines (`SendAccountName.label`, #3159), and [ownAddress] is its address, the cancel's recipient. [leaseStart] is the start of the send's lease in base64, as the frame groups it ("K7f2 Qm9x"), and [lastValid] its last valid round. [cancelFee] is the cancel's fee, and [above] says it is above the
  * send's. [signedAt] is the time Lensly signed the cancel with the send (#2806), null for a cancel signed on Lensly now. [othersStopped] says the send
  * has more attempts than the one shown that are not cancels: they share its lease and rounds, so the cancel stops them too (#3382). [pending] is the
  * number of transactions already sent in the lease, earlier cancels included (#3416).
@@ -278,6 +278,7 @@ internal class AlgorandCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
+    val ownAddress: String,
     val leaseStart: String,
     val lastValid: Long,
     override val cancelFee: String,
@@ -302,14 +303,14 @@ internal class AlgorandCancelCopy(
     override val sendFee: String get() = "Fee ${sendFeeText}"
     override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 ALGO"
-    override val cancelTo: String get() = "To ${isolated(ownName)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
+    override val cancelTo: String get() = "To ${namedWithAddress(ownName, ownAddress)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     override val slotLabel: String get() = "Same Lease"
 
     /** The lease as the frame writes it: its start, then an ellipsis. */
     override val slotValue: String get() = "${leaseStart} …"
     override val slotDetail: String get() = "Your send's lease, until round ${round}"
     override val feeDetail: String get() = if (presigned) presignedFeeDetail(signedAt) else if (above) "Above your send's ${sendFeeText}" else ""
-    override val cancelWins: String get() = "The ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, ${cancelFee}."
+    override val cancelWins: String get() = "The ${amount} stays in ${namedWithAddress(ownName, ownAddress)}. You pay only the cancel's fee, ${cancelFee}."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
 
     /** Algorand makes no claim about the higher fee (design decision 5.4): only that one can confirm, until the last valid round. */
@@ -462,14 +463,14 @@ internal class SolanaCancelCopy(
     override val sendFee: String get() = "Fee ${sendFeeText}"
     override val sendTo: String get() = cancelSendTo(recipient, recipientName, nameDropped)
     override val cancelValue: String get() = "0 SOL"
-    override val cancelTo: String get() = "To ${isolated(ownName)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
+    override val cancelTo: String get() = "To ${namedWithAddress(ownName, ownAddress)}, your own address" + token?.let { ". No ${it} moves." }.orEmpty()
     override val slotLabel: String get() = EvmCancelCopy.SAME_NONCE
 
     /** The nonce account in groups of 4, cut to its two ends, as the frame and Lensly's review write it. */
     override val slotValue: String get() = AddressGroups.ends(nonceAccount)
     override val slotDetail: String get() = "Your nonce account, as your send uses it"
     override val feeDetail: String get() = if (presigned) presignedFeeDetail(signedAt) else priorityFee?.let { "Priority fee ${it}" }.orEmpty()
-    override val cancelWins: String get() = "The ${amount} stays in ${isolated(ownName)}. You pay only the cancel's fee, ${cancelFee}."
+    override val cancelWins: String get() = "The ${amount} stays in ${namedWithAddress(ownName, ownAddress)}. You pay only the cancel's fee, ${cancelFee}."
     override val sendWins: String get() = "The cancel is refused and costs nothing. The ${amount} reaches ${groupAddress(recipient)}."
 
     /** Solana has no replacement by fee (Decision 2026-12-07): the leader's order decides. */
