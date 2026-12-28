@@ -1562,6 +1562,46 @@ TL_STUB_FAIL=1 touches_case "a lumio source with unreadable labels" 1 "touches-l
 expect_fail "an unreadable diff" env PATH="$tl/bin:$PATH" GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=owner/repo PR_NUMBER=7 GH_TOKEN=test \
     python3 -I "$touches" --base 0000000000000000000000000000000000000001 --root "$tl/case-1"
 expect_pass "a push is not checked" env GITHUB_EVENT_NAME=push python3 -I "$touches" --base 0000000000000000000000000000000000000001 --root "$tl/case-1"
+# The base the event records can be older than the master that the pull request's merge commit holds.
+tl_git() {
+    git -C "$tl/moved" -c user.name=selftest -c user.email=selftest@example.com -c commit.gpgsign=false "$@"
+}
+tl_commit() {
+    mkdir -p "$tl/moved/$(dirname "$1")"
+    echo change >"$tl/moved/$1"
+    tl_git add -- "$1"
+    tl_git commit -q -m "$1"
+}
+git init -q "$tl/moved"
+tl_commit README.md
+tl_stale=$(tl_git rev-parse HEAD)
+tl_git checkout -q -b master-moved
+tl_commit vault/src/main/kotlin/Master.kt
+tl_master=$(tl_git rev-parse HEAD)
+moved_case() {
+    # moved_case <name> <0 or 1: the exit status> <protected files listed, space separated> <path the pull request changes> [<--head value>]
+    local name=$1 want=$2 listed=$3 head out code
+    tl_git checkout -q -B pr "$tl_stale"
+    tl_commit "$4"
+    head=$(tl_git rev-parse HEAD)
+    tl_git checkout -q --detach "$tl_master"
+    tl_git merge -q --no-ff -m merge "$head"
+    out=$(env PATH="$tl/bin:$PATH" GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=owner/repo PR_NUMBER=7 GH_TOKEN=test \
+        STUB_LABELS="" python3 -I "$touches" --base "$tl_stale" --head "${5-$head}" --root "$tl/moved" 2>&1) && code=0 || code=$?
+    { [ "$code" = "$want" ] && [ "$(sed -n 's/^  //p' <<<"$out" | tr '\n' ' ')" = "${listed:+$listed }" ]; } ||
+        fail "check-touches-lensly.py on $name (exit $code): $out"
+}
+moved_case "a lumio change after master moved" 0 "" lumio/src/main/kotlin/L.kt
+moved_case "a protected change after master moved" 1 shared/src/main/kotlin/p/Pr.kt shared/src/main/kotlin/p/Pr.kt
+# A merge commit whose second parent is not the named head is not trusted: the recorded base stays, which only widens the diff.
+moved_case "a merge commit of another head" 1 vault/src/main/kotlin/Master.kt lumio/src/main/kotlin/L.kt "$tl_stale"
+moved_case "no head named" 1 vault/src/main/kotlin/Master.kt lumio/src/main/kotlin/L.kt ""
+# A checkout of the head itself, when the head merges master into the branch: its first parent would hide the pull request's files.
+tl_git checkout -q -B pr "$tl_stale"
+tl_commit shared/src/main/kotlin/p/Pr.kt
+tl_git merge -q --no-ff -m update "$tl_master"
+expect_fail "a head that is itself a merge commit" env PATH="$tl/bin:$PATH" GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=owner/repo PR_NUMBER=7 \
+    GH_TOKEN=test python3 -I "$touches" --base "$tl_stale" --head "$(tl_git rev-parse HEAD)" --root "$tl/moved"
 # --- scope.py: a pull request runs only what its changed files select, and everything when the answer cannot be trusted.
 scope=$root/scripts/ci/scope.py
 tree=$work/scope-tree
