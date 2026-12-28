@@ -1,0 +1,1 @@
+A cleanup of an old Decoy Vault that fails is now finished by a later unlock, even if the App Password was changed or a new Duress Password was set in between. A wallet made while a Duress Password is being set no longer makes that setup fail.
