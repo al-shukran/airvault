@@ -1386,8 +1386,8 @@ class Vault constructor(
      * becomes an unused slot again and the store is trimmed to its size. The marker and journal go last. Returns true when a journal was read.
      *
      * The cleanup never stops the unlock: when it fails, the marker and journal stay, and the next unlock runs it again (see
-     * [finishOwedCleanup]). A journal that cannot be read does stop it, and so does a committed setup of version 2 whose slots cannot leave
-     * the real vault's unused list.
+     * [finishOwedCleanup]). A journal that cannot be read does stop it, and so does a setup of version 2 that may be committed and whose
+     * slots cannot leave the real vault's unused list.
      *
      * A drop that failed after the commit is owed, and is run again here (see [finishOwedDrop]).
      *
@@ -1418,9 +1418,14 @@ class Vault constructor(
                 try {
                     withPadOf(vaultKey, session.side) { it.removeFree(setup.candidates) }
                 } catch (e: Exception) {
-                    // The slots of a committed decoy must leave the list, or its wallets could be taken for unused slots. The others may stay.
-                    if (inPlace == setup.newDigest) throw e
+                    // The slots of a committed decoy must leave the list, or its wallets could be taken for unused slots. Only the old file and
+                    // the file of a drop are known to hold no such decoy. A password change since the setup leaves a file that the journal does not name.
+                    if (inPlace != setup.oldDigest && inPlace != journal.setup?.dropDigest) {
+                        throw e as? VaultException ?: VaultException("The wallet slots could not be saved.", e)
+                    }
                 }
+                // Under a file that the journal does not name, the slots are then not in the real vault's list and not recorded: its key cannot tell
+                // the decoy's wallets from the slots it did not use. The next setup or removal lists the unused ones again (see [purgeUnowned]).
             }
             if (!finishOwedCleanup(vaultKey, session.side, journal.owedUnder(inPlace), inPlace)) return true
             bestEffort { file.delete() }
@@ -3004,7 +3009,7 @@ class Vault constructor(
     private fun sweepRootTempsLocked() = bestEffort {
         val targets = listOf(
             layout.vaultKey, layout.header, layout.promotionMarker, layout.setupMarker, layout.removalMarker, layout.wipeMarker,
-            File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME),
+            setupJournalFile(), File(layout.root, FailureStore.PRIMARY_FILE_NAME), File(layout.root, FailureStore.BACKUP_FILE_NAME),
         )
         val files = layout.root.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") }
         files.filter { file -> targets.any { file.name.startsWith("${it.name}.") } }

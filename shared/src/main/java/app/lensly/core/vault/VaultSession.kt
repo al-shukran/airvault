@@ -395,8 +395,8 @@ class WalletPad(
 
     /**
      * Gives up to [count] unused slots of this section to [other], another vault's section. The Duress setup uses it, so a new
-     * Decoy Vault starts with slots of its own and the store does not grow for it. The slots leave this section first, so a crash
-     * cannot leave one in both lists. A listed slot that this vault's key still opens holds a live wallet, which a lost write left on the
+     * Decoy Vault starts with slots of its own and the store does not grow for it. One write changes both sections, so a crash leaves
+     * each slot in exactly one list. A listed slot that this vault's key still opens holds a live wallet, which a lost write left on the
      * list: it is not given, so the other vault cannot take it over and erase it, and it leaves the list (#3668). A slot that cannot be
      * checked is not given and stays listed. [beforeMove] gets the slots under the pad's lock before any list changes, so the caller can
      * record them first; a failure in it moves nothing.
@@ -407,12 +407,7 @@ class WalletPad(
         val given = notOwned(free, count, live, mutableSetOf()).toSet()
         beforeMove(given)
         if (given.isEmpty() && live.isEmpty()) return
-        write(free - given - live)
-        if (given.isNotEmpty()) other.receive(given)
-    }
-
-    private fun receive(ids: Set<String>) = locked {
-        write(freeSlots() + ids)
+        if (given.isEmpty()) write(free - live) else save(sealedList(free - given - live), other.sealedList(other.freeSlots() + given))
     }
 
     /** Makes the store hold [target] folders, adding unused ones to this vault's list. */
@@ -505,24 +500,34 @@ class WalletPad(
      * fixed size, so a write never changes what the storage shows about the store.
      */
     internal fun write(free: Set<String>): Unit = locked {
+        val mine = sealedList(free)
+        val theirs = 1 - section
+        val other = readFile()?.copyOfRange(theirs * PAD_SECTION_BYTES, (theirs + 1) * PAD_SECTION_BYTES)
+            ?: ByteArray(PAD_SECTION_BYTES).also { random.nextBytes(it) }
+        save(mine, other)
+    }
+
+    /** Writes the file with [mine] as this vault's section and [other] as the other one. */
+    private fun save(mine: ByteArray, other: ByteArray) {
+        writeHookForTesting?.invoke()
+        writeAtomically(file, if (section == 0) mine + other else other + mine)
+    }
+
+    /** This vault's section of the file, with [free] as its unused-slot list. */
+    private fun sealedList(free: Set<String>): ByteArray {
         val dirs = folderDirs().map { it.name }.toSet()
         val ids = free.filter { it in dirs }.sorted().take(PAD_CAPACITY)
         val plain = ByteArray(PAD_PLAIN_BYTES)
         try {
             ByteBuffer.wrap(plain, 0, 4).putInt(ids.size)
             ids.forEachIndexed { index, id -> id.toByteArray(StandardCharsets.US_ASCII).copyInto(plain, 4 + index * WALLET_ID_BYTES) }
-            val mine = try {
+            return try {
                 Aead.seal(padKey, aad(), plain)
             } catch (e: GeneralSecurityException) {
                 throw VaultException("The wallet slots could not be saved.", e)
             } catch (e: ProviderException) {
                 throw VaultException("The wallet slots could not be saved.", e)
             }
-            val theirs = 1 - section
-            val other = readFile()?.copyOfRange(theirs * PAD_SECTION_BYTES, (theirs + 1) * PAD_SECTION_BYTES)
-                ?: ByteArray(PAD_SECTION_BYTES).also { random.nextBytes(it) }
-            writeHookForTesting?.invoke()
-            writeAtomically(file, if (section == 0) mine + other else other + mine)
         } finally {
             plain.fill(0)
         }
@@ -583,9 +588,9 @@ class WalletPad(
         /** The folders that a [releaseOld] is overwriting. Read and changed under [LOCK]. */
         private val RELEASING = mutableSetOf<String>()
 
-        /** Test hook: called inside [write], after the other section is read and before the file is written. */
+        /** Test hook: called before each write of the file, after the other section is read. A throw fails the write. Used by :vault's tests. */
         @Volatile
-        internal var writeHookForTesting: (() -> Unit)? = null
+        var writeHookForTesting: (() -> Unit)? = null
     }
 }
 
