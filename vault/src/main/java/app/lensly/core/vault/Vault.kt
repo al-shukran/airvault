@@ -1129,11 +1129,47 @@ class Vault constructor(
     }
 
     /**
-     * The durable record of an in-progress Duress Password setup that lets the next unlock clean a killed setup (see [installDecoy]).
-     * [newDigest] is the committed setup's file; [dropDigest] is the file that dropping that setup wrote before it was abandoned. With a
-     * [dropDigest] and the file of [newDigest] still in place, the drop is owed (see [finishOwedDrop]).
+     * A Duress Password setup in progress (see [installDecoy]). [newDigest] is the committed setup's file; [dropDigest] is the file that
+     * dropping that setup wrote before it was abandoned. With a [dropDigest] and the file of [newDigest] still in place, the drop is owed (see
+     * [finishOwedDrop]). [candidates] are the wallet folders the new decoy may use. [staleFolders] and [stalePoolFiles] were there before it and
+     * are not its own, so once the setup is committed those that the real vault does not own belong to no vault. [slotsShared] is true for a
+     * journal of version 2, whose [candidates] were kept in the real vault's unused list as well.
      */
-    private class SetupJournal(val oldDigest: String, val newDigest: String?, val dropDigest: String?, val candidates: Set<String>)
+    private class PendingSetup(
+        val oldDigest: String,
+        val newDigest: String?,
+        val dropDigest: String?,
+        val candidates: Set<String>,
+        val staleFolders: Set<String>,
+        val stalePoolFiles: Set<String>,
+        val slotsShared: Boolean = false,
+    )
+
+    /**
+     * A cleanup that is still to be done (see [finishOwedCleanup]). [decoyless] holds the digests of `unlock.bin` files known to hold no decoy:
+     * under one of them, everything that the real vault does not own goes. With [removed], the photo folder of a removed Duress Password goes
+     * too. [folders] and [poolFiles] belong to no live Decoy Vault, so those that the real vault does not own go under any `unlock.bin`.
+     */
+    private class OwedCleanup(
+        val decoyless: Set<String> = emptySet(),
+        val removed: Boolean = false,
+        val folders: Set<String> = emptySet(),
+        val poolFiles: Set<String> = emptySet(),
+    ) {
+        fun isEmpty(): Boolean = decoyless.isEmpty() && folders.isEmpty() && poolFiles.isEmpty()
+    }
+
+    /** The durable record that lets a later unlock clean up after a setup that a kill cut short, and finish a cleanup that failed. */
+    private class SetupJournal(val setup: PendingSetup?, val owed: OwedCleanup) {
+        /** What there is to clean up while the `unlock.bin` with [digest] is in place. No decoy that is live under it is ever part of it. */
+        fun owedUnder(digest: String): OwedCleanup {
+            if (setup != null && digest == setup.newDigest) return OwedCleanup(folders = setup.staleFolders, poolFiles = setup.stalePoolFiles)
+            if (setup != null && digest == setup.dropDigest) return OwedCleanup(setOf(digest), owed.removed, setup.candidates)
+            val decoyless = owed.decoyless.filter { it == digest }.toSet()
+            val candidates = if (digest == setup?.oldDigest) setup.candidates else emptySet()
+            return OwedCleanup(decoyless, owed.removed && decoyless.isNotEmpty(), owed.folders + candidates, owed.poolFiles)
+        }
+    }
 
     private fun setupJournalFile(): File = File(layout.root, SETUP_JOURNAL_NAME)
 
@@ -1150,13 +1186,19 @@ class Vault constructor(
         DataOutputStream(plain).use { out ->
             out.write(SETUP_JOURNAL_MAGIC)
             out.writeByte(SETUP_JOURNAL_VERSION.toInt())
-            out.writeUTF(journal.oldDigest)
-            out.writeBoolean(journal.newDigest != null)
-            if (journal.newDigest != null) out.writeUTF(journal.newDigest)
-            out.writeBoolean(journal.dropDigest != null)
-            if (journal.dropDigest != null) out.writeUTF(journal.dropDigest)
-            out.writeInt(journal.candidates.size)
-            journal.candidates.sorted().forEach { out.writeUTF(it) }
+            out.writeBoolean(journal.setup != null)
+            journal.setup?.let { setup ->
+                out.writeUTF(setup.oldDigest)
+                out.writeStrings(setOfNotNull(setup.newDigest))
+                out.writeStrings(setOfNotNull(setup.dropDigest))
+                out.writeStrings(setup.candidates)
+                out.writeStrings(setup.staleFolders)
+                out.writeStrings(setup.stalePoolFiles)
+            }
+            out.writeStrings(journal.owed.decoyless)
+            out.writeBoolean(journal.owed.removed)
+            out.writeStrings(journal.owed.folders)
+            out.writeStrings(journal.owed.poolFiles)
         }
         val bytes = try {
             Aead.seal(vaultKey, SETUP_JOURNAL_AAD, plain.toByteArray())
@@ -1167,6 +1209,28 @@ class Vault constructor(
         writeAtomically(setupJournalFile(), bytes)
         bestEffort { syncDirectory(layout.root) }
     }
+
+    private fun DataOutputStream.writeStrings(values: Set<String>) {
+        writeInt(values.size)
+        values.sorted().forEach { writeUTF(it) }
+    }
+
+    private fun DataInputStream.readStrings(): Set<String> {
+        val values = linkedSetOf<String>()
+        repeat(readInt()) { values += readUTF() }
+        return values
+    }
+
+    /** The setup in a journal of version 2, which Lensly 2.0.2 and Lumio 2.1.1 write. */
+    private fun DataInputStream.readSetupOfVersion2() = PendingSetup(
+        oldDigest = readUTF(),
+        newDigest = if (readBoolean()) readUTF() else null,
+        dropDigest = if (readBoolean()) readUTF() else null,
+        candidates = readStrings(),
+        staleFolders = emptySet(),
+        stalePoolFiles = emptySet(),
+        slotsShared = true,
+    )
 
     /** The journal sealed under [vaultKey], or null when the file is missing or does not open under this vault's key. */
     private fun readSetupJournal(vaultKey: ByteArray): SetupJournal? {
@@ -1190,20 +1254,22 @@ class Vault constructor(
             DataInputStream(ByteArrayInputStream(plain)).use { input ->
                 val magic = ByteArray(SETUP_JOURNAL_MAGIC.size).also { input.readFully(it) }
                 val version = input.readByte()
-                if (!magic.contentEquals(SETUP_JOURNAL_MAGIC) || (version != SETUP_JOURNAL_VERSION && version != SETUP_JOURNAL_VERSION_1)) return null
-                val oldDigest = input.readUTF()
-                val newDigest = if (input.readBoolean()) input.readUTF() else null
-                val dropDigest = if (version == SETUP_JOURNAL_VERSION && input.readBoolean()) input.readUTF() else null
-                val count = input.readInt()
-                if (oldDigest.length != 64 || (newDigest != null && newDigest.length != 64) ||
-                    (dropDigest != null && dropDigest.length != 64) || count !in 0..PAD_CAPACITY_LIMIT) return null
-                val candidates = linkedSetOf<String>()
-                repeat(count) {
-                    val id = input.readUTF()
-                    if (id.length != WALLET_ID_LENGTH) return null
-                    candidates += id
+                if (!magic.contentEquals(SETUP_JOURNAL_MAGIC)) return null
+                if (version == SETUP_JOURNAL_VERSION_2) return SetupJournal(input.readSetupOfVersion2(), OwedCleanup())
+                if (version != SETUP_JOURNAL_VERSION) return null
+                val setup = if (input.readBoolean()) {
+                    PendingSetup(
+                        oldDigest = input.readUTF(),
+                        newDigest = input.readStrings().singleOrNull(),
+                        dropDigest = input.readStrings().singleOrNull(),
+                        candidates = input.readStrings(),
+                        staleFolders = input.readStrings(),
+                        stalePoolFiles = input.readStrings(),
+                    )
+                } else {
+                    null
                 }
-                SetupJournal(oldDigest, newDigest, dropDigest, candidates)
+                SetupJournal(setup, OwedCleanup(input.readStrings(), input.readBoolean(), input.readStrings(), input.readStrings()))
             }
         } catch (e: IOException) {
             null
@@ -1212,63 +1278,129 @@ class Vault constructor(
         }
     }
 
-    /** Deletes the journal and clears the setup marker for [oldDigest], if it is still the setup marker. */
-    private fun clearSetupState(vaultKey: ByteArray, oldDigest: String) {
-        bestEffort { setupJournalFile().delete() }
+    /**
+     * Ends the setup in the journal: it then holds only what is still [owed], and with nothing owed it goes. Clears the setup marker for
+     * [oldDigest], if it is still the setup marker.
+     */
+    private fun clearSetupState(vaultKey: ByteArray, oldDigest: String, owed: OwedCleanup) {
+        bestEffort { if (owed.isEmpty()) setupJournalFile().delete() else writeSetupJournal(vaultKey, SetupJournal(null, owed)) }
         bestEffort { if (setupMarkerMatches(oldDigest)) overwriteSetupMarker() }
         bestEffort { syncDirectory(layout.root) }
     }
 
     /**
-     * Cleans up after a setup that did not stay committed: its [candidates] become unused slots again and, when its decoy was [dropped], the
-     * rest of that drop's cleanup runs too. A step that fails stops neither the other nor the unlock. Safe to run again. Returns true only
-     * when everything was done; otherwise the caller keeps the setup journal, so the next unlock runs this again.
+     * Runs the cleanup [owed] under the `unlock.bin` in place, whose digest is [digest]. A step that fails stops neither the others nor the
+     * caller. Safe to run again. Returns true only when everything was done; otherwise the caller keeps the journal, so the next unlock runs
+     * this again. The rest of a removal's cleanup is left to its marker, which is written again for [digest] (see [finishDuressRemovalCleanupLocked]).
      */
-    private fun cleanUpUncommittedSetup(session: VaultSession, vaultKey: ByteArray, candidates: Set<String>, dropped: Boolean): Boolean {
-        val released = try {
-            releaseUncommittedCandidates(session, vaultKey, candidates)
+    private fun finishOwedCleanup(vaultKey: ByteArray, side: Int, owed: OwedCleanup, digest: String): Boolean {
+        val listed = try {
+            listOf<() -> Unit>({ releaseFolders(vaultKey, side, owed.folders) }, { overwritePoolFiles(vaultKey, owed.poolFiles) })
+                .forEachThenRethrow { it() }
             true
         } catch (e: Exception) {
             false
         }
-        val cleaned = !dropped || cleanUpDroppedDecoy(vaultKey, session.side)
-        return released && cleaned
+        val purged = when {
+            digest !in owed.decoyless -> true
+            !owed.removed -> cleanUpDroppedDecoy(vaultKey, side)
+            else -> try {
+                writeRemovalMarker(digest)
+                true
+            } catch (e: Exception) {
+                false
+            }
+        }
+        return listed && purged
     }
 
-    /** Turns the candidate folders of a setup that did not stay committed back into unused slots and trims the store. */
-    private fun releaseUncommittedCandidates(session: VaultSession, vaultKey: ByteArray, candidates: Set<String>) {
-        val existing = candidates.filter { layout.walletDir(it).isDirectory }
-        if (existing.isEmpty()) return
-        withPadOf(vaultKey, session.side) { pad ->
-            pad.releaseNotOwned(existing)
-            pad.trim()
+    /**
+     * Turns those of the wallet folders [ids] that the vault of [vaultKey] on [side] neither owns nor lists as unused into its unused slots,
+     * and trims the store.
+     */
+    private fun releaseFolders(vaultKey: ByteArray, side: Int, ids: Set<String>) {
+        if (ids.isEmpty()) return
+        withPadOf(vaultKey, side) { pad ->
+            WalletPad.underPadLock {
+                val free = pad.freeSlots()
+                pad.releaseNotOwned(ids.filter { it !in free && layout.walletDir(it).isDirectory })
+                pad.trim()
+            }
+        }
+    }
+
+    /** Overwrites those of the pool files [names] that the vault of [vaultKey] does not own. */
+    private fun overwritePoolFiles(vaultKey: ByteArray, names: Set<String>) {
+        if (names.isEmpty()) return
+        ReviewPool.underPoolLock {
+            poolFilesNotOwned(vaultKey).filter { it in names }.forEachThenRethrow { shredOverwrite(File(layout.reviewPool, it)) }
+        }
+    }
+
+    /** The names of the pool files that the vault of [vaultKey] does not own. */
+    private fun poolFilesNotOwned(vaultKey: ByteArray): Set<String> = ReviewPool.underPoolLock {
+        val owned = ReviewPool(layout.reviewPool, vaultKey).use { it.ownedNames() }
+        layout.reviewPool.list().orEmpty().toSet() - owned
+    }
+
+    /**
+     * Tries once more to finish what the journal holds, before a change that replaces `unlock.bin`, and returns what is left of it. An unfinished
+     * removal is part of it, since its marker names only the file in place. Nothing that fails here stops the change.
+     */
+    private fun owedBeforeChange(session: VaultSession): OwedCleanup {
+        val journal = try {
+            recoverDuressSetupLocked(session)
+            session.withKeyLocked { readSetupJournal(it) }
+        } catch (e: Exception) {
+            null
+        }
+        val digest = inPlaceDigest()
+        val owed = journal?.owedUnder(digest) ?: OwedCleanup()
+        val removalPending = try {
+            removalMarkerMatches(digest)
+        } catch (e: Exception) {
+            false
+        }
+        return if (removalPending) OwedCleanup(setOf(digest), removed = true, owed.folders, owed.poolFiles) else owed
+    }
+
+    /**
+     * Records what is still [owed] before a change replaces `unlock.bin` with the file of [newDigest], which holds no decoy when the file in place
+     * holds none. The record names both files, so a stop on either side of the change keeps it. A record that cannot be written does not stop the change.
+     */
+    private fun carryOwedCleanup(vaultKey: ByteArray, owed: OwedCleanup, newDigest: String) {
+        if (owed.isEmpty()) return
+        val decoyless = if (owed.decoyless.isEmpty()) emptySet() else owed.decoyless + newDigest
+        try {
+            writeSetupJournal(vaultKey, SetupJournal(null, OwedCleanup(decoyless, owed.removed, owed.folders, owed.poolFiles)))
+        } catch (e: Exception) {
+            // The files stay until the next setup or removal cleans them up.
         }
     }
 
     /**
-     * Finishes or undoes a Duress Password setup that a kill cut short, before the wallet folders are brought to the layout. The journal
-     * names every slot the new decoy could have written (all of them were kept in the real vault's unused list), its old [unlock.bin]
-     * digest and, once a commit began, the new one. If the file in place is the new one the setup committed: the whole candidate list
-     * leaves the real vault's unused list, so none of the decoy's live wallets is treated as a spare, and the unused slots stay with the
-     * committed decoy until it is promoted or removed. Otherwise the setup did not commit: every candidate folder becomes an unused slot
-     * again and the store is trimmed to its size. The marker and journal go last. Returns true when a setup marker was active.
+     * Finishes or undoes a Duress Password setup that a kill cut short, and runs the cleanup that an earlier change left, before the wallet
+     * folders are brought to the layout. The journal names every slot the new decoy could have written, its old [unlock.bin] digest and, once a
+     * commit began, the new one. If the file in place is the new one the setup committed: the slots stay with the committed decoy until it is
+     * promoted or removed, and what was there before it and has no owner goes. Otherwise the setup did not commit: every candidate folder
+     * becomes an unused slot again and the store is trimmed to its size. The marker and journal go last. Returns true when a journal was read.
      *
-     * A cleanup of a setup that did not stay committed never stops the unlock: when it fails, the marker and journal stay, and the next unlock
-     * runs it again (see [cleanUpUncommittedSetup]). A journal that cannot be read, or a committed setup whose slots cannot leave the unused
-     * list, does stop it, since the committed decoy's wallets could then be taken for spares.
+     * The cleanup never stops the unlock: when it fails, the marker and journal stay, and the next unlock runs it again (see
+     * [finishOwedCleanup]). A journal that cannot be read does stop it, and so does a committed setup of version 2 whose slots cannot leave
+     * the real vault's unused list.
      *
      * A drop that failed after the commit is owed, and is run again here (see [finishOwedDrop]).
      *
-     * An old live Decoy Vault is not touched: its slots are not in the real vault's unused list or the journal. Once a drop is committed no
-     * Decoy Vault is live, so the rest of that drop's cleanup runs too (see [cleanUpDroppedDecoy]). The journal is sealed with the vault key,
-     * so a stale one under an earlier key is discarded.
+     * A live Decoy Vault is not touched: no slot is in both its unused list and the real vault's, and the journal names none of its files as
+     * left over (see [SetupJournal.owedUnder]). Once a drop is committed no Decoy Vault is live, so the rest of that drop's cleanup runs too
+     * (see [cleanUpDroppedDecoy]). The journal is sealed with the vault key, so a stale one under an earlier key is discarded.
      */
     private fun recoverDuressSetupLocked(session: VaultSession): Boolean {
         val file = setupJournalFile()
         if (!file.isFile) return false
         val vaultKey = session.copyOfVaultKey()
         try {
-            val journal = readSetupJournal(vaultKey)
+            var journal = readSetupJournal(vaultKey)
             if (journal == null) {
                 // A journal sealed under another vault key (a promotion since it was written) or a damaged one: it can direct no cleanup.
                 bestEffort { file.delete() }
@@ -1276,25 +1408,21 @@ class Vault constructor(
             }
             // The journal is authenticated under this vault's key, so its own digests decide the cleanup. A promotion marker that a failed
             // Duress try overwrote, or any other marker change, does not discard a valid setup journal.
-            val inPlace = inPlaceDigest()
-            val done = when {
-                inPlace == journal.newDigest && (journal.dropDigest != null || inPlace == owedDrop) -> finishOwedDrop(session, vaultKey, journal)
-                journal.newDigest != null && inPlace == journal.newDigest -> {
-                    withPadOf(vaultKey, session.side) { pad -> pad.removeFree(journal.candidates) }
-                    true
-                }
-                inPlace == journal.oldDigest -> cleanUpUncommittedSetup(session, vaultKey, journal.candidates, dropped = false)
-                journal.dropDigest != null && inPlace == journal.dropDigest ->
-                    cleanUpUncommittedSetup(session, vaultKey, journal.candidates, dropped = true)
-                else -> {
-                    // The current key file was verified before this unlock and matches neither digest this journal recorded (for
-                    // example after another change, or a dropped setup from an older record whose delete failed). It directs no
-                    // cleanup; clear the journal rather than locking the vault out.
-                    bestEffort { overwriteSetupMarker() }
-                    true
+            var inPlace = inPlaceDigest()
+            val setup = journal.setup
+            if (setup != null && inPlace == setup.newDigest && (setup.dropDigest != null || inPlace == owedDrop)) {
+                journal = finishOwedDrop(vaultKey, setup, journal.owed) ?: return true
+                inPlace = inPlaceDigest()
+            }
+            if (setup != null && setup.slotsShared) {
+                try {
+                    withPadOf(vaultKey, session.side) { it.removeFree(setup.candidates) }
+                } catch (e: Exception) {
+                    // The slots of a committed decoy must leave the list, or its wallets could be taken for unused slots. The others may stay.
+                    if (inPlace == setup.newDigest) throw e
                 }
             }
-            if (!done) return true
+            if (!finishOwedCleanup(vaultKey, session.side, journal.owedUnder(inPlace), inPlace)) return true
             bestEffort { file.delete() }
             // The setup marker is its own file, so clearing it never needs a Keystore MAC and cannot fail on a Keystore fault.
             bestEffort { overwriteSetupMarker() }
@@ -1306,30 +1434,28 @@ class Vault constructor(
     }
 
     /**
-     * Runs the drop again that a failed setup owes (see [dropDecoyAfterFailedClaim]): the decoy slot becomes random bytes, and the rest of
-     * the cleanup follows. A failure never stops the unlock: the drop stays owed, and the next unlock runs it again. Returns true when all was done.
+     * Runs the drop again that a failed setup owes (see [dropDecoyAfterFailedClaim]): the decoy slot becomes random bytes. Returns the journal
+     * that directs the rest of the cleanup. A failure never stops the unlock: the result is then null, the drop stays owed, and the next
+     * unlock runs it again.
      */
-    private fun finishOwedDrop(session: VaultSession, vaultKey: ByteArray, journal: SetupJournal): Boolean {
+    private fun finishOwedDrop(vaultKey: ByteArray, setup: PendingSetup, owed: OwedCleanup): SetupJournal? {
+        var dropped: SetupJournal? = null
         try {
             val contents = VaultKeyFile.decode(readVaultFile(layout.vaultKey), readsLumio110)
             val realSlot = contents.slots[realSlotOf(contents, vaultKey)]
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), contents.format, onDigest = { digest ->
-                writeSetupJournal(vaultKey, SetupJournal(journal.oldDigest, journal.newDigest, digest, journal.candidates))
+                dropped = SetupJournal(
+                    PendingSetup(setup.oldDigest, setup.newDigest, digest, setup.candidates, setup.staleFolders, setup.stalePoolFiles),
+                    owed,
+                ).also { writeSetupJournal(vaultKey, it) }
             })
         } catch (e: Exception) {
-            owedDrop = journal.newDigest
+            owedDrop = setup.newDigest
             duressUnfinished = true
-            return false
+            return null
         }
         duressUnfinished = false
-        return cleanUpUncommittedSetup(session, vaultKey, journal.candidates, dropped = true)
-    }
-
-    /** Runs an owed drop before a change that rewrites `unlock.bin`, which would carry the decoy's slot over. False when it is still owed. */
-    private fun settleOwedDrop(session: VaultSession): Boolean {
-        if (owedDrop == null) return true
-        recoverDuressSetupLocked(session)
-        return owedDrop != inPlaceDigest()
+        return dropped
     }
 
     /**
@@ -1479,10 +1605,15 @@ class Vault constructor(
             try {
                 // Check the removal marker first, before a setup recovery writes anything; a Keystore fault here fails closed with the
                 // setup journal still in place for the next unlock.
-                val inPlace = inPlaceDigest()
-                val removalMatches = removalMarkerMatches(inPlace)
-                removalChecked = true
+                var inPlace = inPlaceDigest()
+                var removalMatches = removalMarkerMatches(inPlace)
                 setupRecovered = recoverDuressSetupLocked(session)
+                if (setupRecovered) {
+                    // The recovery may replace the file, and it writes the marker again for a removal whose cleanup a later change left.
+                    inPlace = inPlaceDigest()
+                    removalMatches = removalMarkerMatches(inPlace)
+                }
+                removalChecked = true
                 if (removalMatches) {
                     removalPending = true
                     if (finishPromotion) {
@@ -1645,6 +1776,8 @@ class Vault constructor(
         purgeOldVault(session, step)
         step { session.trimPad() }
         shredTwinlessPhotos(layout, session.side) { step { shredPhotoFile(it) } }
+        // A journal of the old vault has nothing left to direct.
+        step { setupJournalFile().delete() }
         step { overwritePromotionMarker() }
     }
 
@@ -2075,7 +2208,8 @@ class Vault constructor(
 
             val header = verifiedHeaderOrThrow()
             finishPendingPromotion(session)
-            if (!settleOwedDrop(session)) throw VaultException(DROP_OWED)
+            val owed = owedBeforeChange(session)
+            if (owedDrop == inPlaceDigest()) throw VaultException(DROP_OWED)
             val vaultKey = session.copyOfVaultKey()
             val role = VaultRole.real(session.side)
             try {
@@ -2091,7 +2225,7 @@ class Vault constructor(
                     val realSlot = withHardwareAuth {
                         sealCheckedSlot(softKey, keystore(HARDWARE_FAILURE) { keys.hardwareKey() }, vaultKey, role, header.format)
                     }
-                    commitKeyFile(listOf(realSlot, contents.slots[decoy]), header.format)
+                    commitKeyFile(listOf(realSlot, contents.slots[decoy]), header.format, onDigest = { carryOwedCleanup(vaultKey, owed, it) })
                     return CreateResult.Created
                 } finally {
                     Arrays.fill(softKey, 0)
@@ -2117,7 +2251,8 @@ class Vault constructor(
 
             val header = verifiedHeaderOrThrow()
             finishPendingPromotion(session)
-            if (!settleOwedDrop(session)) throw VaultException(DROP_OWED)
+            val owed = owedBeforeChange(session)
+            if (owedDrop == inPlaceDigest()) throw VaultException(DROP_OWED)
             val vaultKey = session.copyOfVaultKey()
             val decoyKey = ByteArray(KEY_BYTES).also { random.nextBytes(it) }
             try {
@@ -2127,7 +2262,7 @@ class Vault constructor(
                 try {
                     // The Duress Password may not open the slot of the session that sets it: one password must never open both vaults.
                     if (openSoftLayer(softKey, contents, own) != null) return DuressResult.SameAsAppPassword
-                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, populate, fillRecords)
+                    return installDecoy(vaultKey, session.side, decoyKey, softKey, contents, own, owed, populate, fillRecords)
                 } finally {
                     Arrays.fill(softKey, 0)
                 }
@@ -2149,7 +2284,7 @@ class Vault constructor(
      * Makes the new decoy with [populate], then commits its slot in place of the old one. The decoy sits on the side that the vault on
      * [side] does not use. Nothing is committed unless the decoy holds a wallet, and a failure deletes the new decoy's files and nothing
      * else. After a commit, the decoy's record files are claimed and reset, and [fillRecords] writes its records. Then the old decoy's
-     * files are purged, since no password opens them any longer.
+     * files are purged, since no password opens them any longer. [owed] is the cleanup that an earlier change left (see [owedBeforeChange]).
      */
     private suspend fun installDecoy(
         vaultKey: ByteArray,
@@ -2158,59 +2293,81 @@ class Vault constructor(
         softKey: ByteArray,
         contents: VaultKeyFile.Contents,
         real: Int,
+        owed: OwedCleanup,
         populate: (VaultSession) -> Unit,
         fillRecords: (VaultSession) -> Unit,
     ): DuressResult {
-        // The new decoy starts with unused slots shared from the real vault, and every slot it may use (shared or grown) stays in the real
-        // vault's unused list and in a sealed setup journal until the commit removes all of them. A kill before the commit therefore leaves
-        // the journal and the list to turn the new folders back into unused slots; the journal is sealed under the real vault key, so it
-        // never needs the old decoy's key and leaves an older live Decoy Vault alone.
+        // The new decoy starts with unused slots that the real vault gives it, so no slot is ever in both unused lists, and a wallet that the
+        // real vault makes meanwhile takes another one. Every slot the decoy may use (given or grown) is in a sealed setup journal first, and
+        // so are the folders and pool files that were there before it. A kill before the commit therefore leaves the journal to turn the new folders back into
+        // unused slots; the journal is sealed under the real vault key, so it never needs the old decoy's key and leaves an older live Decoy
+        // Vault alone. A kill after it leaves the journal to remove the old decoy's folders and pool files.
         val decoySide = 1 - side
         val oldDigest = VaultKeyFile.digestOf(readVaultFile(layout.vaultKey))
         val candidates = linkedSetOf<String>()
         var newDigest: String? = null
         var dropDigest: String? = null
+        var staleFolders = emptySet<String>()
+        var stalePoolFiles = emptySet<String>()
         val realPad = WalletPad(layout, keys, vaultKey.copyOf(), side)
-        fun saveJournal() = writeSetupJournal(vaultKey, SetupJournal(oldDigest, newDigest, dropDigest, candidates.toSet()))
+        // A slot that an owed cleanup names may be one of the new decoy's now, so the setup takes it over.
+        fun saveJournal() = writeSetupJournal(
+            vaultKey,
+            SetupJournal(
+                PendingSetup(oldDigest, newDigest, dropDigest, candidates.toSet(), staleFolders, stalePoolFiles),
+                OwedCleanup(owed.decoyless, owed.removed, owed.folders - candidates, owed.poolFiles),
+            ),
+        )
         fun saveDropDigest(digest: String) {
             dropDigest = digest
             saveJournal()
         }
-        var dropCleaned = true
+        var cleaned = true
         // The journal says that the drop is owed, and this process keeps it owed when the journal cannot be written.
         fun oweDrop() {
-            dropCleaned = false
+            cleaned = false
             owedDrop = newDigest
             bestEffort { saveDropDigest(dropDigest ?: checkNotNull(newDigest)) }
         }
         // [keepVault] when no record of the vault or of the decoy is half made: a drop that fails is then owed, and nothing is erased.
         fun drop(keepVault: Boolean): DuressResult = dropDecoyAfterFailedClaim(
             vaultKey, side, contents.slots[real], contents.format, ::saveDropDigest, if (keepVault) ::oweDrop else null,
-        ) { dropCleaned = it }
-        // After a drop that is owed, or a committed one whose cleanup did not succeed, the journal and marker stay, so the next unlock runs it again.
+        ) { cleaned = it && !owed.removed }
+        // After a drop that is owed, or a committed setup or drop whose cleanup did not succeed, the journal and marker stay, so the next unlock
+        // runs it again. So does the photo step of an owed removal after a drop.
         fun clearSetup() {
-            if (dropCleaned) clearSetupState(vaultKey, oldDigest)
+            if (cleaned) clearSetupState(vaultKey, oldDigest, OwedCleanup())
         }
         fun abandon() {
             discard(decoyKey, decoySide, realPad)
-            clearSetup()
+            // A new slot whose making failed is in no unused list yet.
+            releaseFolders(vaultKey, side, candidates)
+            clearSetupState(vaultKey, oldDigest, owed)
         }
         try {
             val decoyPad = WalletPad(layout, keys, decoyKey, decoySide, growSlots = { count ->
                 val added = List(count) { UUID.randomUUID().toString() }.toCollection(linkedSetOf())
                 candidates += added
-                // Record the slots before they exist: the journal first, then the real vault's unused list, then the folders.
+                // Record the slots before they exist.
                 saveJournal()
-                realPad.reserveFree(added)
                 added.forEach { id -> WalletFolder.makeUnused(layout.walletDir(id), keys) }
                 added
             })
             try {
-                candidates += realPad.shareKeeping(decoyPad, WALLET_SLOT_STEP)
-                saveJournal()
+                stalePoolFiles = poolFilesNotOwned(vaultKey)
+                realPad.lend(decoyPad, WALLET_SLOT_STEP) { given ->
+                    candidates += given
+                    staleFolders = layout.wallets.list().orEmpty().toSet() - realPad.freeSlots()
+                    saveJournal()
+                }
                 writeSetupMarker(oldDigest)
             } catch (e: Exception) {
-                bestEffort { setupJournalFile().delete() }
+                try {
+                    abandon()
+                } catch (failure: Exception) {
+                    // The journal stays, and the next unlock gives the slots back.
+                    e.addSuppressed(failure)
+                }
                 if (e is VaultException) throw e
                 throw VaultException("The Duress setup could not be recorded.", e)
             }
@@ -2258,8 +2415,8 @@ class Vault constructor(
                 return DuressResult.Failed
             }
             duressSetupCommittedForTesting?.invoke()
-            // The new decoy is committed. Its slots were kept in the real vault's unused list as a recovery record: remove all of them before
-            // anything reads the list, or its live wallets would be taken for unused slots. The unused ones go back below.
+            // The new decoy is committed. Its slots left the real vault's unused list when they were given. One that a lost write put back goes
+            // again before anything reads the list, or its live wallet would be taken for an unused slot. The unused ones go back below.
             try {
                 realPad.removeFree(candidates)
             } catch (e: Exception) {
@@ -2296,12 +2453,17 @@ class Vault constructor(
                     clearSetup()
                     return dropped
                 }
-                // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails leaves the old decoy's
-                // files for a later one.
-                bestEffort {
-                    // The slots that the decoy did not use go back to the real vault, so none is free in both lists and the real vault keeps its spares.
+                // The decoy is whole unless its photo key, photo mark or photo copies cannot be made (see below). A purge that fails never drops it:
+                // the journal stays, and the next unlock removes the old decoy's files.
+                try {
+                    // The slots that the decoy did not use go back to the real vault, so none is free in both lists and the real vault keeps its
+                    // spares. Without that the purge would list them for the real vault too, so it does not run then.
                     withPadOf(decoyKey, decoySide) { spare -> withPadOf(vaultKey, side) { spare.lend(it, Int.MAX_VALUE) } }
                     purgeUnowned(listOf(vaultKey, decoyKey), side)
+                } catch (e: Exception) {
+                    cleaned = false
+                }
+                bestEffort {
                     // The old decoy's photos go too, and the new decoy side holds a twin of each photo. The decoy's own photo key is made now, not
                     // at its first unlock, which is the promotion: a cover photo saved from here on is then readable by the decoy after it.
                     // Without that key the decoy could never open its photos, so the setup fails without one.
@@ -2420,8 +2582,8 @@ class Vault constructor(
      * made and cannot be verified, so the vault is erased (see [eraseLocked]) instead of kept, and the result is [DuressResult.Erased] once
      * the erase is recorded ([DuressResult.Failed] while it is only owed).
      *
-     * [onCleaned] gets false once the drop is committed, and then the result of the cleanup that follows (see [cleanUpDroppedDecoy]), so
-     * a cleanup that throws counts as not done.
+     * [onCleaned] gets false when a locked device refuses the drop. Once the drop is committed it gets false too, and then the result of the
+     * cleanup that follows (see [cleanUpDroppedDecoy]), so a cleanup that throws counts as not done.
      */
     private fun dropDecoyAfterFailedClaim(
         vaultKey: ByteArray,
@@ -2435,6 +2597,7 @@ class Vault constructor(
         try {
             commitKeyFile(listOf(realSlot, VaultKeyFile.randomSlot(random)), format, onDigest = onDigest)
         } catch (e: VaultDeviceLockedException) {
+            onCleaned(false)
             onOwed?.invoke()
             duressUnfinished = true
             throw e
@@ -2485,12 +2648,14 @@ class Vault constructor(
         check(layout.exists()) { "There is no vault to change." }
         finishPendingPromotion(session)
         // A drop that is still owed is no obstacle: the removal replaces the same slot.
-        settleOwedDrop(session)
+        val owed = owedBeforeChange(session)
         val vaultKey = session.copyOfVaultKey()
         try {
             val keyFile = layout.vaultKey.readBytes()
             val oldDigest = VaultKeyFile.digestOf(keyFile)
             val pendingRemoval = removalMarkerMatches(oldDigest)
+            // The marker is about to name the new file, so the journal keeps the earlier removal until that file is in place.
+            if (pendingRemoval) carryOwedCleanup(vaultKey, owed, oldDigest)
             val contents = VaultKeyFile.decode(keyFile, readsLumio110)
             val real = realSlotOf(contents, vaultKey)
             // The decoy slot becomes random bytes first, so the Duress Password opens nothing from this write on. The cleanup marker names
@@ -2515,6 +2680,8 @@ class Vault constructor(
             }
             duressUnfinished = false
             duressRemovalCommittedForTesting?.invoke()
+            // The marker's cleanup removes everything that the real vault does not own, so it covers what the journal names.
+            bestEffort { setupJournalFile().delete() }
             finishDuressRemovalCleanupLocked(session, vaultKey, checkNotNull(digest))
         } finally {
             Arrays.fill(vaultKey, 0)
@@ -3224,11 +3391,9 @@ class Vault constructor(
         const val CALIBRATION_PASSWORD = "lensly calibration"
         const val NO_VAULT_STRETCH_INPUT = "lensly.gallery.no-vault"
         const val SETUP_JOURNAL_NAME = "setup.bin"
-        const val WALLET_ID_LENGTH = 36
-        const val PAD_CAPACITY_LIMIT = 2048
         val SETUP_JOURNAL_MAGIC = "LNSJ".toByteArray(Charsets.US_ASCII)
-        const val SETUP_JOURNAL_VERSION: Byte = 2
-        const val SETUP_JOURNAL_VERSION_1: Byte = 1
+        const val SETUP_JOURNAL_VERSION: Byte = 3
+        const val SETUP_JOURNAL_VERSION_2: Byte = 2
         val SETUP_JOURNAL_AAD = "lensly.vault.duress-setup.v1".toByteArray(Charsets.US_ASCII)
 
         /** The uses of the hardware key in one [hardwareStep]: the unwrap, the seal of the real slot, and the check of that seal. */

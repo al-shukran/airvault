@@ -10,7 +10,7 @@ import javax.crypto.spec.SecretKeySpec
 
 /**
  * On-disk layout under `noBackupFilesDir/data/`:
- * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `setupmark.bin` (always: random bytes, or the mark of a Duress Password setup), `removed.bin` (always: random bytes, or the mark of a removed Duress Password cleanup), `setup.bin` (only while a Duress Password setup is unfinished), `records/`
+ * `header.bin`, `unlock.bin`, `failures.bin`, `failures.bak`, `spare.bin`, `wipe.bin` (only while an erase is under way), `promote.bin` (always: random bytes, or the mark of a promotion whose cleanup is pending), `setupmark.bin` (always: random bytes, or the mark of a Duress Password setup), `removed.bin` (always: random bytes, or the mark of a removed Duress Password cleanup), `setup.bin` (only while a Duress Password setup or the cleanup after a change is unfinished), `records/`
  * (records that belong to one vault as a whole, such as settings), `review-pool/` (the Review Records of every wallet, in equal-size files outside the wallet
  * folders, see [ReviewPool]), and `items/<id>/` holding the key file and the other records.
  *
