@@ -109,8 +109,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-        run: python3 -I scripts/ci/check-touches-lensly.py --base "$BASE_SHA"
+        run: python3 -I scripts/ci/check-touches-lensly.py --base "$BASE_SHA" --head "$HEAD_SHA"
 
       # A reminder, not a gate: a master push that changed product code without a changelog fragment gets a warning.
       - name: Changelog fragments reminder
