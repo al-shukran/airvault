@@ -35,6 +35,7 @@ import app.lumio.send.ArrivalNotice
 import app.lumio.send.NoArrivalNotice
 import app.lumio.send.SendArrivals
 import app.lumio.ui.receive.ReceiveShares
+import app.lumio.update.LenslyWarning
 import app.lumio.wallets.WalletsBoard
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -170,6 +171,9 @@ class LumioVault(
     /** The balances and the activity of the Portfolio tab. [LumioApp] sets it with [wallets], and [wipe] closes it with them. */
     internal var portfolio: PortfolioBoard? = null
 
+    /** The out-of-date Lensly warning. [LumioApp] sets it with [wallets]. */
+    internal var lenslyWarning: LenslyWarning? = null
+
     /** The coin activity page read ahead of a push to the Asset page, see [CoinActivityPreload]. It belongs to this vault, so [wipe] drops it. */
     @Volatile
     internal var keptCoinActivity: Pair<CoinActivityKey, ActivityPage>? = null
@@ -219,6 +223,7 @@ class LumioVault(
             wallets = null
             portfolio?.close()
             portfolio = null
+            lenslyWarning = null
             PairedWallets.forget(session)
         } finally {
             cacheKeys.wipe()

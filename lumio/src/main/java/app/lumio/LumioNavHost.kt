@@ -92,6 +92,9 @@ internal object LumioRoute {
     const val PAIR_SCAN = "pair-scan"
     const val PAIR_RESCAN = "pair-rescan"
     const val PAIR_REVIEW = "pair-review"
+
+    /** How to update an out-of-date Lensly, opened from its warning. */
+    const val LENSLY_UPDATE = "lensly-update"
     const val DATA_PROVIDERS = "settings/providers"
     const val LICENCES = "settings/licences"
 
@@ -484,8 +487,12 @@ private const val NO_CHAIN = 0L
 internal class PairDraft {
     var pairing by mutableStateOf<PairingPayload?>(null)
 
+    /** True when the scan was opened from the out-of-date Lensly warning, so leaving the review returns there. */
+    var fromWarning = false
+
     fun clear() {
         pairing = null
+        fromWarning = false
     }
 }
 
@@ -669,6 +676,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
     }
     // Counts the saves and deletions, so Home and Settings read the paired wallets again.
     var listVersion by remember { mutableIntStateOf(0) }
+    RefreshLenslyWarning(listVersion)
     CoverNavHost(
         debugHiddenRequest = debugHiddenRequest,
         modifier = modifier,
@@ -714,7 +722,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                     activity?.finish()
                 }
                 LumioBackdrop(selection) {
-                    HomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
+                    GuardedHomeRoute(navController = navController, gate = gate, selection = selection, listVersion = listVersion, onLock = { lock() })
                 }
             }
             if (MARKETPLACE) {
@@ -1363,10 +1371,7 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                 }
             }
             lumioComposable(LumioRoute.PAIR_REVIEW) {
-                BackHandler {
-                    draft.clear()
-                    navController.backToAccounts()
-                }
+                BackHandler { navController.leaveReview(gate, draft) }
                 LumioBackdrop(selection) {
                     PairReviewRoute(
                         navController = navController,
@@ -1376,6 +1381,9 @@ private fun LumioNavGraph(debugHiddenRequest: Int, modifier: Modifier, controlle
                         onLock = { lock() },
                     )
                 }
+            }
+            lumioComposable(LumioRoute.LENSLY_UPDATE) {
+                LumioBackdrop(selection) { LenslyUpdateRoute(navController = navController, gate = gate, onLock = { lock() }) }
             }
             lumioComposable(
                 route = LumioRoute.FIRST_SYNC,

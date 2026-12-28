@@ -1,15 +1,20 @@
 package app.lumio.ui.kit
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsEqualTo
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import app.lensly.ui.theme.ClearAirTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +53,23 @@ class ClearAirFieldGeometryTest {
     fun aFieldWithoutAnActionIsFiftySixDpBelowItsLabelRoom() {
         show()
         compose.onNodeWithTag("slot").assertHeightIsEqualTo(9.dp + 56.dp)
+    }
+
+    /** At a font scale of 2 the 21 sp label is 42 dp, so the room above the field and the label's reach each grow by half of what it gained. */
+    @Test
+    fun theLabelOfALargerFontStaysOffTheValue() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(density = 2f, fontScale = 2f)) {
+                ClearAirTheme {
+                    Box(Modifier.testTag("slot")) { ClearAirField(label = "Type KEEP", value = "KEEP", onValueChange = {}) }
+                }
+            }
+        }
+        val slot = compose.onNodeWithTag("slot").getUnclippedBoundsInRoot()
+        val label = compose.onNodeWithText("Type KEEP").getUnclippedBoundsInRoot()
+        // The middle of the label is 1.5 dp inside the edge's inner side at every size: 9 dp of room over half of 21 dp.
+        assertEquals(slot.top.value + 9f + 10.5f + 1.5f + 1.5f, (label.top.value + label.bottom.value) / 2, 0.5f)
+        assertEquals(slot.top.value, label.top.value - 1.5f, 0.5f)
     }
 
     @Test

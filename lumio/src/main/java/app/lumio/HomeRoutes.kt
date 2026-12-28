@@ -54,7 +54,8 @@ import kotlinx.coroutines.launch
  * The Home tab: Send and Receive, and the app's watchlist with each asset's price, its 24 h change and its day's tick chart. The prices and
  * the charts come from the open vault's shared board, so Home shows the last ones kept on its first frame, and each visit asks the sources again. The
  * The watchlist shows with no wallet paired, and a row then opens the Asset page as a price only. The active wallet is the one the profile panel chose, or the first paired wallet. Send opens the Recipient step of the send from the wallet's first account
- * that holds some coin, and Receive opens the Receive sheet over Home, which asks for the asset first. Add opens the Add to Watchlist page.
+ * that holds some coin, and Receive opens the Receive sheet over Home, which asks for the asset first. Add opens the Add to Watchlist page. [warning] is the
+ * out-of-date Lensly warning, under Send and Receive.
  */
 @Composable
 internal fun HomeRoute(
@@ -63,6 +64,7 @@ internal fun HomeRoute(
     selection: NetworkSelection,
     listVersion: Int,
     onLock: () -> Unit,
+    warning: (@Composable () -> Unit)? = null,
 ) {
     val app = LocalContext.current.applicationContext as LumioApp
     val session = gate.openSession()
@@ -104,6 +106,7 @@ internal fun HomeRoute(
                     testnet = testnet,
                     footnote = footnote,
                     notice = board.watchlistNotice,
+                    warning = warning,
                     onSend = { sendSourceOf(accounts)?.let { navController.navigate(sendRoute(it, selection.mode)) } },
                     onReceive = {
                         receiveOpening++

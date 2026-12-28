@@ -60,6 +60,7 @@ import app.lumio.ui.scan.rememberCameraAccess
 import app.lumio.ui.send.SendConfirm
 import app.lumio.ui.send.SendConfirmRow
 import app.lumio.ui.send.SendHint
+import app.lumio.ui.update.OutdatedLenslyNote
 
 /**
  * The camera scan for a pairing code: the Pair with Lensly page, with the live camera in its frame. [progress] fills the bar for an animated code, [status]
@@ -109,7 +110,7 @@ fun PairScanScreen(
  * [book] is what saving changes in the wallet's Address Book (issue #1900): under the Address Book row, the entries that are Changed, New and Removed,
  * each with its name, network and full address in groups of 4, then the count of the rest. Null while the stored book is read. An update that
  * [updateNeedsTick] ends the page with the warning [REPAIR_CHECK] and its box, and Update stays disabled, with [REPAIR_HINT] under it, until the box is
- * [ticked]; [onTick] gets the new state of the box (#3654).
+ * [ticked]; [onTick] gets the new state of the box (#3654). [outdated] is the line of a paired wallet's code whose Lensly still lacks a security fix.
  */
 @Composable
 fun PairReviewScreen(
@@ -125,6 +126,7 @@ fun PairReviewScreen(
     busy: Boolean = false,
     ticked: Boolean = false,
     onTick: (Boolean) -> Unit = {},
+    outdated: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     val needsTick = alreadyPaired && updateNeedsTick(added, book)
@@ -140,6 +142,10 @@ fun PairReviewScreen(
                 Spacer(Modifier.height(ClearAirSpacing.xs))
                 Text(text = "Add ${pairing.name}?", modifier = Modifier.semantics { heading() }, style = ClearAirType.titleXL, color = palette.ink)
                 Text(text = "Read from Lensly just now", style = ClearAirType.body, color = palette.ink2)
+                if (alreadyPaired && outdated != null) {
+                    Spacer(Modifier.height(ClearAirSpacing.md))
+                    OutdatedLenslyNote(outdated)
+                }
                 Spacer(Modifier.height(ClearAirSpacing.lg))
             }
             if (ethereum > 0) AppRow(app = "Ethereum App", value = countOf(ethereum, "account"))

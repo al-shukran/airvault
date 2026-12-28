@@ -36,6 +36,14 @@ import app.lumio.ui.kit.LumioTab
 import app.lumio.ui.kit.WalletEmblemTone
 import app.lumio.ui.network.PanelWallet
 import app.lumio.ui.shell.LumioRootScreen
+import app.lumio.ui.update.LenslyUpdateBanner
+import app.lumio.ui.update.LenslyUpdateCard
+import app.lumio.ui.update.keptText
+import app.lumio.ui.update.pairedRows
+import app.lumio.ui.update.warningBody
+import app.lumio.update.LenslyPairing
+import app.lumio.update.LenslyVersion
+import app.lumio.update.WarningStage
 import app.lumio.watchlist.WatchedAsset
 import app.lumio.watchlist.WatchlistSort
 import org.junit.Rule
@@ -119,6 +127,64 @@ class HomeScreenshotTest {
         }
     }
 
+    @Test
+    fun updateFirstLight() = frame("home_update_1_light") { Home(rows = mockRows()) { UpdateCard(level = 1, OUTDATED) } }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun updateFirstDark() = frame("home_update_1_dark") { Home(rows = mockRows()) { UpdateCard(level = 1, OUTDATED) } }
+
+    @Test
+    fun updateSecondLight() = frame("home_update_2_light") { Home(rows = mockRows()) { UpdateCard(level = 2, OUTDATED) } }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun updateSecondDark() = frame("home_update_2_dark") { Home(rows = mockRows()) { UpdateCard(level = 2, OUTDATED) } }
+
+    @Test
+    fun updateSeveralLight() = frame("home_update_several_light") { Home(rows = mockRows()) { UpdateCard(level = 1, OUTDATED, UNKNOWN) } }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun updateSeveralDark() = frame("home_update_several_dark") { Home(rows = mockRows()) { UpdateCard(level = 1, OUTDATED, UNKNOWN) } }
+
+    @Test
+    fun updateNarrowFont20Light() =
+        frame("home_update_narrow_360_font_2_light", width = NARROW, fontScale = 2f) { Home(rows = null, end = true) { UpdateCard(level = 2, OUTDATED) } }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun updateNarrowFont20Dark() =
+        frame("home_update_narrow_360_font_2_dark", width = NARROW, fontScale = 2f) { Home(rows = mockRows()) { UpdateCard(level = 2, OUTDATED) } }
+
+    @Test
+    fun updateKeptLight() = frame("home_update_kept_light") { Home(rows = mockRows()) { UpdateBanner(OUTDATED) } }
+
+    @Test
+    @Config(qualifiers = LUMIO_DARK_QUALIFIERS)
+    fun updateKeptDark() = frame("home_update_kept_dark") { Home(rows = mockRows()) { UpdateBanner(OUTDATED) } }
+
+    @Test
+    fun updateKeptNarrowFont20Light() =
+        frame("home_update_kept_narrow_360_font_2_light", width = NARROW, fontScale = 2f) { Home(rows = mockRows()) { UpdateBanner(UNKNOWN) } }
+
+    @Composable
+    private fun UpdateCard(level: Int, vararg affected: LenslyPairing) = LenslyUpdateCard(
+        level = level,
+        body = warningBody(if (level == 1) WarningStage.FIRST else WarningStage.SECOND, affected.toList(), selectedId = "air-1"),
+        paired = pairedRows(affected.toList()),
+        safe = "2.1.0",
+        onHowTo = {},
+        onPairAgain = {},
+        onDismiss = {},
+    )
+
+    @Composable
+    private fun UpdateBanner(affected: LenslyPairing) {
+        val (title, line) = keptText(listOf(affected), LenslyVersion(2, 1, 0))
+        LenslyUpdateBanner(title = title, line = line, onOpen = {})
+    }
+
     /** A golden of [content] in the mock's frame, with the mock's 24 dp gesture area under the tab bar, which a phone's navigation inset gives it. */
     private fun frame(name: String, width: Int = WIDE, fontScale: Float = 1f, content: @Composable () -> Unit) =
         compose.lumioSnapshot(name = name, frame = DpSize(width.dp, HEIGHT.dp), fontScale = fontScale) {
@@ -128,9 +194,9 @@ class HomeScreenshotTest {
             }
         }
 
-    /** The root screen as the mock draws it: "Air 1" in the top bar, Home's body, and the tab bar. [end] scrolls the body to its end. */
+    /** The root screen as the mock draws it: "Air 1" in the top bar, Home's body, and the tab bar. [end] scrolls the body to its end, which is the warning's end while [rows] are not read. */
     @Composable
-    private fun Home(rows: List<WatchlistRow>, end: Boolean = false, testnet: Boolean = false) {
+    private fun Home(rows: List<WatchlistRow>?, end: Boolean = false, testnet: Boolean = false, warning: (@Composable () -> Unit)? = null) {
         LumioRootScreen(
             tab = LumioTab.HOME,
             title = "Air 1",
@@ -163,6 +229,7 @@ class HomeScreenshotTest {
                     onAdd = {},
                     onRestore = {},
                     onOpen = {},
+                    warning = warning,
                     logo = { row -> MockLogo(MOCK_WATCHLIST.first { it.name == row.name }) },
                 )
             }
@@ -212,6 +279,9 @@ class HomeScreenshotTest {
         const val NARROW = 360
         const val HEIGHT = 851
         const val GESTURE_AREA = 24
+
+        val OUTDATED = LenslyPairing("air-1", "Air 1", LenslyVersion(2, 0, 0))
+        val UNKNOWN = LenslyPairing("air-2", "Air 2", version = null)
 
         /** The mock's footnote, word for word, so the end frames scroll as far as the mock's. */
         const val MOCK_FOOTNOTE = "Prices from CoinGecko at 12:30, change over 24 hours. eurSAFO is priced in US dollars at 1.0935 USD per euro (ECB, 25 Nov 2026)."

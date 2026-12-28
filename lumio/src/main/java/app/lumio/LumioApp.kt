@@ -47,6 +47,8 @@ import app.lumio.data.provider.EvmReceipt
 import app.lumio.data.provider.EvmTx
 import app.lumio.data.provider.ProviderError
 import app.lumio.data.provider.blockchair.BlockchairProvider
+import app.lumio.data.provider.fetchBytes
+import app.lumio.data.provider.noRedirects
 import app.lumio.data.rpc.JsonRpc
 import app.lumio.data.scan.QueuedJob
 import app.lumio.data.scan.ScanQueue
@@ -67,11 +69,15 @@ import app.lumio.network.NetworkModeStore
 import app.lumio.tokens.CustomTokenStore
 import app.lumio.tokens.Token
 import app.lumio.tokens.TokenCatalog
+import app.lumio.pair.PairedWallets
 import app.lumio.portfolio.PortfolioBoard
 import app.lumio.send.ArrivalNotifications
 import app.lumio.send.SendArrivals
 import app.lumio.transactions.evmNetwork
 import app.lumio.ui.receive.deleteReleasedShareFolder
+import app.lumio.update.LenslyWarning
+import app.lumio.update.SafeVersionFile
+import app.lumio.update.lenslyPairing
 import app.lumio.wallets.WalletsBoard
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -86,6 +92,7 @@ import app.lumio.market.positions.positionReaders
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
+import okhttp3.Request
 
 /**
  * Lumio's application object. It owns the holders that the shared cover and gate use, the chain registry, and the RPC client. Lumio holds no wallet key
@@ -390,6 +397,15 @@ class LumioApp : Application(), VaultApplication {
         )
         vault.wallets = WalletsBoard(this, vault)
         vault.portfolio = PortfolioBoard(this, vault)
+        val warning = LenslyWarning(
+            cache = vault.cache,
+            keys = SafeVersionFile.TRUSTED_KEYS,
+            now = WallClock::nowMs,
+            wallets = { PairedWallets.list(session).map { it.lenslyPairing() } },
+            fetch = { fetchBytes(http.noRedirects(), Request.Builder().url(SafeVersionFile.URL).get().build(), SafeVersionFile.MAX_BYTES.toLong()) },
+        )
+        vault.lenslyWarning = warning
+        vault.scans.launch { warning.open() }
         // Read now, so Settings is whole on its first frame.
         vault.scans.launch { vault.settingsFacts.refresh() }
         vault.scans.launch {
