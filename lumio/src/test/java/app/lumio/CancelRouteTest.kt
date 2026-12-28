@@ -640,6 +640,26 @@ class CancelRouteTest {
         )
     }
 
+    @Test
+    fun theReviewSetsTheAccountsAddressInTheAddressFace() {
+        val (cancel, first) = cancelOfStoredSend()
+        showFlow(cancel, first, AtomicInteger())
+
+        for (words in listOf("), your own address", "You pay only the cancel's fee")) {
+            val layouts = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
+                .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            val text = layouts.single().layoutInput.text
+            val run = groupAddress(from)
+            val start = text.text.indexOf(run)
+            assertEquals(
+                ClearAirType.address.fontFamily,
+                text.spanStyles.lastOrNull { start >= 0 && it.start <= start && it.end >= start + run.length }?.item?.fontFamily,
+                "The account's address is not in the address face: ${text.text}",
+            )
+        }
+    }
+
     /**
      * #3175: the send confirms after Lumio read its nonce unused and before the stored cancel reaches the endpoint, which refuses it. The confirmed count
      * read after the refusal is above the nonce, so the nonce-used page shows, and Try Again never opens a new cancel at that nonce.

@@ -139,6 +139,7 @@ internal fun PendingSendPage(
             NoteCard(
                 glyph = if (note.mark == PendingNoteMark.CLOCK) ClearAirGlyph.CLOCK else ClearAirGlyph.INFO,
                 text = note.text,
+                shown = sentenceWithAddress(note.text, note.ownAddress.orEmpty()),
                 modifier = Modifier.padding(top = 14.dp),
                 textStyle = ClearAirType.body,
                 vertical = 13.dp,
@@ -423,7 +424,7 @@ internal fun OutcomeNote(note: PendingNote, recipient: String) {
         Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             note.title?.let { Text(text = it, style = ClearAirType.rowTitle, color = palette.ink, modifier = Modifier.padding(bottom = 3.dp)) }
-            Text(text = sentenceWithAddress(note.text, recipient), style = ClearAirType.body, color = palette.ink)
+            Text(text = sentenceWithAddress(note.text, recipient, note.ownAddress.orEmpty()), style = ClearAirType.body, color = palette.ink)
         }
     }
 }

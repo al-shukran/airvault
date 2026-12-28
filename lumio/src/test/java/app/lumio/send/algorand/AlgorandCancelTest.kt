@@ -26,6 +26,7 @@ import app.lumio.send.SubmitMachine
 import app.lumio.send.SubmitState
 import app.lumio.send.sendAccountNameOf
 import app.lumio.send.cancel.ReplacementFee
+import app.lumio.transactions.AlgorandPendingFrames
 import app.lumio.ui.send.AlgorandCancelCopy
 import java.math.BigInteger
 import kotlin.test.assertContentEquals
@@ -36,6 +37,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import app.lumio.ui.send.namedWithAddress
 import org.junit.Test
 
 /**
@@ -261,7 +263,7 @@ class AlgorandCancelTest {
         val to = "MXQ43KBN63OXX7N34XFVXRWAHZMOXMECCLRR3WY5QRY5BOO4K3CQEIKKEQ"
         val copy = AlgorandCancelCopy(
             amount = "18,000 ALGO", token = null, attempt = 1, sendFeeText = "0.001 ALGO", recipient = to, recipientName = null, ownName = "Algo 0",
-            leaseStart = "K7f2 Qm9x", lastValid = 47_812_340L, cancelFee = "0.01 ALGO", above = true, network = "Algorand Mainnet",
+            ownAddress = AlgorandPendingFrames.ME, leaseStart = "K7f2 Qm9x", lastValid = 47_812_340L, cancelFee = "0.01 ALGO", above = true, network = "Algorand Mainnet",
         )
         val grouped = "MXQ4 3KBN 63OX X7N3 4XFV XRWA HZMO XMEC CLRR 3WY5 QRY5 BOO4 K3CQ EIKK EQ"
         assertEquals("Cancel Your 18,000 ALGO Send?", copy.heading)
@@ -273,12 +275,13 @@ class AlgorandCancelTest {
         assertEquals("Fee 0.001 ALGO", copy.sendFee)
         assertEquals("To $grouped · Not in address book", copy.sendTo)
         assertEquals("0 ALGO", copy.cancelValue)
-        assertEquals("To \u2068Algo 0\u2069, your own address", copy.cancelTo)
+        val from = namedWithAddress("Algo 0", AlgorandPendingFrames.ME)
+        assertEquals("To $from, your own address", copy.cancelTo)
         assertEquals("Same Lease", copy.slotLabel)
         assertEquals("K7f2 Qm9x …", copy.slotValue)
         assertEquals("Your send's lease, until round 47,812,340", copy.slotDetail)
         assertEquals("Above your send's 0.001 ALGO", copy.feeDetail)
-        assertEquals("The 18,000 ALGO stays in \u2068Algo 0\u2069. You pay only the cancel's fee, 0.01 ALGO.", copy.cancelWins)
+        assertEquals("The 18,000 ALGO stays in $from. You pay only the cancel's fee, 0.01 ALGO.", copy.cancelWins)
         assertEquals("The cancel is refused and costs nothing. The 18,000 ALGO reaches $grouped.", copy.sendWins)
         assertEquals("Only one can confirm, until round 47,812,340.", copy.fact)
         assertEquals("If it confirms first, your 18,000 ALGO send to $grouped can no longer confirm.", copy.sentSummary)

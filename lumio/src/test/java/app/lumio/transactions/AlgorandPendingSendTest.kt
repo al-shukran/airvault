@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import app.lumio.ui.send.namedWithAddress
 import org.junit.Test
 
 /**
@@ -22,6 +23,8 @@ import org.junit.Test
  * them (#2764 T6).
  */
 class AlgorandPendingSendTest {
+    private val from = namedWithAddress("Algo 0", AlgorandPendingFrames.ME)
+
     private val noBreak = Char(0xA0)
     private val friend = "MXQ4 3KBN 63OX X7N3 4XFV XRWA HZMO XMEC CLRR 3WY5 QRY5 BOO4 K3CQ EIKK EQ"
 
@@ -75,7 +78,7 @@ class AlgorandPendingSendTest {
         assertTrue(view.cancelling)
         assertEquals(
             "Both are signed and use the same lease, so only one can confirm, until round 47,812,340. If the cancel confirms first, your 18,000 ALGO " +
-                "stays in Algo 0.",
+                "stays in $from.",
             view.note?.text,
         )
         assertEquals(listOf("Your send", "Cancel"), view.attempts.map { it.kind })
@@ -106,7 +109,8 @@ class AlgorandPendingSendTest {
             listOf(
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
-                    "Your cancel confirmed at 14:12, so your send to $friend can no longer confirm. The 18,000 ALGO is still in Algo 0. The cancel cost 0.01 ALGO.",
+                    "Your cancel confirmed at 14:12, so your send to $friend can no longer confirm. The 18,000 ALGO is still in $from. The cancel cost 0.01 ALGO.",
+                    ownAddress = AlgorandPendingFrames.ME,
                 ),
             ),
             view.notes,
@@ -150,7 +154,7 @@ class AlgorandPendingSendTest {
         assertTrue(paid.notes.single().text.endsWith("The cancel cost 0.002 ALGO."))
         val unknown = outcome(listOf(send(), cancel()), rowOf(cancel(), 10L, fee = null))!!
         assertEquals(listOf("Fee 0.001 ALGO", "Fee 0.01 ALGO"), unknown.attempts.map { it.fee })
-        assertTrue(unknown.notes.single().text.endsWith("is still in Algo 0."), "A cost is named that the history did not give.")
+        assertTrue(unknown.notes.single().text.endsWith("is still in $from."), "A cost is named that the history did not give.")
     }
 
     /** No frame draws these, so the transaction's own page opens in their place: never an outcome read from a row that does not say it. */

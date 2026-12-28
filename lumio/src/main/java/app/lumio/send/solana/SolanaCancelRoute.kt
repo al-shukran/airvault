@@ -531,6 +531,7 @@ internal fun SolanaCancelFlow(
                         failed = sent,
                         amount = now.copy.cancelFee,
                         fromName = now.copy.ownName,
+                        fromAddress = now.copy.ownAddress,
                         onTryAgain = when {
                             sent.retryable -> { { scope.launch { now.machine.submit() } } }
                             next != null -> {

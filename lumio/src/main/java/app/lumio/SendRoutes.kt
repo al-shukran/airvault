@@ -727,7 +727,7 @@ internal fun SendRoute(
                         val notes = attempt.recipient?.let { notesFor(it, ready.accounts, ready.wallet.addressBook) }
                         PendingNonce(nonce, evmPendingNonceLine(attempt, notes, ZoneId.systemDefault()))
                     }
-                    NoncesInUse(accountLabelOf(ready, fromName), pending)
+                    NoncesInUse(accountLabelOf(ready, fromName), ready.from, pending)
                 }
             }
             EvmFeeSheet(fee = fee, timing = EVM_FEE_TIMING, attempts = attempts, inUse = inUse)

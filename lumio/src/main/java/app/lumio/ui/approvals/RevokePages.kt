@@ -409,6 +409,7 @@ internal fun RevokeDroppedPage(copy: RevokeCopy, nonce: Long, explorerLabel: Str
         body = copy.droppedBody,
         bodyAddress = copy.spenderAddress,
         notes = listOf("What Happened" to copy.droppedHappened(nonce), "What You Can Do" to RevokeCopy.DROPPED_NEXT),
+        noteAddress = copy.owner,
         detail = null,
         primary = RevokeCopy.BACK,
         onPrimary = onBack,

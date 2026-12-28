@@ -12,6 +12,7 @@ import app.lumio.home.Masking
 import app.lumio.send.cancel.newestSendOf
 import app.lumio.send.solana.SolanaSendInput
 import app.lumio.ui.send.clockOf
+import app.lumio.ui.send.namedWithAddress
 import java.math.BigInteger
 import java.time.ZoneId
 import java.util.Locale
@@ -38,7 +39,8 @@ object SolanaPendingSend {
     const val NONCE_USED = "The nonce of this send is already used by a confirmed transaction."
 
     /**
-     * Pending Send of the Solana send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName]. [recipientName] and
+     * Pending Send of the Solana send whose broadcasts are [attempts], in broadcast order, sent from the account named [ownName], whose address the
+     * attempts hold. [recipientName] and
      * [recipientLine] name the send's recipient, null when nothing does. [nowMs] is the clock the age is counted to. [gone] is true when no provider sees
      * any attempt and the nonce account still holds their nonce (#3422), and [sendAgain] when the newest attempt's signed bytes are held, so Send Again can
      * send them. Throws IllegalArgumentException when the attempts are not one Solana send's, at one nonce value, whose newest send holds what the
@@ -67,7 +69,7 @@ object SolanaPendingSend {
         }
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, attempts.size.takeIf { sendAgain }))
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, amount, ownName))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, amount, namedWithAddress(ownName, send.account)), ownAddress = send.account)
             several -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY_SEVERAL)
             else -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY)
         }
@@ -171,7 +173,8 @@ object SolanaPendingSend {
             listOf(
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
-                    "Your cancel landed at $at, so your send to ${groupAddress(recipient)} can no longer land. The $amount is still in $ownName.$cost",
+                    "Your cancel landed at $at, so your send to ${groupAddress(recipient)} can no longer land. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
+                    ownAddress = attempts.first().account,
                 ),
             )
         } else {

@@ -25,6 +25,7 @@ import app.lumio.send.FAILED_AFTER_UNKNOWN
 import app.lumio.send.NO_LONGER_SENDABLE
 import app.lumio.send.SendAccountName
 import app.lumio.ui.kit.addressLineText
+import app.lumio.ui.send.namedWithAddress
 import fr.acinq.bitcoin.Base58
 import java.math.BigInteger
 import kotlin.test.assertEquals
@@ -141,6 +142,9 @@ class SolanaCancelTest {
         assertEquals("Lumio sends 0 SOL to your own address with the same nonce as your send. Only one of the two can land.", copy.intro)
         assertNull(copy.alsoStops)
         assertEquals("Only one can land: your send or this cancel.", copy.confirming)
+        val from = namedWithAddress("Sol 0", Base58.encode(key))
+        assertEquals("To $from, your own address", copy.cancelTo)
+        assertEquals("The 2,400 SOL stays in $from. You pay only the cancel's fee, 0.0000059 SOL.", copy.cancelWins)
         assertEquals("Fee 0.0000059 SOL", copy.sendFee)
         assertEquals("0.0000059 SOL", copy.cancelFee)
         assertEquals("Priority fee 0.0000009 SOL", copy.feeDetail)

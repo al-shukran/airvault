@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import app.lumio.ui.send.namedWithAddress
 import org.junit.Test
 
 /**
@@ -97,6 +98,10 @@ class RevokeReviewTest {
         val stillMove = "Unknown Spender 0x9c2B 7a41 E0d8 3F5a 61c7 D4b0 e2A9 F13c 58E6 d70B may still be able to move your USDT."
         assertEquals("The revoke did not run, so it changed nothing. $stillMove", copy.revertedBody)
         assertEquals("Another transaction used its nonce, so this revoke can no longer confirm. $stillMove", copy.droppedBody)
+        assertEquals(
+            "A confirmed transaction from ${namedWithAddress("PulsarNova", copy.owner)} used nonce 41. This revoke was dropped, and you paid no fee for it.",
+            copy.droppedHappened(41L),
+        )
         assertEquals("The network did not take this revoke, so it changed nothing. $stillMove", copy.notTakenBody)
         assertEquals("Your revoke may have reached the network. Until it confirms, $stillMove", copy.unknownBody)
         assertEquals("Revoke This USDT Approval?", copy.heading)

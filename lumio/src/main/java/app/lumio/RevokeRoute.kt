@@ -450,6 +450,7 @@ internal fun RevokeFlow(
                 val inUse = fee.suggested?.let { s ->
                     NoncesInUse(
                         copy.account,
+                        copy.owner,
                         pendingNonceAttempts(attemptList, evmNetwork(s.chain), s.confirmedNonce, s.nonce).map { (nonce, attempt) ->
                             PendingNonce(nonce, evmPendingNonceLine(attempt, null, ZoneId.systemDefault()))
                         },

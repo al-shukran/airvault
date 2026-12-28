@@ -36,6 +36,7 @@ import app.lumio.send.SendAccountName
 import app.lumio.ui.kit.addressLineText
 import app.lumio.ui.send.EvmCancelCopy
 import app.lumio.ui.send.SolanaCancelCopy
+import app.lumio.ui.send.namedWithAddress
 import com.sparrowwallet.hummingbird.UR
 import java.io.File
 import java.math.BigInteger
@@ -185,6 +186,17 @@ class SolanaCancelRouteTest {
         assertEquals(stored.first().slot, stop.slot, "the cancel holds the send's nonce value")
         assertEquals(account.address, stop.recipient)
         assertEquals(BigInteger.ZERO, stop.amount)
+    }
+
+    @Test
+    fun anUnknownOutcomePageShowsTheAddressWithTheAccountName() {
+        val cancel = cancelOfStoredSend()
+        showFlow(cancel, AtomicInteger(), network = { throw ProviderError.Unreadable("The answer does not have the documented shape.") })
+
+        scanReply(replySigning(cancel.message))
+
+        compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") }
+        compose.onNodeWithText("may have left ${namedWithAddress("Sol 0", account.address)}.", substring = true).assertExists()
     }
 
     @Test

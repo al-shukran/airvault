@@ -533,6 +533,7 @@ internal fun AlgorandCancelFlow(
                         failed = sent,
                         amount = now.copy.cancelValue,
                         fromName = now.copy.ownName,
+                        fromAddress = now.copy.ownAddress,
                         onTryAgain = when {
                             sent.retryable -> { { scope.launch { now.machine.submit() } } }
                             next != null -> {

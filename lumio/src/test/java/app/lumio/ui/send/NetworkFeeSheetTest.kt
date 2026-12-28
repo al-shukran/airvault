@@ -22,6 +22,10 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.text.TextLayoutResult
+import app.lensly.app.isolated
+import app.lensly.ui.components.groupAddress
+import app.lensly.ui.theme.ClearAirType
 import androidx.compose.ui.test.SemanticsMatcher
 import app.lensly.core.wallet.AccountAddresses
 import app.lensly.ui.theme.ClearAirTheme
@@ -238,6 +242,7 @@ class NetworkFeeSheetTest {
     /** Two pending sends of the account, at nonces 6 and 5, as the route lists them: highest first. */
     private val inUse = NoncesInUse(
         account = "PulsarNova #5",
+        address = OWN,
         pending = listOf(PendingNonce(6, "0.01 MON to Bob · sent 14:02 · max fee 2.4 gwei"), PendingNonce(5, "sent 13:40")),
     )
 
@@ -250,7 +255,7 @@ class NetworkFeeSheetTest {
         showSheet(inUse = inUse)
 
         val field = compose.onNodeWithText("Nonce").fetchSemanticsNode().positionInRoot.y
-        val eyebrow = compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").fetchSemanticsNode().positionInRoot.y
+        val eyebrow = compose.onNodeWithText(IN_USE_TITLE).fetchSemanticsNode().positionInRoot.y
         val next = compose.onNodeWithText(nextNonceTitle(7)).fetchSemanticsNode().positionInRoot.y
         val six = compose.onNodeWithText(pendingNonceTitle(6)).fetchSemanticsNode().positionInRoot.y
         val five = compose.onNodeWithText(pendingNonceTitle(5)).fetchSemanticsNode().positionInRoot.y
@@ -261,6 +266,12 @@ class NetworkFeeSheetTest {
         compose.onNodeWithText(NEXT_NONCE_LINE).assertExists()
         compose.onNodeWithText("Does not replace anything").assertExists()
         compose.onNodeWithText("0.01 MON to Bob · sent 14:02 · max fee 2.4 gwei").assertExists()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(IN_USE_TITLE, useUnmergedTree = true).fetchSemanticsNode()
+            .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        val title = layouts.single().layoutInput.text
+        val start = title.text.indexOf(groupAddress(OWN))
+        assertEquals(ClearAirType.address.fontFamily, title.spanStyles.lastOrNull { it.start <= start && it.end > start }?.item?.fontFamily)
         compose.onNodeWithText(nextNonceTitle(7)).assertIsSelected()
         compose.onNodeWithText(pendingNonceTitle(6)).assertIsNotSelected()
         compose.onNodeWithText(pendingNonceTitle(5)).assertIsNotSelected()
@@ -302,7 +313,7 @@ class NetworkFeeSheetTest {
 
         compose.onNodeWithText("Advanced").performClick()
 
-        compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").assertDoesNotExist()
+        compose.onNodeWithText(IN_USE_TITLE).assertDoesNotExist()
         compose.onNodeWithText(pendingNonceTitle(6)).assertDoesNotExist()
         val warning = "Nonce 6 belongs to a transaction that is still pending. This send can replace it if it pays a higher fee."
         compose.onAllNodesWithText(warning).assertCountEquals(1)
@@ -311,9 +322,9 @@ class NetworkFeeSheetTest {
     /** With no pending send of the account the sheet lists no nonces in use: the Nonce field alone, as before. */
     @Test
     fun withNoPendingSendTheSheetListsNoNoncesInUse() {
-        showSheet(inUse = NoncesInUse("PulsarNova #5", emptyList()))
+        showSheet(inUse = NoncesInUse("PulsarNova #5", OWN, emptyList()))
 
-        compose.onNodeWithText("NONCE IN USE AT PULSARNOVA #5").assertDoesNotExist()
+        compose.onNodeWithText(IN_USE_TITLE).assertDoesNotExist()
         compose.onNodeWithText(nextNonceTitle(7)).assertDoesNotExist()
         compose.onNodeWithText("Nonce").assertExists()
     }
@@ -424,4 +435,11 @@ class NetworkFeeSheetTest {
     }
 
     private fun gwei(value: Long): BigInteger = BigInteger.valueOf(value).multiply(BigInteger.TEN.pow(9))
+
+    private companion object {
+        const val OWN = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94"
+
+        /** The eyebrow of the nonces in use: the account and its address, in capitals but for the address, which keeps its case. */
+        val IN_USE_TITLE = "NONCE IN USE AT ${isolated("PULSARNOVA #5")} (${groupAddress(OWN)})"
+    }
 }

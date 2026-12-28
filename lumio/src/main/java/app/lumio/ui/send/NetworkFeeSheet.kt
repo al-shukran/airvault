@@ -206,10 +206,10 @@ fun SendFeeSheet(
 }
 
 /**
- * The nonces in use at the account, as the fee sheet lists them: [account] names the account, as the From row does, and [pending] holds one row for each
- * nonce a pending send of it holds, highest first.
+ * The nonces in use at the account, as the fee sheet lists them: [account] names the account, as the From row does, [address] is its address, and
+ * [pending] holds one row for each nonce a pending send of it holds, highest first.
  */
-data class NoncesInUse(val account: String, val pending: List<PendingNonce>)
+data class NoncesInUse(val account: String, val address: String, val pending: List<PendingNonce>)
 
 /** A pending send in the list of nonces in use: its [nonce], and [line], its amount, recipient, time and fee, such as "1,000 USDC to Bob · sent 14:02 · max fee 2.4 gwei". */
 data class PendingNonce(val nonce: Long, val line: String)
@@ -231,7 +231,13 @@ internal fun pendingNonceTitle(nonce: Long): String = "Nonce $nonce · Your Pend
 private fun NoncesInUseSection(inUse: NoncesInUse, next: Long, typed: String, warning: String?, onPick: (Long) -> Unit) {
     val palette = LocalClearAirPalette.current
     val chosen = typed.trim().toLongOrNull()
-    ClearAirEyebrow(text = "Nonce in Use at ${inUse.account}", modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), top = ClearAirSpacing.md, bottom = 0.dp)
+    ClearAirEyebrow(
+        text = "Nonce in Use at ${namedWithAddress(inUse.account, inUse.address)}",
+        modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter),
+        top = ClearAirSpacing.md,
+        bottom = 0.dp,
+        spans = { sentenceWithAddress(it, inUse.address) },
+    )
     NonceChoice(title = nextNonceTitle(next), line = NEXT_NONCE_LINE, selected = chosen == next) { onPick(next) }
     inUse.pending.forEach { row ->
         NonceChoice(title = pendingNonceTitle(row.nonce), line = row.line, selected = chosen == row.nonce) { onPick(row.nonce) }

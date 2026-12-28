@@ -17,10 +17,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import app.lumio.ui.send.namedWithAddress
 import org.junit.Test
 
 /** The words of Pending Send of an EVM send, word for word as the approved frames pend-eth, pend-usdc and cancelling-eth write them (#2764 T1, #2805 T6). */
 class PendingSendTest {
+    private val from = namedWithAddress("PulsarNova", PendingSendFrames.ME)
+
     private val noBreak = Char(0xA0)
 
     private fun short(row: PendingAttemptRow) = row.shortTxid.replace(noBreak, ' ')
@@ -64,7 +67,8 @@ class PendingSendTest {
         assertEquals(
             PendingNote(
                 PendingNoteMark.INFO,
-                "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your 4.85 ETH stays in PulsarNova.",
+                "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your 4.85 ETH stays in $from.",
+                ownAddress = PendingSendFrames.ME,
             ),
             view.note,
         )
@@ -109,7 +113,7 @@ class PendingSendTest {
         assertEquals("Sending 0.1 ETH", view.heading)
         assertEquals(PendingSendFrames.ME, view.recipient)
         assertEquals(
-            "3 attempts are signed and use nonce 41, so only one can confirm. If a cancel confirms first, your 0.1 ETH stays in PulsarNova.",
+            "3 attempts are signed and use nonce 41, so only one can confirm. If a cancel confirms first, your 0.1 ETH stays in $from.",
             view(listOf(send(), replaced, cancel().copy(index = 2, txid = "0xcd"))).note?.text,
         )
         val revoke = replaced.copy(index = 2, kind = AttemptKind.REVOKE, txid = "0xef", amount = BigInteger.ZERO, recipient = PendingSendFrames.FRIEND)
@@ -120,7 +124,7 @@ class PendingSendTest {
     fun moreThanTwoAttemptsWithACancelAreCounted() {
         val second = cancel().copy(index = 2, txid = "0xcd")
         assertEquals(
-            "3 attempts are signed and use nonce 41, so only one can confirm. If a cancel confirms first, your 4.85 ETH stays in PulsarNova.",
+            "3 attempts are signed and use nonce 41, so only one can confirm. If a cancel confirms first, your 4.85 ETH stays in $from.",
             view(listOf(send(), cancel(), second)).note?.text,
         )
     }
@@ -170,7 +174,8 @@ class PendingSendTest {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel confirmed at 14:12, so your send to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2 can no longer confirm. " +
-                        "The 4.85 ETH is still in PulsarNova. The cancel cost 0.000189 ETH.",
+                        "The 4.85 ETH is still in $from. The cancel cost 0.000189 ETH.",
+                    ownAddress = PendingSendFrames.ME,
                 ),
             ),
             view.notes.map { it.copy(text = it.text.replace(noBreak, ' ')) },
@@ -239,7 +244,7 @@ class PendingSendTest {
         val view = assertNotNull(PendingSendFrames.outcome(listOf(send(), cancel()), PendingSendFrames.rowOf(cancel(), CANCEL_MS, fee = null, block = null)))
         assertEquals(
             "Your cancel confirmed at 14:11, so your send to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2 can no longer confirm. " +
-                "The 4.85 ETH is still in PulsarNova.",
+                "The 4.85 ETH is still in $from.",
             view.notes.single().text.replace(noBreak, ' '),
         )
         assertEquals("Confirmed at 14:11. This one won.", view.attempts[1].line)
@@ -266,7 +271,7 @@ class PendingSendTest {
         val pending = EvmPendingSend.viewOf(listOf(send(), cancel()), PendingSendFrames.ethereum, "PulsarNova", null, null, null, CANCEL_MS, PendingSendFrames.utc, hidden = true)
         assertEquals("Cancelling Your Send", pending.heading)
         assertEquals(
-            "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your $mask ETH stays in PulsarNova.",
+            "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your $mask ETH stays in $from.",
             pending.note?.text,
         )
         assertEquals("Sending $mask ETH", EvmPendingSend.viewOf(listOf(send()), PendingSendFrames.ethereum, "PulsarNova", null, null, null, CANCEL_MS, hidden = true).heading)
@@ -277,7 +282,7 @@ class PendingSendTest {
         val cancelled = assertNotNull(
             EvmPendingSend.outcomeOf(listOf(send(), cancel()), PendingSendFrames.rowOf(cancel(), CANCEL_MS), PendingSendFrames.ethereum, "PulsarNova", null, null, hidden = true),
         )
-        assertTrue(cancelled.notes.single().text.contains("The $mask ETH is still in PulsarNova."))
+        assertTrue(cancelled.notes.single().text.contains("The $mask ETH is still in $from."))
         assertFalse(listOf(pending, late, cancelled).any { view -> (listOf(view.heading) + view.notes.map { it.text } + listOfNotNull(view.note?.text)).any { "4.85" in it } })
     }
 

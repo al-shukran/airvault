@@ -13,10 +13,13 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import app.lumio.ui.send.namedWithAddress
 import org.junit.Test
 
 /** The words of Pending Send of a Solana send, word for word as the approved frames pend-sol, cancelled-sol and late-sol write them (#2764 T5). */
 class SolanaPendingSendTest {
+    private val from = namedWithAddress("Sol 0", SolanaPendingFrames.ME)
+
     private val noBreak = Char(0xA0)
 
     private fun short(row: PendingAttemptRow) = row.shortTxid.replace(noBreak, ' ')
@@ -47,7 +50,7 @@ class SolanaPendingSendTest {
         assertEquals("Not confirmed · cancel sent 14:11", view.status)
         assertTrue(view.cancelling)
         assertEquals(
-            "Both are signed and use the same nonce, so only one can land. If the cancel lands first, your 2,400 SOL stays in Sol 0.",
+            "Both are signed and use the same nonce, so only one can land. If the cancel lands first, your 2,400 SOL stays in $from.",
             view.note?.text,
         )
         assertEquals(listOf("Your send", "Cancel"), view.attempts.map { it.kind })
@@ -67,7 +70,8 @@ class SolanaPendingSendTest {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel landed at 14:12, so your send to 4Nd1 aNST VAdH GB5B WaTN zFS8 oQ8z BiBN ggZY 6CEG DB4T can no longer land. The 2,400 SOL " +
-                        "is still in Sol 0. The cancel cost 0.000105 SOL.",
+                        "is still in $from. The cancel cost 0.000105 SOL.",
+                    ownAddress = SolanaPendingFrames.ME,
                 ),
             ),
             view.notes,
@@ -91,7 +95,7 @@ class SolanaPendingSendTest {
         val paid = outcome(listOf(send(), cancel()), rowOf(cancel(), 10L, fee = 5_000L))
         assertTrue(paid!!.notes.single().text.endsWith("The cancel cost 0.000005 SOL."))
         val unknown = outcome(listOf(send(), cancel()), rowOf(cancel(), 10L, fee = null))
-        assertTrue(unknown!!.notes.single().text.endsWith("is still in Sol 0."), "A cost is named that the chain did not give.")
+        assertTrue(unknown!!.notes.single().text.endsWith("is still in $from."), "A cost is named that the chain did not give.")
     }
 
     /** The attempt that landed states the fee the chain says it paid, the cost its note names, never a second figure from the plan. */

@@ -44,6 +44,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlinx.coroutines.runBlocking
+import app.lumio.ui.send.namedWithAddress
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters
 import org.bouncycastle.crypto.signers.Ed25519Signer
 import org.junit.After
@@ -476,6 +477,7 @@ class AlgorandCancelRouteTest {
 
         scanReply(replySigning(cancel))
         compose.waitUntil(timeoutMillis = 10_000) { shown("We Couldn't Confirm It Was Sent") }
+        compose.onNodeWithText("may have left ${namedWithAddress("Algo 0", address)}.", substring = true).assertExists()
         val unknown = runBlocking { store.attempts(send.sendId) }
         assertEquals(listOf(AttemptKind.SEND, AttemptKind.CANCEL), unknown.map { it.kind })
         assertEquals(AlgoSignedTxn.txid(cancel.txnBytes), unknown.last().txid)
