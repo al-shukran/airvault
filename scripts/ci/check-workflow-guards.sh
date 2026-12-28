@@ -16,7 +16,8 @@
 #
 # ci.yml: the secrets scan reads .gitleaks.toml from a base commit, never the checkout (#3670). codeql-command.yml: the on-demand gate
 # refuses a pull request head outside this repository (#3674, #3662), and the case of its trust step lists only OWNER, MEMBER and
-# COLLABORATOR.
+# COLLABORATOR. codeql-command.yml and comment-run.yml: the case on the repository permission in each gate step lets through admin,
+# maintain and write only, and refuses everyone else.
 # ci.yml: the required check pr-ok never ends as skipped. It runs with if: always() and passes only when both gate jobs succeed, because
 # GitHub counts a skipped required check as passing and matches checks by name and commit, so a skipped pr-ok would count as verified for
 # any pull request or push with its head commit (#1604). The checks job keeps its Kani scope step and its Kani step (#2596). check_ci pins
@@ -117,6 +118,12 @@ OWNER|MEMBER|COLLABORATOR) ;;
 *) deny "no repository permission was looked up" ;;
 esac'
 [ "$trust_case" = "$expected_case" ] || fail "codeql-command.yml: the case of the on-demand gate's trust step is not exactly: $expected_case"
+permission_case=$(sed -n '/^case "$permission" in$/,/^esac$/p' <<<"$gate_trimmed")
+expected_case='case "$permission" in
+admin|maintain|write) ;;
+*) deny "repository permission is $permission" ;;
+esac'
+[ "$permission_case" = "$expected_case" ] || fail "codeql-command.yml: the permission case of the on-demand gate's trust step is not exactly: $expected_case"
 
 # (f) codeql-command.yml: the concurrency group is exactly the trusted-/run-codeql gate, as comment-run.yml's is in (a). The
 # trusted-association list stays in it: a commenter outside the list gets a group of its own and cannot cancel a running request.
@@ -132,6 +139,17 @@ case "$gate_run" in
     *'--json mergeCommit'*) ;;
     *) fail "comment-run.yml gate step does not read the merge commit: /run-perf would run an unmerged pull request on the self-hosted reference device (#3647)" ;;
 esac
+
+# comment-run.yml: the gate step lets through repository write access only, with the same exact-case check as (f).
+permission_case=$(sed 's/^[[:space:]]*//' <<<"$gate_run" | sed -n '/^case "$perm" in$/,/^esac$/p')
+expected_case='case "$perm" in
+admin|maintain|write) ;;
+*)
+echo "::error::$ACTOR has '"'"'$perm'"'"' permission; only write access may trigger /run-*."
+exit 1
+;;
+esac'
+[ "$permission_case" = "$expected_case" ] || fail "comment-run.yml: the permission case of the gate step is not exactly: $expected_case"
 
 # (f) Every setup-gradle step in every workflow is cache-disabled or cache-read-only, so a build of a pull request head never saves an
 # entry that a trusted job restores (#3650; ci.yml, release.yml, nightly.yml and record-goldens.yml already do this).

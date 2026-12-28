@@ -15,6 +15,7 @@
 #   check-compose-test-rule.sh   a unit test imports the v1 Compose test rule (#4346)
 #   check-refusal-echo.sh        a refusal text that repeats a value read from the request, a refusal that passes on an exception text, or a reader text handed on without its closed list (#2021)
 #   check-workflow-guards.sh     comment-run trusted gate, release refusal order, signing environment, sign-job steps and the signing-script pin (#3651), release-needs-rebuild with its CMake flags, the always-run pr-ok, the nightly reproducible-build job, the pinned build-tools, NDK and signing-certificate digests, the jobs that can write a release and the check of the published release (#3826, #3827, #1944, #1407, #1408, #1442, #1451, #1465, #1470, #1481, #1482, #1493, #1531, #1532, #1581, #1604)
+#   ci.yml secrets scan          (scan_guard) the scan step passes the base commit's ignore list and --ignore-gitleaks-allow, and reads the git directory (#3670)
 #   check-release-cert.sh        the DER SHA-256 of apksigner's single PEM signing certificate, refusing v3.1 rotation, multiple signers and a crafted DN that injects a pinned digest line (GHSA-4f29-vvrj-jc8w)
 #   sign-release.sh              the hash, secrets and version-code checks that come before the APK is signed (#1493), and the pinned build-tools (#3826)
 #   install-ndk.sh               the NDK archive's SHA-256 and revision before it replaces the runner image's NDK (#3826)
@@ -905,12 +906,48 @@ mutate codeql-command.yml 'sed:s/OWNER|MEMBER|COLLABORATOR) ;;/OWNER|MEMBER|COLL
 expect_environment_error "a longer association list in the CodeQL trust step" 'trust step is not exactly'
 mutate codeql-command.yml '(.jobs.gate.steps[] | select(.id == "trust") | .run) |= sub("(?m)^esac$", "  *) ;;\nesac")'
 expect_environment_error "another arm in the association case of the CodeQL trust step" 'trust step is not exactly'
+# --- the permission case of the two comment gates (codeql-command.yml and comment-run.yml): wider, gone or no longer refusing.
+for workflow in codeql-command.yml comment-run.yml; do
+    mutate "$workflow" 'sed:s/admin|maintain|write) ;;/admin|maintain|write|triage) ;;/'
+    expect_environment_error "a longer permission list in $workflow" 'permission case of .* is not exactly'
+done
+mutate codeql-command.yml 'sed:/case "\$permission" in/,/esac/d'
+expect_environment_error "a CodeQL gate without the permission case" 'permission case of .* is not exactly'
+mutate codeql-command.yml 'sed:s/\*) deny "repository permission is \$permission" ;;/*) ;;/'
+expect_environment_error "a CodeQL gate that admits any permission" 'permission case of .* is not exactly'
+mutate comment-run.yml 'sed:/case "\$perm" in/,/esac/d'
+expect_environment_error "a comment-run gate without the permission case" 'permission case of .* is not exactly'
+mutate comment-run.yml 'sed:/only write access may trigger/{n;d;}'
+expect_environment_error "a comment-run gate that does not stop on another permission" 'permission case of .* is not exactly'
 # --- release.yml: build checks the APK it made for Log calls, after its Gradle step (#4397); rebuild repeats it.
 dex_step='select(.name == "Check the release APK for Log calls")'
 mutate release.yml "del(.jobs.build.steps[] | $dex_step) | del(.jobs.rebuild.steps[] | $dex_step)"
 expect_environment_error "a release build that does not check its APK for Log calls" 'build must run the step'
 mutate release.yml "(.jobs.build.steps[] | $dex_step | .run) = \"true\" | (.jobs.rebuild.steps[] | $dex_step | .run) = \"true\""
 expect_environment_error "a release build whose Log check runs nothing" 'build must run the step'
+# --- ci.yml, the secrets scan (#3670): the ignore list is the base commit's .gitleaksignore (empty when it has none), inline
+# gitleaks:allow comments are not honored, and the scan reads the git directory.
+scan_guard() {
+    # scan_guard <ci.yml>: error: unless the scan step passes the base-commit ignore list and scans the git directory.
+    local run
+    run=$(yq '.jobs.checks.steps[] | select(.name == "Scan the commits of the event for secrets") | .run' "$1")
+    if ! grep -qF 'git show "$config_sha:.gitleaksignore" > "$ignore"' <<<"$run" \
+        || ! grep -qF -- '--gitleaks-ignore-path "$ignore"' <<<"$run" \
+        || ! grep -qF -- '--ignore-gitleaks-allow' <<<"$run" \
+        || ! grep -qF -- '--exit-code 1 "$(git rev-parse --absolute-git-dir)"' <<<"$run"; then
+        echo "error: the secrets scan does not take its ignore list from the base commit, or it scans the checkout (#3670)" >&2
+        return 1
+    fi
+}
+expect_pass "the secrets scan of ci.yml" scan_guard .github/workflows/ci.yml
+mutate ci.yml 'sed:s/ --ignore-gitleaks-allow//'
+expect_fail "a secrets scan that honors gitleaks:allow comments" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/--gitleaks-ignore-path "\$ignore" //'
+expect_fail "a secrets scan without the base-commit ignore list" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/git show "\$config_sha:\.gitleaksignore" > "\$ignore"/cp .gitleaksignore "$ignore"/'
+expect_fail "a secrets scan that copies the checkout's .gitleaksignore" scan_guard "$work/workflows/ci.yml"
+mutate ci.yml 'sed:s/--exit-code 1 "\$(git rev-parse --absolute-git-dir)"/--exit-code 1 ./'
+expect_fail "a secrets scan of the checkout" scan_guard "$work/workflows/ci.yml"
 # --- Signing secrets live in the release environment, in jobs that run no Gradle (#1493, and the advisory on repository-level secrets).
 # The old release.yml, one job that built and signed with repository secrets and no environment, must stay rejected.
 rm -rf "$work/workflows"

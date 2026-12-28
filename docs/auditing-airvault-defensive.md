@@ -204,7 +204,7 @@ git diff "$BASE" "$COMMIT" -- scripts/ci/vault-entry-callers.txt scripts/ci/vaul
 |---|---|---|---|
 | SCN-01 | Guard | Every static guard passes, and none was dropped. | R1 exits 0; its last line counts at least as many guards as at `BASE` |
 | SCN-02 | Guard | Every guard still fails on a planted defect. | R2 exits 0 |
-| SCN-03 | Guard | The whole history holds no secret. CI scans only new commits. | `gitleaks git --config .gitleaks.toml --redact .` exits 0 |
+| SCN-03 | Guard | The whole history holds no secret. CI scans only new commits. | `gitleaks git --config .gitleaks.toml --redact --gitleaks-ignore-path /dev/null --ignore-gitleaks-allow "$(git rev-parse --absolute-git-dir)"` exits 0 |
 | SCN-04 | Guard | No mnemonic is in the tree outside the allow-list. | `scripts/ci/check-mnemonics.sh` exits 0 |
 | SCN-05 | Review | Is every mnemonic on the allow-list a public test vector? | `scripts/ci/mnemonic-allowlist.txt` |
 | SCN-06 | Guard | No known vulnerability with CVSS 7.0 or more is on the release classpath of either app, by fresh data. | R10 job `full`: the steps `OWASP NVD update` and `OWASP dependency check` both succeeded. After a failed update the scan used old data: `not checked` |
