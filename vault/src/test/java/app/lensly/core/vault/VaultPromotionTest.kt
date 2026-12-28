@@ -1399,7 +1399,7 @@ class VaultPromotionTest {
     fun aRootTempLeftByAKillIsShreddedAtUnlockAndRealFilesStay() {
         create(P1)
         unlocked(P1).close()
-        val names = listOf("unlock.bin", "header.bin", "promote.bin", "wipe.bin", "failures.bin", "failures.bak")
+        val names = listOf("unlock.bin", "header.bin", "promote.bin", "wipe.bin", "setup.bin", "failures.bin", "failures.bak")
         val temps = names.map { File(layout.root, "$it.k1.tmp").apply { writeBytes(ByteArray(40) { 7 }) } }
         val unrelated = File(layout.root, "keep.k1.tmp").apply { writeBytes(ByteArray(3)) }
         val real = names.map { File(layout.root, it) }.filter { it.exists() }.associateWith { it.readBytes().size }

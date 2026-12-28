@@ -77,6 +77,7 @@ class VaultPendingCleanupTest {
     @After
     fun tearDown() {
         photoPrivateKeyHookForTesting = null
+        WalletPad.writeHookForTesting = null
     }
 
     @Test
@@ -390,8 +391,84 @@ class VaultPendingCleanupTest {
         assertRejected(DURESS)
     }
 
-    /** Stops a setup and leaves what Lensly 2.0.2 and Lumio 2.1.1 do: a journal of version 2, and the new decoy's slots in both unused lists. */
-    private fun stopWithAJournalOfVersion2(committed: Boolean): String {
+    @Test
+    fun aJournalOfTheLastReleaseStaysUntilItsSlotsLeaveTheListAfterAnAppPasswordChange() {
+        val decoyWallet = stopWithAJournalOfVersion2(committed = true, passwordChanged = true)
+        WalletPad.writeHookForTesting = { throw IOException("forced") }
+        assertFailsWith<IOException> { newProcessUnlocked(OTHER) }
+        assertTrue(journal().isFile, "the journal is kept")
+        WalletPad.writeHookForTesting = null
+
+        real = newProcessUnlocked(OTHER)
+        assertFalse(decoyWallet in freeSlots(), "the live decoy's folder is no unused slot")
+        assertFalse(journal().exists(), "the journal is done")
+        assertOpensDecoy(DURESS, decoyWallet)
+    }
+
+    @Test
+    fun aSetupAfterAJournalOfTheLastReleaseAndAnAppPasswordChangeListsTheUnusedSlotsAgain() {
+        stopWithAJournalOfVersion2(committed = true, passwordChanged = true)
+        real = newProcessUnlocked(OTHER)
+        var decoyWallet = ""
+        assertEquals(DuressResult.Enabled, setDuress(DURESS_TWO) { decoyWallet = it.createWallet() })
+        assertClean(decoyFolders = setOf(decoyWallet))
+    }
+
+    @Test
+    fun anOwedDropInAJournalOfTheLastReleaseOpensTheVaultWhileTheListCannotBeWritten() {
+        stopWithAJournalOfVersion2(committed = true, dropOwed = true)
+        WalletPad.writeHookForTesting = { throw IOException("forced") }
+        newProcessUnlocked().close()
+        WalletPad.writeHookForTesting = null
+
+        real = newProcessUnlocked()
+        assertClean()
+        assertRejected(DURESS)
+    }
+
+    @Test
+    fun aStopAtAnyListWriteAfterASetupCommitsLeavesEveryUnusedSlotInOneList() {
+        for (stopAt in 1..3) {
+            var decoyKey = ByteArray(0)
+            var decoyWallet = ""
+            var writes = 0
+            val atStop = File(tmp.root, "stop$stopAt")
+            vault.duressSetupCommittedForTesting = {
+                WalletPad.writeHookForTesting = {
+                    if (++writes == stopAt) {
+                        layout.root.copyRecursively(atStop)
+                        keys.nextSave = Kill()
+                        throw Kill()
+                    }
+                }
+            }
+            try {
+                setDuress(DURESS) {
+                    decoyKey = it.copyOfVaultKey()
+                    decoyWallet = it.createWallet()
+                }
+            } catch (e: Kill) {
+                // The process died at this write.
+            }
+            WalletPad.writeHookForTesting = null
+            keys.nextSave = null
+            real.close()
+            // A process that dies runs none of the steps that follow the throw here, so the files go back to what they were at the stop.
+            assertTrue(layout.root.deleteRecursively() && atStop.copyRecursively(layout.root), "the setup stopped at write $stopAt")
+
+            real = newProcessUnlocked()
+            val decoyPad = WalletPad(layout, keys, decoyKey, 1 - real.side)
+            val listed = freeSlots().toList() + decoyPad.freeSlots()
+            decoyPad.close()
+            assertEquals((folders() - wallets - decoyWallet).sorted(), listed.sorted(), "each unused slot is listed once, stop at write $stopAt")
+        }
+    }
+
+    /**
+     * Stops a setup and leaves what Lensly 2.0.2 and Lumio 2.1.1 do: a journal of version 2, and the new decoy's slots in both unused lists.
+     * With [passwordChanged], the App Password then became [OTHER], which left the journal as it was. With [dropOwed], the journal owes the drop.
+     */
+    private fun stopWithAJournalOfVersion2(committed: Boolean, passwordChanged: Boolean = false, dropOwed: Boolean = false): String {
         val pad = File(layout.root, "spare.bin")
         val half = pad.length().toInt() / 2
         val realList = pad.readBytes().copyOfRange(real.side * half, (real.side + 1) * half)
@@ -406,6 +483,12 @@ class VaultPendingCleanupTest {
             }
         }
         vault.duressSetupCommittedForTesting = null
+        val newDigest = VaultKeyFile.digestOf(layout.vaultKey.readBytes())
+        if (passwordChanged) {
+            // Without a journal, this version's password change has nothing to recover or carry over.
+            assertTrue(journal().delete())
+            assertEquals(CreateResult.Created, runBlocking { vault.rekey(real, OTHER.toCharArray()) })
+        }
 
         pad.writeBytes(pad.readBytes().also { realList.copyInto(it, real.side * half) })
         assertTrue(decoyWallet in freeSlots(), "the real vault lists the decoy's slot")
@@ -415,8 +498,9 @@ class VaultPendingCleanupTest {
             out.writeByte(2)
             out.writeUTF(oldDigest)
             out.writeBoolean(committed)
-            if (committed) out.writeUTF(VaultKeyFile.digestOf(layout.vaultKey.readBytes()))
-            out.writeBoolean(false)
+            if (committed) out.writeUTF(newDigest)
+            out.writeBoolean(dropOwed)
+            if (dropOwed) out.writeUTF(newDigest)
             out.writeInt(slots.size)
             slots.sorted().forEach { out.writeUTF(it) }
         }
