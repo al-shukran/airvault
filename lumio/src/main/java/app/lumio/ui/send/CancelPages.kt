@@ -84,6 +84,9 @@ internal interface CancelCopy {
     val amount: String
     val recipient: String
     val ownName: String
+
+    /** The sending account's address, where the review's lines name it after [ownName]; null on Bitcoin, where an account has many addresses. */
+    val ownAddress: String? get() = null
     val cancelFee: String
     val network: String
     val heading: String
@@ -168,7 +171,7 @@ internal class EvmCancelCopy(
     val nonce: Long,
     override val ownName: String,
     val ownLine: String,
-    val ownAddress: String,
+    override val ownAddress: String,
     override val cancelFee: String,
     val cancelGwei: String,
     val above: Boolean,
@@ -278,7 +281,7 @@ internal class AlgorandCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
-    val ownAddress: String,
+    override val ownAddress: String,
     val leaseStart: String,
     val lastValid: Long,
     override val cancelFee: String,
@@ -442,7 +445,7 @@ internal class SolanaCancelCopy(
     override val recipient: String,
     val recipientName: String?,
     override val ownName: String,
-    val ownAddress: String,
+    override val ownAddress: String,
     val nonceAccount: String,
     override val cancelFee: String,
     val priorityFee: String?,
@@ -571,7 +574,7 @@ internal fun CancelReviewPage(
             )
         }
         if (copy.low) LowFeeNote(body = copy.lowBody)
-        CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo)
+        CancelFact(label = EvmCancelCopy.CANCEL_SENDS, value = copy.cancelValue, detail = copy.cancelTo, address = copy.ownAddress)
         CancelFact(label = copy.slotLabel, value = copy.slotValue, detail = copy.slotDetail)
         // The held coins the send spent, which the owner confirmed for it: the send review's Coins row, with no tick (Decision 2026-12-10).
         (copy as? BtcCancelCopy)?.coinsRow?.let { CancelFact(label = "Coins", value = it, detail = null, mono = false) }
@@ -667,7 +670,7 @@ private fun LowFeeNote(body: String) {
 
 /** One fact of the cancel review: its [label] at the start, and its [value] with a [detail] under it at the end, then a hairline unless it is [last]. */
 @Composable
-internal fun CancelFact(label: String, value: String, detail: String?, last: Boolean = false, mono: Boolean = true, extra: @Composable () -> Unit = {}) {
+internal fun CancelFact(label: String, value: String, detail: String?, last: Boolean = false, mono: Boolean = true, address: String? = null, extra: @Composable () -> Unit = {}) {
     val palette = LocalClearAirPalette.current
     Column {
         Row(
@@ -679,7 +682,7 @@ internal fun CancelFact(label: String, value: String, detail: String?, last: Boo
             Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
                 Text(text = value, style = if (mono) ClearAirType.rowValue else ClearAirType.rowTitle, color = palette.ink, textAlign = TextAlign.End, modifier = Modifier.spokenMint(value))
                 detail?.let {
-                    Text(text = it, style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
+                    Text(text = sentenceWithAddress(it, address.orEmpty()), style = ClearAirType.caption, color = palette.ink2, textAlign = TextAlign.End, modifier = Modifier.padding(top = 1.dp))
                 }
                 extra()
             }
@@ -701,7 +704,7 @@ private fun CancelOutcomes(copy: CancelCopy, sendWins: AnnotatedString) {
             .border(1.dp, palette.hairline, CARD)
             .padding(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 14.dp),
     ) {
-        CancelOutcome(title = copy.cancelFirst, body = AnnotatedString(copy.cancelWins), wanted = true)
+        CancelOutcome(title = copy.cancelFirst, body = sentenceWithAddress(copy.cancelWins, copy.ownAddress.orEmpty()), wanted = true)
         Box(Modifier.fillMaxWidth().height(1.dp).background(palette.hairline))
         CancelOutcome(title = copy.sendFirst, body = sendWins, wanted = false)
         Text(

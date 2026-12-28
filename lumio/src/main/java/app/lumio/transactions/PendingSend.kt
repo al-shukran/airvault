@@ -29,8 +29,8 @@ import java.util.Locale
  */
 enum class PendingNoteMark { CLOCK, INFO, CONFIRMED, TOO_LATE, HAND }
 
-/** A note on Pending Send, under the To card, with its [title] when it has one. */
-data class PendingNote(val mark: PendingNoteMark, val text: String, val title: String? = null)
+/** A note on Pending Send, under the To card, with its [title] when it has one. [ownAddress] is the sending account's address where [text] names the account. */
+data class PendingNote(val mark: PendingNoteMark, val text: String, val title: String? = null, val ownAddress: String? = null)
 
 /**
  * How Pending Send marks an attempt: still pending; in a block, as the outcome the user wanted ([WON_WANTED], a cancel) or the opposite
@@ -153,7 +153,7 @@ object EvmPendingSend {
         }
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(atNonce, nonce, attempts.size.takeIf { sendAgain }))
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(atNonce, nonce, amount, namedWithAddress(ownName, send.account)))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(atNonce, nonce, amount, namedWithAddress(ownName, send.account)), ownAddress = send.account)
             else -> feeNote(attempts, blocksTake)
         }
         val line = when {
@@ -243,6 +243,7 @@ object EvmPendingSend {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
+                    ownAddress = attempts.first().account,
                 ),
             )
         } else {

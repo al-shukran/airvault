@@ -313,14 +313,15 @@ internal fun withMonoAddress(text: String, size: TextUnit = TextUnit.Unspecified
 }
 
 /**
- * [text] with the group form of [address] set in the mono face, wherever it stands in the sentence. The address is a value, so every chain's address is
- * set, and the words around it stay as they are. A text that does not hold the group form is left as it is.
+ * [text] with the group form of each of [addresses] set in the mono face, wherever it stands in the sentence. The address is a value, so every chain's
+ * address is set, and the words around it stay as they are. A text that does not hold a group form is left as it is.
  */
-internal fun sentenceWithAddress(text: String, address: String): AnnotatedString {
-    val run = groupAddress(address)
-    val start = text.indexOf(run)
-    if (start < 0) return AnnotatedString(text)
-    return AnnotatedString(text, listOf(AnnotatedString.Range(monoStyle(TextUnit.Unspecified), start, start + run.length)))
+internal fun sentenceWithAddress(text: String, vararg addresses: String): AnnotatedString {
+    val runs = addresses.map(::groupAddress).filter { it.isNotEmpty() }.distinct()
+    val spans = runs.flatMap { run ->
+        Regex.fromLiteral(run).findAll(text).map { AnnotatedString.Range(monoStyle(TextUnit.Unspecified), it.range.first, it.range.last + 1) }
+    }
+    return AnnotatedString(text, spans)
 }
 
 internal fun monoStyle(size: TextUnit) = SpanStyle(fontFamily = ClearAirType.address.fontFamily, fontWeight = FontWeight.Normal, fontSize = size, letterSpacing = (-0.02).em, fontFeatureSettings = "tnum")
@@ -371,7 +372,7 @@ internal fun clockOf(epochMs: Long, zone: ZoneId = ZoneId.systemDefault()): Stri
  * mark as a rose outlined alert, and otherwise as a quiet info mark. [body] says where the money is, and [notes] say what happened and what to do.
  * [detail] is the network's own words, when there are any: the first note folds them under Technical Details, closed until the owner opens it.
  * [primary] and [secondary] are the page's actions. The page closes with the X, as the mock's failure page does. [bodyAddress], when the body names an
- * address in its groups of four, sets that address in the mono face.
+ * address in its groups of four, sets that address in the mono face, and [noteAddress] does the same for the notes.
  */
 @Composable
 fun SendOutcomePage(
@@ -392,6 +393,7 @@ fun SendOutcomePage(
     glyph: ClearAirGlyph? = null,
     primaryIcon: ClearAirGlyph? = null,
     bodyAddress: String? = null,
+    noteAddress: String? = null,
 ) {
     val palette = LocalClearAirPalette.current
     SendPage(
@@ -441,6 +443,7 @@ fun SendOutcomePage(
             OutcomeNote(
                 label = label,
                 text = text,
+                address = noteAddress,
                 detail = detail.takeIf { index == 0 },
                 modifier = Modifier.padding(top = if (index == 0) 21.dp else 10.dp),
                 minHeight = noteMinHeights.getOrElse(index) { 0.dp },
@@ -451,7 +454,7 @@ fun SendOutcomePage(
 
 /** A note of the outcome page: a [label] over its [text] on the sunk layer, with the Technical Details of [detail] folded under the text. */
 @Composable
-private fun OutcomeNote(label: String, text: String, detail: String?, modifier: Modifier = Modifier, minHeight: Dp = 0.dp) {
+private fun OutcomeNote(label: String, text: String, address: String?, detail: String?, modifier: Modifier = Modifier, minHeight: Dp = 0.dp) {
     val palette = LocalClearAirPalette.current
     var open by rememberSaveable { mutableStateOf(false) }
     Column(
@@ -463,7 +466,7 @@ private fun OutcomeNote(label: String, text: String, detail: String?, modifier: 
             .padding(horizontal = 14.dp, vertical = ClearAirSpacing.sm + 3.dp),
     ) {
         ClearAirEyebrow(text = label, top = 0.dp, bottom = 4.dp)
-        Text(text = text, style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink)
+        Text(text = sentenceWithAddress(text, address.orEmpty()), style = ClearAirType.label.copy(fontWeight = FontWeight.Normal), color = palette.ink)
         detail?.let {
             Row(
                 modifier = Modifier

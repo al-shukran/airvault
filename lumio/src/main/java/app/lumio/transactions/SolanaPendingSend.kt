@@ -69,7 +69,7 @@ object SolanaPendingSend {
         }
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, attempts.size.takeIf { sendAgain }))
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, amount, namedWithAddress(ownName, send.account)))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, amount, namedWithAddress(ownName, send.account)), ownAddress = send.account)
             several -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY_SEVERAL)
             else -> PendingNote(PendingNoteMark.CLOCK, NO_EXPIRY)
         }
@@ -174,6 +174,7 @@ object SolanaPendingSend {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel landed at $at, so your send to ${groupAddress(recipient)} can no longer land. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
+                    ownAddress = attempts.first().account,
                 ),
             )
         } else {

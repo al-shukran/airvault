@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -49,7 +50,7 @@ fun ClearAirAlertNote(text: String, modifier: Modifier = Modifier) {
 
 /** The note card itself, with no page gutter: for a note that sits inside a column the caller already padded. */
 @Composable
-internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier, textStyle: TextStyle = NOTE_TEXT, vertical: Dp = ClearAirSpacing.sm) {
+internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier, textStyle: TextStyle = NOTE_TEXT, vertical: Dp = ClearAirSpacing.sm, shown: AnnotatedString = AnnotatedString(text)) {
     val palette = LocalClearAirPalette.current
     Row(
         modifier = modifier
@@ -62,7 +63,7 @@ internal fun NoteCard(glyph: ClearAirGlyph, text: String, modifier: Modifier, te
         ClearAirIcon(glyph = glyph, color = palette.ink2, size = 18.dp, modifier = Modifier.padding(top = 1.dp))
         Spacer(Modifier.width(10.dp))
         Text(
-            text = text,
+            text = shown,
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = textStyle,
             color = palette.ink,

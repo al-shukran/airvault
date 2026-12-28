@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -21,7 +22,7 @@ import app.lensly.ui.theme.ClearAirType
 import app.lensly.ui.theme.LocalClearAirPalette
 
 /**
- * An eyebrow: the small capitals that name a group of rows. Eyebrows are all caps by design, so [text] is set in capitals here, but for a mint address, which keeps its case. [top] and [bottom]
+ * An eyebrow: the small capitals that name a group of rows. Eyebrows are all caps by design, so [text] is set in capitals here, but for a mint address or a whole address in groups, which keeps its case. [spans] styles parts of the capitalised text. [top] and [bottom]
  * are its space above and below, which a panel's sections set to their own mock values. A [maxLines] of 1 keeps it on one line. [color] is ink2 unless a
  * frame sets another, such as the caution colour of a list of changes.
  */
@@ -34,10 +35,11 @@ fun ClearAirEyebrow(
     textAlign: TextAlign? = null,
     maxLines: Int = Int.MAX_VALUE,
     color: Color = LocalClearAirPalette.current.ink2,
+    spans: (shown: String) -> AnnotatedString = { AnnotatedString(it) },
 ) {
     val shown = uppercaseKeepingMints(text)
     Text(
-        text = shown,
+        text = spans(shown),
         modifier = modifier.padding(top = top, bottom = bottom).spokenMint(shown),
         style = ClearAirType.eyebrow,
         color = color,

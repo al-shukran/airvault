@@ -75,7 +75,7 @@ object AlgorandPendingSend {
         val note = when {
             gone -> PendingNote(PendingNoteMark.INFO, goneNote(attempts.size, until, attempts.size.takeIf { sendAgain }))
             slot.lease == null -> PendingNote(PendingNoteMark.CLOCK, "$NO_LEASE It can confirm $ends. After that round it can never confirm.")
-            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, until, amount, namedWithAddress(ownName, send.account)))
+            cancels.isNotEmpty() -> PendingNote(PendingNoteMark.INFO, cancellingNote(attempts.size, until, amount, namedWithAddress(ownName, send.account)), ownAddress = send.account)
             several -> PendingNote(PendingNoteMark.CLOCK, "Only one of these attempts can confirm, $ends. After that round none of them can confirm.")
             else -> PendingNote(PendingNoteMark.CLOCK, "It can confirm $ends. After that round it can never confirm.")
         }
@@ -175,6 +175,7 @@ object AlgorandPendingSend {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel confirmed at $at, so your send to ${groupAddress(recipient)} can no longer confirm. The $amount is still in ${namedWithAddress(ownName, attempts.first().account)}.$cost",
+                    ownAddress = attempts.first().account,
                 ),
             )
         } else {

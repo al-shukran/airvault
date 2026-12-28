@@ -76,7 +76,7 @@ class EvmFeeSheetNonceInUseScreenshotTest {
         maxFeePerGas = BigInteger.valueOf(2_400_000_000L),
     )
 
-    private val inUse = NoncesInUse("PulsarNova #5", listOf(PendingNonce(41, evmPendingNonceLine(pendingSend, AddressNotes(null, AddressBookEntry("bob", bob, "Bob", null)), ZoneOffset.UTC))))
+    private val inUse = NoncesInUse("PulsarNova #5", "0x9858EfFD232B4033E47d90003D41EC34EcaEda94", listOf(PendingNonce(41, evmPendingNonceLine(pendingSend, AddressNotes(null, AddressBookEntry("bob", bob, "Bob", null)), ZoneOffset.UTC))))
 
     @Composable
     private fun sheet() {
