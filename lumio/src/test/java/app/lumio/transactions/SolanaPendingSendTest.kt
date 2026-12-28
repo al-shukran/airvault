@@ -71,6 +71,7 @@ class SolanaPendingSendTest {
                     PendingNoteMark.CONFIRMED,
                     "Your cancel landed at 14:12, so your send to 4Nd1 aNST VAdH GB5B WaTN zFS8 oQ8z BiBN ggZY 6CEG DB4T can no longer land. The 2,400 SOL " +
                         "is still in $from. The cancel cost 0.000105 SOL.",
+                    ownAddress = SolanaPendingFrames.ME,
                 ),
             ),
             view.notes,

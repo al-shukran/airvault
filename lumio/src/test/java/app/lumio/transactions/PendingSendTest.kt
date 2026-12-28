@@ -68,6 +68,7 @@ class PendingSendTest {
             PendingNote(
                 PendingNoteMark.INFO,
                 "Both are signed and use nonce 41, so only one can confirm. If the cancel confirms first, your 4.85 ETH stays in $from.",
+                ownAddress = PendingSendFrames.ME,
             ),
             view.note,
         )
@@ -174,6 +175,7 @@ class PendingSendTest {
                     PendingNoteMark.CONFIRMED,
                     "Your cancel confirmed at 14:12, so your send to 0x9f8F 72aA 9304 c8B5 93d5 55F1 2eF6 589c C3A5 79A2 can no longer confirm. " +
                         "The 4.85 ETH is still in $from. The cancel cost 0.000189 ETH.",
+                    ownAddress = PendingSendFrames.ME,
                 ),
             ),
             view.notes.map { it.copy(text = it.text.replace(noBreak, ' ')) },

@@ -645,7 +645,7 @@ class CancelRouteTest {
         val (cancel, first) = cancelOfStoredSend()
         showFlow(cancel, first, AtomicInteger())
 
-        for (words in listOf("your own address", "stays in")) {
+        for (words in listOf("), your own address", "You pay only the cancel's fee")) {
             val layouts = mutableListOf<TextLayoutResult>()
             compose.onNodeWithText(words, substring = true, useUnmergedTree = true).fetchSemanticsNode()
                 .config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)

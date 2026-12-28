@@ -110,6 +110,7 @@ class AlgorandPendingSendTest {
                 PendingNote(
                     PendingNoteMark.CONFIRMED,
                     "Your cancel confirmed at 14:12, so your send to $friend can no longer confirm. The 18,000 ALGO is still in $from. The cancel cost 0.01 ALGO.",
+                    ownAddress = AlgorandPendingFrames.ME,
                 ),
             ),
             view.notes,
