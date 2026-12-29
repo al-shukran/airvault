@@ -26,6 +26,28 @@ LENSLY_REGISTRY_PASSPHRASE='...' ./gradlew :tools:registry-pack:run --args="buil
 A passphrase has at least 12 characters. `release.key` is one line of hex: `LRK1`, a salt, a nonce, then the seed sealed with
 AES-256-GCM. The AES key comes from scrypt (N = 2^17, r = 8, p = 1). A lost passphrase means a lost key.
 
+## Safe-version list
+
+`sign-list` signs the list of Lensly's security fixes that Lumio fetches
+(`lumio/src/main/java/app/lumio/update/SafeVersionFile.kt` reads it, format `LSV1`). It has its own key, used for nothing else:
+make it with `keygen`.
+
+```
+LENSLY_REGISTRY_PASSPHRASE='...' ./gradlew :tools:registry-pack:run --args="sign-list --in <list.json> --key <dir>/release.key --key-id <id> --out security/lensly-safe-version.lsv"
+```
+
+```json
+{"formatVersion":1,"sequence":1,"firstVersionSent":"2.0.3","fixes":[{"fixedIn":"2.0.4","severity":"high"}]}
+```
+
+- `--key-id` is the ID of the key Lumio trusts (`SafeVersionFile.TRUSTED_KEYS`). A key with another ID is refused.
+- `sequence` must be higher than in the list published before, or Lumio keeps the earlier one.
+- `firstVersionSent` is the first Lensly that sends its version in the pairing code. A fix warns only when its severity is
+  `high` or `critical` and it came in that version or a later one.
+- A list Lumio would refuse is not signed, and neither is one with a field the tool does not know. The limit is 16 KiB.
+
+Lumio reads the list from `security/lensly-safe-version.lsv` on `master`.
+
 ## Release key
 
 1. `keygen --out <dir>` writes `release.key` and `release.pub`, and prints the entry for the release key list.

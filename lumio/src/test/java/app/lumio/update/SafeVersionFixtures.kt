@@ -24,8 +24,10 @@ internal object SafeVersionFixtures {
     }
 
     /** The published file of [payload], signed over [domain]. */
-    fun file(payload: String, domain: String = SafeVersionFile.DOMAIN): ByteArray {
-        val body = payload.encodeToByteArray()
+    fun file(payload: String, domain: String = SafeVersionFile.DOMAIN): ByteArray = file(payload.encodeToByteArray(), domain)
+
+    /** The same for a payload given as its bytes. */
+    fun file(body: ByteArray, domain: String = SafeVersionFile.DOMAIN): ByteArray {
         val id = key.id.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val signature = Ed25519Signer.sign(privateKey, domain.encodeToByteArray() + id + body)
         return SafeVersionFile.MAGIC.encodeToByteArray() + ByteBuffer.allocate(4).putInt(body.size).array() + id + body + signature

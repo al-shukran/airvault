@@ -34,9 +34,11 @@ private val USAGE = """usage:
   keygen --out <dir>
   build  --in <entries.json> --key <release.key> --out <file.lrp> [--pinned <trusted-keys.json>] [--revoked <revoked-keys.json>]
   verify --pub <release.pub> <file.lrp>
+  sign-list --in <list.json> --key <release.key> --key-id <id> --out <file.lsv>
 Paths are relative to the repository root when run as: ./gradlew :tools:registry-pack:run --args="..."
 --pinned names the trusted key list: a package that adds a revocation is built only when it lists the signing key with role recovery.
 --revoked names the standing revocation list: a package that only restates its keys needs no recovery key.
+sign-list signs Lumio's list of Lensly security fixes. --key-id is the ID of the key Lumio trusts; a key with another ID is refused.
 The passphrase comes from $PASSPHRASE_ENV, or is typed at the terminal (keygen asks twice).
 Exit codes: 0 success, 1 refused (invalid input, wrong passphrase or signature), 2 usage error."""
 
@@ -50,6 +52,7 @@ internal fun runTool(args: List<String>, out: PrintStream, err: PrintStream, pas
         "keygen" -> keygen(parseOptions(rest, setOf("--out")), out, passphrase)
         "build" -> build(parseOptions(rest, setOf("--in", "--key", "--out", "--pinned", "--revoked")), out, passphrase)
         "verify" -> verify(parseOptions(rest, setOf("--pub")), out)
+        "sign-list" -> signList(parseOptions(rest, setOf("--in", "--key", "--key-id", "--out")), out, passphrase)
         else -> throw UsageError("")
     }
     0
@@ -91,6 +94,20 @@ private fun build(options: Options, out: PrintStream, passphrase: PassphraseSour
     Files.write(target, bytes)
     out.println("wrote $target: ${bytes.size} bytes, sha256 ${sha256(bytes)}")
     out.println(summary(content))
+}
+
+private fun signList(options: Options, out: PrintStream, passphrase: PassphraseSource) {
+    options.requireNoPositional()
+    val source = Paths.get(options.required("--in"))
+    val keyFile = Paths.get(options.required("--key"))
+    val trusted = options.required("--key-id")
+    val target = Paths.get(options.required("--out"))
+    val seed = decryptSeed(Files.readString(keyFile), passphrase(false))
+    val keyId = Pack.keyIdOf(Pack.publicKeyOf(seed)).toHex()
+    require(keyId == trusted) { "this key has ID $keyId, not $trusted" }
+    val bytes = SafeVersionList.sign(Files.readAllBytes(source), seed)
+    Files.write(target, bytes)
+    out.println("wrote $target: ${bytes.size} bytes, sha256 ${sha256(bytes)}, key ID $keyId")
 }
 
 /** The key IDs in the standing revocation list at [path]. */
