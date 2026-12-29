@@ -4,6 +4,15 @@ All notable changes to Lumio. The format follows [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-29
+
+**Upgrading:** Lumio 2.2.0 opens the vault that Lumio 2.1.2 saved, with its paired wallets.
+
+### Added
+
+- Lumio can warn you when the Lensly that paired a wallet lacks an important security fix, and shows how to update it safely. This version shows no warning yet, because it holds no key for the signed list of fixes.
+- Lumio now reads the version of Lensly from the pairing code and keeps it with the paired wallet. Codes without a version still pair, and wallets that are already paired keep working.
+
 ## [2.1.2] - 2026-12-28
 
 **Upgrading:** Lumio 2.1.2 opens the vault that Lumio 2.1.1 saved, with its paired wallets.
