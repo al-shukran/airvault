@@ -13,7 +13,7 @@
 # run replays as soon as the file is committed.
 #
 # Usage: scripts/ci/fuzz-nightly.sh [--list] [--seconds N] [target]
-#   no target  fuzzes all five, one Gradle invocation each (about 75 minutes at 15 minutes per target); nightly runs this
+#   no target  fuzzes all 18, one Gradle invocation each (about 4 h 40 min at 15 minutes per target); nightly runs this
 #   target     fuzzes that one target only
 #   --seconds  cap each target at N seconds instead of the 15-minute annotation (/run-fuzz uses 60)
 set -euo pipefail
@@ -25,9 +25,9 @@ usage() {
     cat >&2 <<'EOF'
 usage: scripts/ci/fuzz-nightly.sh [--list] [--seconds N] [target]
 
-  --list      print the five target class names and exit
+  --list      print the target class names and exit
   --seconds   fuzz each target for N seconds instead of the 15-minute annotation
-  target      fuzz only this class (default: all five)
+  target      fuzz only this class (default: every target)
 EOF
 }
 
@@ -37,6 +37,19 @@ targets=(
     app.lensly.fuzz.EthSignRequestFuzzTest
     app.lensly.fuzz.UnsignedTxFuzzTest
     app.lensly.fuzz.AlgorandRequestFuzzTest
+    app.lensly.fuzz.AbiDecoderFuzzTest
+    app.lensly.fuzz.AlgorandSignFlowFuzzTest
+    app.lensly.fuzz.BitcoinSignFlowFuzzTest
+    app.lensly.fuzz.BtcPsbtFuzzTest
+    app.lensly.fuzz.EvmSignFlowFuzzTest
+    app.lensly.fuzz.IslandsFuzzTest
+    app.lensly.fuzz.LumaFramesFuzzTest
+    app.lensly.fuzz.ParserWireFuzzTest
+    app.lensly.fuzz.RegistryPackageFuzzTest
+    app.lensly.fuzz.SandboxScanFuzzTest
+    app.lensly.fuzz.SolanaMessageFuzzTest
+    app.lensly.fuzz.SolanaSignFlowFuzzTest
+    app.lensly.fuzz.TypedDataFuzzTest
 )
 
 list=false
