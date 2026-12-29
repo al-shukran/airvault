@@ -60,6 +60,27 @@ class ClearAirFieldEnterTest {
         }
     }
 
+    @Test
+    fun aFieldWithDoneRunsItOnDoneAndEnterButNotWhenItIsLeft() {
+        var done = 0
+        compose.setContent {
+            ClearAirTheme {
+                Column {
+                    ClearAirField(label = "Word", value = confirm, onValueChange = { confirm = it }, done = { done++ })
+                    ClearAirField(label = "Other", value = "", onValueChange = {})
+                }
+            }
+        }
+        compose.onAllNodes(isEditable())[0].performClick()
+        compose.onAllNodes(isEditable())[0].performImeAction()
+        assertEquals(1, done)
+        compose.onAllNodes(isEditable())[0].performKeyInput { pressKey(Key.Enter) }
+        assertEquals(2, done)
+        assertEquals("", confirm)
+        compose.onAllNodes(isEditable())[1].performClick()
+        assertEquals(2, done)
+    }
+
     private fun assertRepeatFocused() = assertTrue(
         compose.onAllNodes(isEditable())[1].fetchSemanticsNode().config[SemanticsProperties.Focused],
     )

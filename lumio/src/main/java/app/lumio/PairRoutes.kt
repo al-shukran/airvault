@@ -44,6 +44,8 @@ import app.lumio.ui.pair.PairChrome
 import app.lumio.ui.pair.PairReviewScreen
 import app.lumio.ui.pair.PairScanScreen
 import app.lumio.ui.pair.updateNeedsTick
+import app.lumio.ui.update.outdatedLine
+import app.lumio.update.sentVersion
 import app.lumio.wallets.WalletsLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -135,6 +137,8 @@ internal fun PairScanRoute(navController: NavHostController, draft: PairDraft, r
                         // Back during the pause left this page, so the review does not open over the page Back opened (#3768).
                         if (!onThisPage()) return@launch
                         draft.pairing = step.pairing
+                        val opener = navController.previousBackStackEntry?.destination?.route
+                        draft.fromWarning = route == LumioRoute.PAIR_RESCAN && (opener == LumioRoute.HOME || opener == LumioRoute.LENSLY_UPDATE)
                         navController.navigate(LumioRoute.PAIR_REVIEW) {
                             popUpTo(route) { inclusive = true }
                         }
@@ -233,9 +237,10 @@ internal fun PairReviewRoute(
         return
     }
     if (pairing == null) {
-        LaunchedEffect(Unit) { navController.backToAccounts() }
+        LaunchedEffect(Unit) { navController.leaveReview(gate, draft) }
         return
     }
+    val warning = (gate.sessionAttachment() as? LumioVault)?.lenslyWarning
     val stored = changes?.stored
     val diff = stored?.second
     PairReviewScreen(
@@ -248,6 +253,7 @@ internal fun PairReviewRoute(
         busy = saving,
         ticked = ticked,
         onTick = { ticked = it },
+        outdated = outdatedLine(pairing.sentVersion(), warning?.view?.collectAsState()?.value?.safe),
         onSave = {
             if (saving) return@PairReviewScreen
             saving = true
@@ -276,15 +282,21 @@ internal fun PairReviewRoute(
                         vault.firstSyncs.drop(saved.id)
                         vault.portfolio?.forgetTransaction()
                     }
-                    navController.navigate(LumioRoute.firstSync(saved.id)) { popUpTo(LumioRoute.WALLETS) { inclusive = false } }
+                    // The first sync leads on to the wallet, so it waits while the pairing just saved is still from an out-of-date Lensly and the last
+                    // warning is due.
+                    warning?.refresh()
+                    if (gate.lenslyGateDue()) {
+                        navController.popBackStack(LumioRoute.HOME, inclusive = false)
+                    } else {
+                        navController.navigate(LumioRoute.firstSync(saved.id)) { popUpTo(LumioRoute.WALLETS) { inclusive = false } }
+                    }
                 }
             }
         },
         onCancel = {
             // Cancel and the top bar's back wait for a save that runs, for the same reason (#3574, #3590).
             if (saving) return@PairReviewScreen
-            draft.clear()
-            navController.backToAccounts()
+            navController.leaveReview(gate, draft)
         },
         onLock = onLock,
     )

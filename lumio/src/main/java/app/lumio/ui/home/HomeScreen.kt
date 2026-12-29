@@ -133,7 +133,7 @@ data class WatchlistRow(
 /**
  * The Home tab's body: Send and Receive, then the app's watchlist with its sort control and its add action, and a dashed row that adds an asset at the
  * end. [rows] are already in the order the list shows them, and null until the watchlist is read, when only Send and Receive show. A test network shows no prices, because test coins have no value. [footnote] says where the
- * prices are from and when. An empty watchlist says so, with the add and [onRestore], which brings back the top coins. [logo] draws a row's disc.
+ * prices are from and when. [warning] is drawn right under Send and Receive. An empty watchlist says so, with the add and [onRestore], which brings back the top coins. [logo] draws a row's disc.
  */
 @Composable
 fun HomeScreen(
@@ -148,6 +148,7 @@ fun HomeScreen(
     onRestore: () -> Unit,
     onOpen: (WatchedAsset) -> Unit,
     notice: String? = null,
+    warning: (@Composable () -> Unit)? = null,
     logo: @Composable (WatchlistRow) -> Unit = { AssetDisc(it.icon) },
 ) {
     val palette = LocalClearAirPalette.current
@@ -163,6 +164,7 @@ fun HomeScreen(
                 ClearAirPrimaryButton(text = "Send", onClick = onSend, modifier = Modifier.widthIn(min = SEND_WIDTH), icon = ClearAirGlyph.SEND, fullWidth = false, labelStyle = ClearAirType.button)
                 ClearAirTextAction(text = "Receive", onClick = onReceive, icon = ClearAirGlyph.RECEIVE, modifier = Modifier.padding(horizontal = TEXT_ACTION_SIDE))
             }
+            warning?.invoke()
             notice?.let { Text(text = it, modifier = Modifier.padding(horizontal = ClearAirSpacing.gutter), style = ClearAirType.body, color = palette.rose) }
             if (rows == null) return@RowStack
             if (rows.isEmpty()) {

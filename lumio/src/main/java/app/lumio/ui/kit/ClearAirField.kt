@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,6 +57,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -110,7 +112,8 @@ private val NOTCH_PAD = 5.dp
  * owner leaves the field or presses Done, so a value can be applied once it is complete rather than on every key. [inputTag] tags the text
  * input itself, for tests. With an [onPaste], text that
  * arrived at once, more than one character of it, also over a selection, goes there in place of [onValueChange]. [trailingHeight] caps how tall the actions lay out; a field whose mock has a short action, such as a text action, passes the room
- * inside its 56 dp edge so the field stays that tall. [transformation] shows the value in another form, such as an address in groups of four, and leaves the value as it is.
+ * inside its 56 dp edge so the field stays that tall. With [done] the field is one line with no autocorrect, and Done or a hardware Enter runs it; leaving
+ * the field does not. [capitalization] is what the keyboard starts with. [transformation] shows the value in another form, such as an address in groups of four, and leaves the value as it is.
  */
 @Composable
 fun ClearAirField(
@@ -131,6 +134,8 @@ fun ClearAirField(
     trailingHeight: Dp = TRAILING_HEIGHT,
     readOnly: Boolean = false,
     onPaste: ((String) -> Unit)? = null,
+    done: (() -> Unit)? = null,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.Unspecified,
 ) {
     // The field keeps the selection, as the text field of a String value does, so that an edit over a selection is known.
     var fieldState by remember { mutableStateOf(TextFieldValue(value)) }
@@ -165,6 +170,7 @@ fun ClearAirField(
     // hands focus to the next field.
     val enter: () -> Unit = {
         when {
+            done != null -> done()
             onCommit != null -> focus.clearFocus()
             onSubmit != null -> onSubmit()
             else -> focus.moveFocus(FocusDirection.Next)
@@ -192,17 +198,18 @@ fun ClearAirField(
                     }
                     .onPreviewKeyEvent { event ->
                         // A field with onCommit holds one value, so a hardware Enter applies it too and adds no line break.
-                        val enterKey = (secret || onCommit != null) && event.key == Key.Enter
+                        val enterKey = (secret || onCommit != null || done != null) && event.key == Key.Enter
                         if (enterKey && event.type == KeyEventType.KeyDown) enter()
                         enterKey
                     },
                 textStyle = valueStyle.copy(color = palette.ink),
-                singleLine = secret,
+                singleLine = secret || done != null,
                 keyboardOptions = KeyboardOptions(
+                    capitalization = capitalization,
                     keyboardType = keyboard,
-                    autoCorrectEnabled = !secret,
+                    autoCorrectEnabled = !secret && done == null,
                     imeAction = when {
-                        onCommit != null -> ImeAction.Done
+                        onCommit != null || done != null -> ImeAction.Done
                         !secret -> ImeAction.Default
                         onSubmit != null -> ImeAction.Done
                         else -> ImeAction.Next
@@ -331,9 +338,11 @@ private fun FieldFrame(
     }
     val edgeWidth = if (focused || error != null) 2.dp else 1.5.dp
     var labelWidth by remember { mutableFloatStateOf(0f) }
+    // A label of a larger font grows the same amount up and down from the edge, so it stays on the edge and off the value.
+    val overhang = LABEL_OVERHANG + with(LocalDensity.current) { (LABEL_LINE.toDp() - LABEL_LINE.value.dp) / 2 }
     Column(modifier = modifier.fillMaxWidth()) {
         // The label's line box reaches above the field's top edge, so the box makes room for it.
-        Box(modifier = Modifier.padding(top = LABEL_OVERHANG)) {
+        Box(modifier = Modifier.padding(top = overhang)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -369,7 +378,7 @@ private fun FieldFrame(
                 text = label,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .offset(x = edgeWidth + NOTCH_START + NOTCH_PAD, y = edgeWidth - LABEL_OVERHANG)
+                    .offset(x = edgeWidth + NOTCH_START + NOTCH_PAD, y = edgeWidth - overhang)
                     .onSizeChanged { labelWidth = it.width.toFloat() },
                 style = ClearAirType.label.copy(fontSize = 11.5.sp, lineHeight = LABEL_LINE, lineHeightStyle = FieldLine),
                 color = if (error != null) palette.rose else palette.ink2,

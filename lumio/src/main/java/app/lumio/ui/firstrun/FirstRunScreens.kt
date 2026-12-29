@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -343,16 +344,25 @@ fun PrepareScreen(onNext: () -> Unit) {
     }
 }
 
-/** One numbered step of a first-run page: the number in an outlined disc, and the words beside it, as the mock draws its steps. */
+/**
+ * One numbered step of a first-run page: the number in an outlined disc, and the words beside it, as the mock draws its steps. [below] is a web address
+ * under the words, as plain text.
+ */
 @Composable
-internal fun NumberedStep(number: Int, text: String) {
+internal fun NumberedStep(number: Int, text: String, below: String? = null) {
     val palette = LocalClearAirPalette.current
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 7.dp)) {
         Box(modifier = Modifier.size(25.dp).border(1.5.dp, palette.ink3, CircleShape), contentAlignment = Alignment.Center) {
             Text(text = "$number", style = ClearAirType.time.copy(fontWeight = FontWeight.SemiBold), color = palette.ink2)
         }
         Spacer(Modifier.width(ClearAirSpacing.sm))
-        Text(text = text, style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = ClearAirLineBox), color = palette.ink)
+        Column {
+            Text(text = text, style = ClearAirType.body.copy(fontSize = 14.sp, lineHeight = 20.sp, lineHeightStyle = ClearAirLineBox), color = palette.ink)
+            if (below != null) {
+                Spacer(Modifier.height(4.dp))
+                Text(text = below, style = ClearAirType.address.copy(lineHeightStyle = ClearAirLineBox, textDirection = TextDirection.Ltr), color = palette.ink)
+            }
+        }
     }
 }
 
