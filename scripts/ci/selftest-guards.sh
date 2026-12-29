@@ -1675,6 +1675,35 @@ real=$(printf '%s\n' README.md docs/testing/guideline.md | python3 -I "$scope" -
 grep -qx 'gradle=none' <<<"$real" && grep -qx 'lean_run=false' <<<"$real" && grep -qx 'selftest=false' <<<"$real" || fail "scope.py selected a build, a proof or the self-test for a Markdown-only change of the real tree"
 real_test=$(cd "$root" && find vault/src/test -name '*Test.kt' | sort | head -n 1)
 grep -q '^gradle_args=:vault:testDebugUnitTest --tests [A-Za-z0-9_.]* --fail-fast$' <<<"$(python3 -I "$scope" --files 2>/dev/null <<<"$real_test")" || fail "scope.py did not select the :vault test task for $real_test"
+# A test that reads files by path names no declaration of them, so a changed file that it reads selects it: by a literal path out of its
+# module or into a source set, and, for a shipped source, by holding the repository root and scanning the tree.
+mkdir -p "$tree/lib/src/main/kotlin/scan" "$tree/lib/src/main/assets" "$tree/app/src/main/java/scan" "$tree/data" "$tree/tool/src/main/kotlin/t"
+printf 'include(":tool")\n' >>"$tree/settings.gradle.kts"
+: >"$tree/tool/build.gradle.kts"
+: >"$tree/lib/src/main/kotlin/scan/Scanned.kt"
+: >"$tree/lib/src/main/assets/list.json"
+: >"$tree/app/src/main/java/scan/Own.kt"
+: >"$tree/data/pins.json"
+printf 'package t\nclass Tool\n' >"$tree/tool/src/main/kotlin/t/Tool.kt"
+printf 'package q\nclass PathTest {\n    @Test fun reads() { File("../lib/src/main/kotlin/scan").walk() }\n}\n' >"$tree/app/src/test/java/q/PathTest.kt"
+printf 'package q\nobject Assets { fun read(path: String) = File("../lib/src/main/assets/$path") }\n' >"$tree/app/src/test/java/q/Assets.kt"
+printf 'package q\nclass AssetTest {\n    @Test fun reads() { Assets.read("list.json") }\n}\n' >"$tree/app/src/test/java/q/AssetTest.kt"
+printf 'package q\nclass OwnTest {\n    @Test fun reads() { File("src/main/java/scan").walk() }\n}\n' >"$tree/app/src/test/java/q/OwnTest.kt"
+printf 'package q\nclass PinTest {\n    @Test fun reads() { File("../data/pins.json") }\n}\n' >"$tree/app/src/test/java/q/PinTest.kt"
+expect_scope "a source that a test of another module reads by path" 'gradle_args=:lib:testClasses :app:testDebugUnitTest --tests q.PathTest --fail-fast' \
+    lib/src/main/kotlin/scan/Scanned.kt
+expect_scope "an asset that a test of another module reads through a helper" 'gradle_args=:lib:test --fail-fast :app:testDebugUnitTest --tests q.AssetTest --fail-fast' \
+    lib/src/main/assets/list.json
+expect_scope "a source that a test of its module reads by path" 'gradle_args=:app:testDebugUnitTest --tests q.OwnTest --fail-fast' app/src/main/java/scan/Own.kt
+expect_scope "a file outside every module that a test reads" 'gradle=selected&gradle_args=:app:testDebugUnitTest --tests q.PinTest --fail-fast' data/pins.json
+printf 'package q\nclass TreeTest {\n    @Test fun scans() { File("..").walkTopDown() }\n}\n' >"$tree/app/src/test/java/q/TreeTest.kt"
+expect_scope "a source that a test scanning the tree reads" 'gradle_args=:tool:classes :app:testDebugUnitTest --tests q.TreeTest --fail-fast' \
+    tool/src/main/kotlin/t/Tool.kt
+# The real tree: the sign-call guard scans every module, so a source of a module that :app does not use selects it (#4448).
+grep -q '^gradle_args=.*:app:testDebugUnitTest .*--tests app\.lensly\.ui\.flow\.GuardedDecodeSitesTest ' \
+    <<<"$(python3 -I "$scope" --files 2>/dev/null <<<tools/registry-pack/src/main/kotlin/app/lensly/tools/registrypack/Main.kt)" ||
+    fail "scope.py did not select GuardedDecodeSitesTest for a source of tools/registry-pack"
+
 # Kani: a changed islands source selects its module and the modules that use it; any other islands file selects every module.
 printf 'pub fn fee() {}\n' >"$tree/islands/src/fee.rs"
 printf 'pub fn call() { crate::fee::fee() }\n' >"$tree/islands/src/jni.rs"
