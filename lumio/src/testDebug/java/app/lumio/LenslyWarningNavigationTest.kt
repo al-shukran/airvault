@@ -43,6 +43,7 @@ import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import org.junit.After
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -68,6 +69,12 @@ class LenslyWarningNavigationTest {
     private lateinit var warning: LenslyWarning
 
     private var launchedAs: ComponentName? = null
+
+    /** No test here reads the published list: a fix in it would reach the app's own warning, which shares its cache with the one a test sets up. */
+    @Before
+    fun noPublishedList() {
+        app.lenslyListUrl = "http://localhost:1/"
+    }
 
     @After
     fun lock() {
