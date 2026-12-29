@@ -101,6 +101,8 @@ android {
             isIncludeAndroidResources = true
             // The request log calls android.util.Log, which the plain JVM tests read as its defaults.
             isReturnDefaultValues = true
+            // SafeVersionFileTest reads this file. As an input, a change to it alone runs the tests again instead of reusing a result.
+            all { test -> test.inputs.file(rootProject.file("security/lensly-safe-version.lsv")).withPathSensitivity(PathSensitivity.NONE) }
         }
     }
 }
