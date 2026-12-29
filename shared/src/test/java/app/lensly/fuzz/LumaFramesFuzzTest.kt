@@ -7,7 +7,7 @@ import kotlin.test.assertContentEquals
 import org.junit.jupiter.params.provider.MethodSource
 
 /**
- * The luminance frame copies, on planes of the shapes a camera gives: any size and stride, with the last row ending at its last pixel. The
+ * The luminance frame copies, on planes up to 64 by 64 pixels with the strides a camera gives, the last row ending at its last pixel. The
  * copy holds exactly the pixels of the plane, and a grey frame survives the round trip through ARGB.
  */
 class LumaFramesFuzzTest {
