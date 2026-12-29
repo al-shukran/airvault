@@ -72,7 +72,7 @@ Run commands assume the wrapper at the repo root.
 - **Static:** Android Lint security checks (`./gradlew :app:lintDebug`). The build has no lint settings of its own, so each `SECURITY` issue keeps its default severity: an issue of error severity fails the task, and a warning is reported without failing it. Dependencies: OWASP `org.owasp.dependencycheck` nightly; `actions/dependency-review-action` on PRs touching dependency files. Secrets: `gitleaks` on changed files, allowlisting only `vectors/**` and the exact public test values that `.gitleaks.toml` names.
 - **Manifest guard:** check the merged manifest, since libraries add permissions during merge. Assert no `android.permission.INTERNET`, no `ACCESS_NETWORK_STATE`, `android:allowBackup="false"`, and that the release manifests export only the components on `scripts/ci/exported-components.txt`. Script: `scripts/ci/check-manifest.sh`.
 - **Exact-match vectors:** BIP39 (mnemonic-to-seed), BIP32 (test vectors 1 and 2), EIP-155 and EIP-1559 signing examples, in `shared/src/test/resources/vectors/<standard>/`. Each directory has a `README.md` with the source URL and retrieval date.
-- **Fuzzing (Jazzer, `com.code-intelligence:jazzer-junit`):** `UrScanner`/`UrFrames`, `Cbor`, `EthSignRequest`, the RLP transaction decoder (`UnsignedTx`), and the Algorand request parser. Further targets cover the sandbox scan and its wire, the sign flow of each chain, the calldata, typed data, Solana message and PSBT parsers, the registry package reader, the camera frame copies and the islands boundary; the gate replays them and `fuzz-nightly.sh` does not list them. The gate's `fuzz` step replays seeds as regular tests (JUnit regression mode), in their own JVM through `-PfuzzLane`: Jazzer's agent and Robolectric's sandbox cannot share one. Nightly fuzzes each of the first five for 15 minutes. Minimized crashes become inputs in `shared/src/test/resources/fuzz-regressions/`.
+- **Fuzzing (Jazzer, `com.code-intelligence:jazzer-junit`):** `UrScanner`/`UrFrames`, `Cbor`, `EthSignRequest`, the RLP transaction decoder (`UnsignedTx`), and the Algorand request parser. Further targets cover the sandbox scan and its wire, the sign flow of each chain, the calldata, typed data, Solana message and PSBT parsers, the registry package reader, the camera frame copies and the islands boundary. The gate's `fuzz` step replays seeds as regular tests (JUnit regression mode), in their own JVM through `-PfuzzLane`: Jazzer's agent and Robolectric's sandbox cannot share one. Nightly fuzzes every one of the 18 targets for 15 minutes. Minimized crashes become inputs in `shared/src/test/resources/fuzz-regressions/`.
 
 ### 1.9 Accessibility
 
@@ -206,7 +206,7 @@ Durations are estimates, to be measured in Phase 1.5.
 | Lint (security) and OWASP | nightly; `/run-security` | 10 to 15 min |
 | Instrumented (emulator) | nightly; `/run-instrumented` | 15 to 25 min |
 | E2E flow (emulator) | nightly; `/run-e2e` | 20 to 30 min |
-| Fuzz (5 targets, one after another) | nightly; `/run-fuzz` | about 75 min nightly, 5 min on `/run-fuzz` |
+| Fuzz (18 targets, one after another) | nightly; `/run-fuzz` | about 4 h 40 min nightly, about 25 min on `/run-fuzz` |
 | Benchmarks | nightly trend (emulator); `/run-perf` gates on device | 20 to 30 min |
 | Manual Rabby and MetaMask | release checklist | not CI |
 

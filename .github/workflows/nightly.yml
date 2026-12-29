@@ -396,13 +396,14 @@ jobs:
           done
           exit 1
 
-  # Real fuzzing: fuzz-nightly.sh fuzzes the five Jazzer targets one after another, 15 minutes each (the @FuzzTest annotation).
-  # It fuzzes every target even after one crashes, so one crash does not hide the other four.
+  # Real fuzzing: fuzz-nightly.sh fuzzes the 18 Jazzer targets one after another, 15 minutes each (the @FuzzTest annotation).
+  # It fuzzes every target even after one crashes, so one crash does not hide the others. The run takes about 4 h 40 min
+  # (18 x 15 min, plus about 6 min of build and Gradle start-up), under the 6-hour limit of a hosted job.
   fuzz:
     if: ${{ always() && needs.build.result == 'success' && github.event_name != 'push' }}
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

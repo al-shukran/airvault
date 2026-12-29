@@ -296,7 +296,7 @@ CI=true scripts/ci/run-extended.sh e2e
 so one failing scan does not hide the other), then `check-manifest.sh`, which runs only when Gradle passes. Expect 10 to 15
 minutes, mostly the OWASP scan. `NVD_API_KEY` is optional: without it the NVD API is rate-limited, so the scan is slower but still runs.
 
-`fuzz` is real fuzzing, not a replay: it calls `fuzz-nightly.sh --seconds 60`, so each of the five targets fuzzes for 60 seconds.
+`fuzz` is real fuzzing, not a replay: it calls `fuzz-nightly.sh --seconds 60`, so each of the 18 targets fuzzes for 60 seconds.
 `perf` runs the microbenchmarks on the reference device and applies the gate when `BENCHMARK_RESULT` names the result file.
 
 ## CodeQL — `/run-codeql`
@@ -332,13 +332,13 @@ These parsers read bytes that come from outside the app. Three of them also have
 ## Nightly fuzz — `fuzz-nightly.sh`
 
 Fuzzes each Jazzer target for 15 minutes, one Gradle invocation per target (`JAZZER_FUZZ=1`, which Jazzer's JUnit integration
-reads). `--list` prints the targets. Pass one target to fuzz only that one; the nightly `fuzz` job runs all five, one after another.
+reads). `--list` prints the targets. Pass one target to fuzz only that one; the nightly `fuzz` job runs all 18, one after another.
 `--seconds N` caps each target at N seconds.
 
 ```bash
-scripts/ci/fuzz-nightly.sh          # all five targets, about 75 minutes
+scripts/ci/fuzz-nightly.sh          # all 18 targets, about 4 h 40 min
 scripts/ci/fuzz-nightly.sh app.lensly.fuzz.CborFuzzTest   # one target, 15 minutes
-scripts/ci/fuzz-nightly.sh --seconds 60                   # /run-fuzz: five minutes in total
+scripts/ci/fuzz-nightly.sh --seconds 60                   # /run-fuzz: 18 minutes of fuzzing
 scripts/ci/fuzz-nightly.sh --list
 ```
 
