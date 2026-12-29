@@ -34,7 +34,7 @@ internal object PipelineFuzz {
     const val ACCOUNTS = 1
     val masterFingerprint: Int = HdWallet(seed).masterFingerprint
 
-    /** A scanned request is a few kilobytes. A larger input only spends the time budget on UR framing. */
+    /** Larger inputs mostly spend the time budget on UR framing, so they are skipped. */
     private const val MAX_INPUT_BYTES = 16 * 1024
 
     /**
