@@ -27,7 +27,9 @@ source selects the test classes that name one of its declarations (in its module
 helpers and fixtures too. A changed test class selects itself, and a test resource the test classes that name it. Any other module
 file (a build file, a resource value, an asset) selects all tests of its module; a drawable, font or icon is compiled only. A Rust
 island source selects the tests that name the Kotlin bindings of :core:islands. The pixel tests, androidTest, the benchmarks and the
-release source sets belong to nightly.yml. Everything runs
+release source sets belong to nightly.yml. A test that reads files by path names none of their declarations, so a changed file also
+selects the tests whose literal paths lead to it, and a changed shipped source the tests that scan the tree from the repository root.
+A path that a test builds in another way is not seen. Everything runs
 (gradle=full, every guard, every Lean file) for a push, for a change to the gate itself (ci.yml, run-step.sh, this script), and
 whenever the answer is in doubt: no base, a failed diff, an empty list or an error here. islands-needed.sh decides whether Kani
 runs; a change to islands/src/<module>.rs alone then runs the gate harnesses of that module and of the modules that use it, and
@@ -76,6 +78,9 @@ TEST_MARK = re.compile(r"@(?:[\w.]+\.)?(?:Test|FuzzTest|ParameterizedTest)\b")
 PACKAGE = re.compile(r"^package\s+([\w.]+)", re.M)
 WORD = re.compile(r"[A-Za-z_]\w*")
 LITERAL = re.compile(r'"([\w./-]{3,})"')
+SHIPPED = re.compile(r"(?i)(^|/)src/(?![^/]*test)[^/]+/.*\.(kt|java)$")  # a source of a shipped source set
+TREE_ROOT = re.compile(r'File\("\.\."\)|"airvault\.repoRoot"')  # a test that holds the repository root
+PATH_LITERAL = re.compile(r'"((?:\.\./|(?:[\w.-]+/)*src/)[\w./-]*)(?=["$])')  # a path out of the module or into a source set, up to a $
 
 
 def log(text):
@@ -110,6 +115,18 @@ class Tree:
                 if dep != m:
                     self.users[dep].add(m)
         self._files = None
+        self._readers = None
+
+    def path_readers(self):
+        """The test files that read by path: (module, path, fixture, text, paths from the root that its literals name, holds the root)."""
+        if self._readers is None:
+            self._readers = []
+            for module, path, fixture, text, _ in self.test_files():
+                named = {os.path.normpath(os.path.join(self.dirs[module], literal)) for literal in PATH_LITERAL.findall(text)}
+                root = bool(TREE_ROOT.search(text))
+                if named or root:
+                    self._readers.append((module, path, fixture, text, named, root))
+        return self._readers
 
     def main_files(self, modules):
         """Every Kotlin or Java file of the main source sets of the modules: (module, path, text, words)."""
@@ -245,8 +262,23 @@ class Selection:
                 hit = True
         return hit
 
+    def readers(self, path):
+        """Selects the tests that read the changed file by its path, which names none of its declarations: a test whose literal path,
+        from its module directory, is the file or a directory that holds it, and, for a shipped source, a test that holds the
+        repository root and so scans the tree. Also through helpers and fixtures."""
+        tree = self.tree
+        shipped = SHIPPED.search(path)
+        for module, test, fixture, text, named, root in tree.path_readers():
+            if not (shipped and root or any(path == p or path.startswith(p + "/") for p in named)):
+                continue
+            if TEST_MARK.search(text):
+                self.pick(module, test, text)
+            else:
+                self.reach(declared(tree, test, text), tree.with_users(module) if fixture else {module})
+
     def add(self, path):
         tree = self.tree
+        self.readers(path)
         if path.startswith("islands/"):
             if path.startswith("islands/lean/") or re.search(r"^islands/kani-[\w-]+\.txt$", path):
                 return

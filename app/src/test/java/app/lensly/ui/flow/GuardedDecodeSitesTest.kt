@@ -254,6 +254,9 @@ class GuardedDecodeSitesTest {
         // BitcoinSigner.sign hands the PSBT to its BtcSigner, and the PSBT of the cancel the send carries (#2806).
         "chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt - signer",
         "chains/bitcoin/signer/src/main/kotlin/app/airvault/chains/bitcoin/signer/BitcoinSigner.kt - signer",
+        // The registry-pack command line signs Lumio's safe-version list file with the maintainer's seed. It runs on a computer, not in an
+        // app, and takes no request of a SignerApp.
+        "tools/registry-pack/src/main/kotlin/app/lensly/tools/registrypack/Main.kt - SafeVersionList",
     )
 
     /** Each sign call or reference in [code], as its receiver (empty when it has none) and its index. Package and import lines name no call. */
