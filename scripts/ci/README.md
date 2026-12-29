@@ -45,6 +45,8 @@ once (`git diff base...HEAD`) and writes the answers that the later steps of `pr
 | Markdown, `docs/`, changelog fragments | DCO, the secrets scan, the mnemonic guard (and the FS-claims guard for an FS document). No build, test, Lean or Kani |
 | A Kotlin or Java source of a module | The guards that read sources; the Lean files that pin or scan it; one Gradle call (`selected`) that compiles the module and the modules that depend on it, and runs the test classes that name one of the file's declarations, also through test helpers and fixtures |
 | A test class | That class |
+| A file that a test reads by path (a literal such as `src/main/...` or `../<module>/...`) | Also that test, or the tests that use the helper or fixture that reads it |
+| A Kotlin or Java source of a shipped source set | Also each test that scans the tree from the repository root (`File("..")` or `airvault.repoRoot`) |
 | A test resource | The test classes of the module that name the file; all tests of the module when none does |
 | A module build file, a resource value, an asset | All tests of that module, and the compile of the modules that depend on it; a build file or a manifest also runs `manifest` |
 | A drawable, font or icon | The compile only |

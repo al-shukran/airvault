@@ -204,6 +204,8 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver3)
     // The Algorand send tests sign with a test key, the Ed25519 that :shared uses (its own classpath stays as it is).
     testImplementation(libs.bouncycastle.bcprov.jdk18on)
+    // The command that signs the safe-version list, run against Lumio's reader.
+    testImplementation(project(":tools:registry-pack"))
     // The scheduler and cache tests run in virtual time.
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.compose.ui.test.junit4)
