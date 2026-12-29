@@ -4,12 +4,16 @@ import app.airvault.chains.algorand.AlgoAddress
 import app.airvault.chains.algorand.AlgoSignRequest
 import app.airvault.chains.algorand.AlgoSignRequestEncoder
 import app.airvault.chains.algorand.AlgoSignType
+import app.airvault.chains.algorand.AlgorandNetwork
+import app.airvault.chains.algorand.Payment
 import app.airvault.chains.algorand.signer.AlgoTxnDecoder
+import app.airvault.chains.algorand.signer.AlgorandCancelShape
 import app.airvault.chains.algorand.signer.AlgorandDecoded
 import app.airvault.chains.algorand.signer.AlgorandRequestCheck
 import app.airvault.chains.algorand.signer.AlgorandSigner
 import app.airvault.chains.algorand.signer.toReview
 import app.airvault.core.model.Curve
+import app.lensly.core.algorand.AlgoTxnEncoder
 import app.lensly.core.algorand.AlgoTxnVectors
 import app.lensly.core.wallet.WalletKeyAccess
 import com.code_intelligence.jazzer.junit.FuzzTest
@@ -48,7 +52,14 @@ class AlgorandSignFlowFuzzTest {
             val index = AlgorandRequestCheck.accountIndexOf(decoded.algo.derivationPath)
             if (index != 0) return Reach.PARSED
             val checked = AlgorandRequestCheck.checkSigner(decoded.algo.signData, decoded.txn, index, accountKey)
-            val review = (checked as? AlgorandRequestCheck.Result.Ok)?.review?.toReview() ?: return Reach.PARSED
+            val send = (checked as? AlgorandRequestCheck.Result.Ok)?.review ?: return Reach.PARSED
+            // A cancel signed with the send (#2806) is checked under the same rules and shown beside it (VaultSignPorts.algorandPrepare).
+            val cancel = decoded.cancel?.let { txn ->
+                val bytes = checkNotNull(decoded.algo.cancelSignData)
+                val cancelChecked = AlgorandRequestCheck.checkSigner(bytes, txn, index, accountKey)
+                (cancelChecked as? AlgorandRequestCheck.Result.Ok)?.review?.let { AlgorandCancelShape.of(send, it) } ?: return Reach.PARSED
+            }
+            val review = cancel?.let { AlgorandCancelShape.shownIn(send.toReview(), it, "Account") } ?: send.toReview()
             val approval = PipelineFuzz.approve(review, request, index) ?: return Reach.REVIEWED
             return try {
                 AlgorandSigner.sign(decoded, approval, PipelineFuzz.keys(AlgorandSigner))
@@ -68,7 +79,26 @@ class AlgorandSignFlowFuzzTest {
             return raw
         }
 
-        private fun request(signData: ByteArray): ByteArray {
+        /** A payment with a lease from the wallet's account 0: the send of the pair when it pays another account, its cancel when 0 to itself. */
+        private fun payment(receiver: ByteArray, amount: ULong, fee: ULong): ByteArray = AlgoTxnEncoder.encodePayment(
+            Payment(
+                sender = accountKey,
+                fee = fee,
+                firstValid = 1_000UL,
+                lastValid = 2_000UL,
+                genesisId = AlgorandNetwork.MAINNET.genesisId,
+                genesisHash = AlgorandNetwork.MAINNET.genesisHash,
+                note = ByteArray(0),
+                lease = ByteArray(32) { 0x17 },
+                group = null,
+                rekeyTo = null,
+                receiver = receiver,
+                amount = amount,
+                closeTo = null,
+            ),
+        )
+
+        private fun request(signData: ByteArray, cancel: ByteArray? = null): ByteArray {
             val frames = AlgoSignRequestEncoder.encode(
                 AlgoSignRequest(
                     requestId = ByteArray(16) { 0x11 },
@@ -78,6 +108,7 @@ class AlgorandSignFlowFuzzTest {
                     address = AlgoAddress.encode(accountKey),
                     origin = "Lumio",
                     signType = AlgoSignType.TRANSACTION,
+                    cancelSignData = cancel,
                 ),
                 maxFragment = 4096,
             )
@@ -85,6 +116,7 @@ class AlgorandSignFlowFuzzTest {
         }
 
         @JvmStatic
-        fun seeds(): List<ByteArray> = listOf("pay_basic", "axfer").map { request(fromAccount(it)) }
+        fun seeds(): List<ByteArray> = listOf("pay_basic", "axfer").map { request(fromAccount(it)) } +
+            request(payment(ByteArray(32) { 0x21 }, amount = 2_000_000UL, fee = 1_000UL), cancel = payment(accountKey, amount = 0UL, fee = 10_000UL))
     }
 }
