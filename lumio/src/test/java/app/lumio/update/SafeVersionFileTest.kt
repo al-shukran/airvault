@@ -1,12 +1,12 @@
 package app.lumio.update
 
+import app.lensly.core.registry.update.KeyStatus
 import app.lumio.update.SafeVersionFixtures.file
 import app.lumio.update.SafeVersionFixtures.key
 import app.lumio.update.SafeVersionFixtures.payload
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 import org.junit.Test
 
 /** What the signed list of Lensly's security fixes says, and what makes Lumio refuse it. */
@@ -14,7 +14,12 @@ class SafeVersionFileTest {
     private fun safeOf(payload: String): String? = assertNotNull(SafeVersionFile.read(file(payload), listOf(key)), payload).safe?.toString()
 
     @Test
-    fun noKeyShipsUntilTheRealOneExists() = assertTrue(SafeVersionFile.TRUSTED_KEYS.isEmpty())
+    fun theOwnersKeyIsTheOneThatShips() {
+        val shipped = SafeVersionFile.TRUSTED_KEYS.single()
+        assertEquals("199e59153a51c1b3", shipped.id)
+        assertEquals("9770df9b0ee534939084d0fe25e79618cd01cbdd5ff3ec345225716459107001", shipped.publicKey.joinToString("") { "%02x".format(it) })
+        assertEquals(KeyStatus.ACTIVE, shipped.status)
+    }
 
     @Test
     fun onlyHighAndCriticalFixesCount() {

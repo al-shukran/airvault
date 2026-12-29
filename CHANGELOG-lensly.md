@@ -4,6 +4,18 @@ All notable changes to Lensly. The format follows [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-29
+
+**Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.
+
+### Added
+
+- The pairing code now carries the version of Lensly, so Lumio can keep it with the wallet. Lumio 1.1.0 and older cannot read the new code: update Lumio before you pair.
+
+### Fixed
+
+- A cleanup of an old Decoy Vault that fails is now finished by a later unlock, even if the App Password was changed or a new Duress Password was set in between. A wallet made while a Duress Password is being set no longer makes that setup fail.
+
 ## [2.0.2] - 2026-12-28
 
 **Upgrading:** Lensly updates are fresh installs: the vault of an earlier version is not carried over. Keep your recovery phrases (and passphrases, and private keys for single-key wallets) so you can restore your wallets.

@@ -33,7 +33,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = gitCommitCount.get()
-        versionName = "2.1.2"
+        versionName = "2.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // The same ABIs as :app. Phones are arm64-v8a, and x86_64 covers the x86 emulators.
