@@ -35,9 +35,13 @@ import app.lumio.update.SafeVersionFixtures
 import app.lumio.update.WarningStage
 import app.lumio.update.lenslyPairing
 import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -211,10 +215,16 @@ class LenslyWarningNavigationTest {
     }
 
     @Test
-    fun theAppAsItShipsShowsNoWarning() {
-        open(day = null)
-        shows("Send")
-        assertEquals(WarningStage.NONE, app.lumioVault()?.lenslyWarning?.view?.value?.stage)
+    fun theAppAsItShipsAsksForTheListAndWarnsOfNothingWhileNoneIsPublished() {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse.Builder().code(404).build())
+            server.start()
+            app.lenslyListUrl = server.url("/lensly-safe-version.lsv").toString()
+            open(day = null)
+            shows("Send")
+            assertNotNull(server.takeRequest(WAIT, TimeUnit.MILLISECONDS), "the list was not asked for")
+            assertEquals(WarningStage.NONE, app.lumioVault()?.lenslyWarning?.view?.value?.stage)
+        }
     }
 
     /**

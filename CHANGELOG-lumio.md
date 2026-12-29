@@ -10,7 +10,7 @@ All notable changes to Lumio. The format follows [Keep a Changelog](https://keep
 
 ### Added
 
-- Lumio can warn you when the Lensly that paired a wallet lacks an important security fix, and shows how to update it safely. This version shows no warning yet, because it holds no key for the signed list of fixes.
+- Lumio can warn you when the Lensly that paired a wallet lacks an important security fix, and shows how to update it safely. Lumio asks GitHub for the signed list of those fixes each time you unlock it. No list is published yet, so no warning shows until one is.
 - Lumio now reads the version of Lensly from the pairing code and keeps it with the paired wallet. Codes without a version still pair, and wallets that are already paired keep working.
 
 ## [2.1.2] - 2026-12-28

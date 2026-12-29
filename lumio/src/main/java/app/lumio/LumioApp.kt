@@ -172,6 +172,9 @@ class LumioApp : Application(), VaultApplication {
         return { chain -> TokenCatalog.onChain(defaults, custom, chain.chainId) }
     }
 
+    /** Where the list of Lensly's security fixes is read. A test serves its own, so it does not read the published one. */
+    internal var lenslyListUrl: String = SafeVersionFile.URL
+
     /** The one HTTP client of Bitcoin data. Every Esplora provider of this process shares its connection pool. */
     val http: Http by lazy {
         Http(
@@ -402,7 +405,7 @@ class LumioApp : Application(), VaultApplication {
             keys = SafeVersionFile.TRUSTED_KEYS,
             now = WallClock::nowMs,
             wallets = { PairedWallets.list(session).map { it.lenslyPairing() } },
-            fetch = { fetchBytes(http.noRedirects(), Request.Builder().url(SafeVersionFile.URL).get().build(), SafeVersionFile.MAX_BYTES.toLong()) },
+            fetch = { fetchBytes(http.noRedirects(), Request.Builder().url(lenslyListUrl).get().build(), SafeVersionFile.MAX_BYTES.toLong()) },
         )
         vault.lenslyWarning = warning
         vault.scans.launch { warning.open() }

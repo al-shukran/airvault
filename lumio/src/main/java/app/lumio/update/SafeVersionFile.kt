@@ -47,9 +47,12 @@ internal object SafeVersionFile {
     const val MAX_BYTES = 16 * 1024
 
     /**
-     * The keys that may sign the file. There is none yet, and with none nothing is fetched and no warning shows. The key is used for this file only.
+     * The keys that may sign the file. With none, nothing is fetched and no warning shows. The key is used for this file only.
      */
-    val TRUSTED_KEYS: List<TrustedKey> = emptyList()
+    val TRUSTED_KEYS: List<TrustedKey> = listOf(
+        // ID 199e59153a51c1b3.
+        TrustedKey("9770df9b0ee534939084d0fe25e79618cd01cbdd5ff3ec345225716459107001".chunked(2).map { it.toInt(16).toByte() }.toByteArray()),
+    )
 
     /** Separates this signature from every other one, so no other signed message of a key reads as this file. */
     const val DOMAIN = "LENSLY-SAFE-VERSION-v1\n"
