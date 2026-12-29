@@ -4,6 +4,7 @@ import app.lensly.core.registry.update.KeyStatus
 import app.lumio.update.SafeVersionFixtures.file
 import app.lumio.update.SafeVersionFixtures.key
 import app.lumio.update.SafeVersionFixtures.payload
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -19,6 +20,13 @@ class SafeVersionFileTest {
         assertEquals("199e59153a51c1b3", shipped.id)
         assertEquals("9770df9b0ee534939084d0fe25e79618cd01cbdd5ff3ec345225716459107001", shipped.publicKey.joinToString("") { "%02x".format(it) })
         assertEquals(KeyStatus.ACTIVE, shipped.status)
+    }
+
+    /** The list that master publishes at [SafeVersionFile.URL]. lumio/build.gradle.kts makes it an input of the test tasks. */
+    @Test
+    fun theShippedKeysReadTheCommittedList() {
+        val committed = File("../security/lensly-safe-version.lsv").readBytes()
+        assertNotNull(SafeVersionFile.read(committed, SafeVersionFile.TRUSTED_KEYS), "Lumio would refuse security/lensly-safe-version.lsv")
     }
 
     @Test

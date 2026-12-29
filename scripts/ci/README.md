@@ -317,7 +317,7 @@ is on. It is not a required check and does not block a merge, and it never runs 
 
 ## Parsers of outside input
 
-These parsers read bytes that come from outside the app, and none has a fuzz target of its own. Each has a seeded property test, which runs with its module's unit tests, or the reason it has none. A test draws from fixed seeds and a failure names the seed.
+These parsers read bytes that come from outside the app. Three of them also have a Jazzer target in `shared`'s `app.lensly.fuzz`: `LumaFrames.kt` (`LumaFramesFuzzTest`), the ABI decoder (`AbiDecoderFuzzTest`) and `PackageFormat.kt` (`RegistryPackageFuzzTest`). Each parser in the table has a seeded property test, which runs with its module's unit tests, or the reason it has none. A test draws from fixed seeds and a failure names the seed.
 
 | Parser | Property test | Not covered by it, and why |
 | --- | --- | --- |
