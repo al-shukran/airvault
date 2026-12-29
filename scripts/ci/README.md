@@ -327,6 +327,7 @@ These parsers read bytes that come from outside the app, and none has a fuzz tar
 | Brotli decoder: `org/brotli/dec`, read through `BrotliDecoder` | `lumio`: `BrotliDecoderPropertyTest` | |
 | Brotli encoder: `app/src/main/cpp/brotli_jni.c` | none | It reads no outside input: it compresses the pairing body that Lensly builds from its own records. It is native code, which a JVM test cannot load, and `BrotliEncoderTest` is its instrumented test. |
 | Registry packages: `PackageFormat.kt` | `shared`: `PackageFormatPropertyTest` | |
+| Lumio safe-version list: `SafeVersionFile.kt` | `lumio`: `SafeVersionFilePropertyTest` | |
 
 ## Nightly fuzz — `fuzz-nightly.sh`
 
